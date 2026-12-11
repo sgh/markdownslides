@@ -89,14 +89,18 @@ uniform vec3 u_clear;
 uniform vec3 u_c0;
 uniform vec3 u_c1;
 uniform vec3 u_c2;
-uniform float u_time;
-uniform float u_speed;
+// Animation phases, accumulated frame by frame (time x speed), so that changing a speed changes
+// how fast things move from now on instead of jumping to another point of the animation.
+uniform float u_bg_t;      // background
+uniform float u_fx_t;      // content effects
+uniform float u_ripple_t;  // ripple (its own speed)
+uniform float u_shine_t;   // shine (its own interval)
+uniform float u_glitch_t;  // glitch (its own rate)
 uniform float u_scale;
 uniform float u_intensity;
 uniform sampler2D u_content;
 uniform int u_fx;
 uniform float u_fx_intensity;
-uniform float u_fx_speed;
 // Effect properties (layout: src/effect_params.hpp): 0..3 the background's (speed, scale,
 // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
 // glitch 20, hologram 24, glass 28, outline 32.
@@ -131,7 +135,7 @@ vec3 backdrop(vec2 fc) {
     }
     vec2 p = (fc - 0.5 * u_size) / u_size.y;
     vec2 q = p * u_scale;
-    float t = u_time * u_speed;
+    float t = u_bg_t;
     vec3 col = u_c0;
     if (u_effect == 1) {  // gradient: two tints drifting round the slide
         float a = t * 0.15;
@@ -228,7 +232,7 @@ void main() {
     vec2 fc = gl_FragCoord.xy;
     vec2 uv = fc / u_size;
     vec2 px = 1.0 / u_size;
-    float t = u_time * u_fx_speed;
+    float t = u_fx_t;
     float I = u_fx_intensity;
     float aspect = u_size.x / u_size.y;
 
@@ -237,7 +241,7 @@ void main() {
     if (fx(3)) {  // ripple: rings travelling out from the centre
         vec2 d = (uv - 0.5) * vec2(aspect, 1.0);
         float r = length(d);
-        cuv += (d / max(r, 1e-4)) * sin(r * 38.0 / u_p[17] - t * 3.2 * u_p[18]) * 0.0035 * u_p[16] * I *
+        cuv += (d / max(r, 1e-4)) * sin(r * 38.0 / u_p[17] - u_ripple_t * 3.2) * 0.0035 * u_p[16] * I *
                smoothstep(u_p[19], 0.1 * u_p[19], r) / vec2(aspect, 1.0);
     }
     if (fx(5)) {  // hologram: a slow horizontal wobble
@@ -246,7 +250,7 @@ void main() {
     vec4 c;
     if (fx(4)) {  // glitch: shifted slices and a colour split
         float band = floor(uv.y * u_p[23]);
-        float tick = floor(t * 7.0 * u_p[21]);
+        float tick = floor(u_glitch_t * 7.0);
         float g = step(0.9, hash(vec2(band, tick)));
         float off = (hash(vec2(band, tick + 3.0)) - 0.5) * 0.07 * u_p[20] * g * I;
         float ca = (0.0015 + 0.005 * g) * u_p[22] * I;
@@ -305,7 +309,7 @@ void main() {
     if (fx(2)) {  // shine: a highlight sweeping across the content every few seconds
         float x = uv.x * aspect + uv.y * u_p[15];
         float span = aspect + 2.0 * abs(u_p[15]) + 0.4;
-        float pos = fract(t * 0.22 / u_p[14]) * span - 0.5 - max(0.0, -u_p[15]);
+        float pos = fract(u_shine_t * 0.22) * span - 0.5 - max(0.0, -u_p[15]);
         float band = exp(-pow((x - pos) / (0.07 * u_p[13]), 2.0));
         col += vec3(1.0) * band * 0.6 * u_p[12] * I * c.a;
     }
@@ -890,9 +894,70 @@ bool Renderer::animated(const Layer& layer) {
     return backdrop || fx;
 }
 
+void Renderer::advance_effects(Layer& layer, double dt) {
+    const ts::proto::BackdropSpec& target = layer.backdrop;
+    ts::proto::BackdropSpec& s = layer.shown;
+    if (target.effect == 0 && target.effects == 0) {
+        layer.shown_valid = false;
+        layer.easing = false;
+        return;
+    }
+    // A different background or set of effects (a new slide, a reloaded deck) starts from its
+    // own values; only property changes glide.
+    if (!layer.shown_valid || s.effect != target.effect || s.effects != target.effects) {
+        s = target;
+        layer.shown_valid = true;
+        layer.easing = false;
+    } else {
+        const ts::EffectParams goal = target.params;
+        const float goal_intensity = target.fx_intensity;
+        const float goal_speed = target.fx_speed;
+        const ts::EffectParams from = s.params;
+        const float from_intensity = s.fx_intensity;
+        const float from_speed = s.fx_speed;
+        s = target;  // colours and flags are taken as they are
+        s.params = from;
+        s.fx_intensity = from_intensity;
+        s.fx_speed = from_speed;
+        // About 95 % of the way in a quarter of a second, whatever the frame rate.
+        const float k = static_cast<float>(1.0 - std::exp(-dt / 0.08));
+        bool moving = false;
+        for (std::size_t i = 0; i < s.params.size(); ++i) {
+            float& v = s.params[i];
+            v += (goal[i] - v) * k;
+            if (std::abs(goal[i] - v) <= 1e-4f * (1.0f + std::abs(goal[i]))) {
+                v = goal[i];
+            } else {
+                moving = true;
+            }
+        }
+        float* scalars[2] = {&s.fx_intensity, &s.fx_speed};
+        const float goals[2] = {goal_intensity, goal_speed};
+        for (int i = 0; i < 2; ++i) {
+            *scalars[i] += (goals[i] - *scalars[i]) * k;
+            if (std::abs(goals[i] - *scalars[i]) <= 1e-4f * (1.0f + std::abs(goals[i]))) {
+                *scalars[i] = goals[i];
+            } else {
+                moving = true;
+            }
+        }
+        layer.easing = moving;
+    }
+    if (layer.easing) {
+        layer.dirty = true;
+    }
+    const ts::EffectParams& p = s.params;
+    const double fx = dt * s.fx_speed;
+    layer.bg_t += dt * p[ts::backdrop_slot(0)];
+    layer.fx_t += fx;
+    layer.ripple_t += fx * p[ts::content_effect_slot(4, 2)];
+    layer.shine_t += fx / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
+    layer.glitch_t += fx * p[ts::content_effect_slot(5, 1)];
+}
+
 bool Renderer::needs_animation(double time) const {
     for (const auto& entry : layers_) {
-        if (animated(entry.second) || entry.second.anim_running) {
+        if (animated(entry.second) || entry.second.anim_running || entry.second.easing) {
             return true;
         }
     }
@@ -1179,7 +1244,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glBindFramebuffer(GL_FRAMEBUFFER, layer.fbo);
         glViewport(0, 0, w, h);
         const GLuint p = compose_program_;
-        const ts::proto::BackdropSpec& bd = layer.backdrop;
+        const ts::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
         glUseProgram(p);
         float clear[4];
         unpack(layer.list.clear, clear);
@@ -1190,13 +1255,15 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         for (int i = 0; i < 3; ++i) {
             glUniform3f(loc(p, names[i]), bd.rgb[i][0] / 255.0f, bd.rgb[i][1] / 255.0f, bd.rgb[i][2] / 255.0f);
         }
-        glUniform1f(loc(p, "u_time"), static_cast<float>(time));
-        glUniform1f(loc(p, "u_speed"), bd.speed);
-        glUniform1f(loc(p, "u_scale"), bd.scale);
-        glUniform1f(loc(p, "u_intensity"), bd.intensity);
+        glUniform1f(loc(p, "u_bg_t"), static_cast<float>(layer.bg_t));
+        glUniform1f(loc(p, "u_fx_t"), static_cast<float>(layer.fx_t));
+        glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(layer.ripple_t));
+        glUniform1f(loc(p, "u_shine_t"), static_cast<float>(layer.shine_t));
+        glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(layer.glitch_t));
+        glUniform1f(loc(p, "u_scale"), bd.params[1]);
+        glUniform1f(loc(p, "u_intensity"), bd.params[2]);
         glUniform1i(loc(p, "u_fx"), bd.effects);
         glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
-        glUniform1f(loc(p, "u_fx_speed"), bd.fx_speed);
         glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(bd.params.size()), bd.params.data());
         glUniform1i(loc(p, "u_content"), 0);
         glActiveTexture(GL_TEXTURE0);
@@ -1242,6 +1309,12 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     const double znear = std::max(1.0, fb_h * 0.02);
     const Mat4 proj = perspective(fov, aspect, znear, znear * 200000.0, shift_x, shift_y);
     const Mat4 view_proj = mul(proj, view_matrix(camera));
+
+    const double dt = last_draw_time_ < 0.0 ? 0.0 : std::clamp(time - last_draw_time_, 0.0, 0.25);
+    last_draw_time_ = time;
+    for (auto& entry : layers_) {
+        advance_effects(entry.second, dt);
+    }
 
     // 1. Layer images: changed ones, and animated ones while they can be seen: inside the view, or
     // the old slide of a running flat transition. Off-screen slides keep their last frame.

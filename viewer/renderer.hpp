@@ -66,7 +66,17 @@ private:
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
         std::vector<ts::proto::GraphicItem> graphics;
-        ts::proto::BackdropSpec backdrop;
+        ts::proto::BackdropSpec backdrop;  // as the server last sent it
+        // What is drawn: property values glide towards `backdrop` instead of jumping.
+        ts::proto::BackdropSpec shown;
+        bool shown_valid = false;
+        bool easing = false;
+        // Animation phases (time x speed, summed frame by frame).
+        double bg_t = 0.0;
+        double fx_t = 0.0;
+        double ripple_t = 0.0;
+        double shine_t = 0.0;
+        double glitch_t = 0.0;
         bool dirty = true;
         unsigned content_fbo = 0;
         unsigned content_tex = 0;
@@ -95,6 +105,8 @@ private:
                    double anim_t);
     void draw_graphics(const Layer& layer, float width, float height);
     void render_layer(Layer& layer, double time, bool overlay);
+    // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.
+    static void advance_effects(Layer& layer, double dt);
 
     unsigned ops_program_ = 0;
     unsigned compose_program_ = 0;
@@ -114,6 +126,7 @@ private:
     std::map<std::uint32_t, Bitmap> bitmaps_;
     std::map<std::uint16_t, Layer> layers_;
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
+    double last_draw_time_ = -1.0;
 };
 
 }  // namespace tsv
