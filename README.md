@@ -234,7 +234,9 @@ bind: v background.speed *1.5      // background.* follows whichever background 
 Only letters can be bound: lowercase raises, the capital lowers. A bound letter overrides its
 built-in meaning (both cases, on that slide only), so avoid the navigation letters
 `n l j p h k g G o r q` unless you mean to; `?` lists the slide's keys. Changes last for the
-viewer's session (each viewer tunes its own) and stay within the property's range. They glide
+viewer's session (each viewer tunes its own) and stay within the property's range. A `*N`
+step never gets stuck at zero: raising from 0 starts at a fifth of the property's default, and
+lowering snaps to 0 once the value is tiny. They glide
 to the new value instead of jumping, and a changed speed only alters how fast things move from
 then on. The new value is shown briefly at the bottom of the screen.
 `telnetslides --help` lists every property.

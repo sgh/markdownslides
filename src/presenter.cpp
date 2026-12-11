@@ -225,6 +225,29 @@ bool Presenter::take_params_changed(int& index) {
     return true;
 }
 
+namespace {
+
+// One multiplicative step of property `def` from `v`, up (`factor`) or down (1 / factor). Zero
+// is not a dead end: going up from (about) zero starts at a fifth of the default (or 5 % of the
+// range), and going down snaps to zero once the value gets tiny. Below zero, "up" moves towards
+// zero.
+float multiply_step(float v, float factor, bool up, const EffectParam& def) {
+    const float range = def.max - def.min;
+    const float tiny = std::max(1e-6f, range * 0.005f);
+    const float start = std::max(def.def != 0.0f ? std::abs(def.def) * 0.2f : range * 0.05f, tiny * 2.0f);
+    if (std::abs(v) <= tiny) {
+        if (up) {
+            return start;
+        }
+        return def.min < 0.0f ? -start : 0.0f;
+    }
+    const bool grow = (v > 0.0f) == up;  // away from zero
+    const float next = grow ? v * factor : v / factor;
+    return std::abs(next) <= tiny ? 0.0f : next;
+}
+
+}  // namespace
+
 bool Presenter::apply_binding(char32_t c) {
     if (slide_count() == 0) {
         return false;
@@ -249,7 +272,7 @@ bool Presenter::apply_binding(char32_t c) {
         float& v = params[static_cast<std::size_t>(slot)];
         switch (b.op) {
             case BindOp::Add: v += lower ? -b.value : b.value; break;
-            case BindOp::Multiply: v = lower ? v / b.value : v * b.value; break;
+            case BindOp::Multiply: v = multiply_step(v, b.value, !lower, def); break;
         }
         v = std::clamp(v, def.min, def.max);
         tuned_[index_] = params;
