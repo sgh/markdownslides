@@ -153,7 +153,7 @@ Lines starting with `//` are comments (outside code blocks).
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
 | `background` | a colour, or an animated background (GPU viewer): `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours; terminals show a still gradient in them | from theme |
 | `effect` | GPU viewer: shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
-| `bind` | `KEY PROPERTY STEP`: a key that changes an effect property while presenting, e.g. `bind: + glow.radius *1.25`. STEP is `+N` `-N` `*N` `/N` `=N` or `reset`. Repeat for more keys; in the deck header it applies to every slide | |
+| `bind` | `LETTER PROPERTY STEP`: a letter that changes an effect property while presenting, e.g. `bind: w glow.radius *1.25`. The lowercase letter raises it by STEP (`+N`, or `*N` with N > 1), the capital lowers it by the same step. Repeat for more letters; in the deck header it applies to every slide | |
 | `font`, `code-font` | deck header only, GPU viewer: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
 | `valign` | `middle`, `top` | `middle` |
@@ -223,21 +223,24 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `outline` | `width` (1), `brightness` (1), `fill` (0.35), `flicker` (1) |
 
 Set them in the deck: `effect: glow glow.radius=2`, `background: aurora height=0.1` (or
-`aurora.height=0.1`). Or bind keys to change them live:
+`aurora.height=0.1`). Or bind letters to change them live:
 
 ```text
-bind: + glow.radius *1.25
-bind: - glow.radius /1.25
-bind: = glow.radius reset          // back to the deck's value
-bind: s background.speed *1.5      // background.* follows whichever background the slide has
+bind: w glow.radius *1.25          // w: ×1.25, W: ÷1.25
+bind: a glow.strength +0.25        // a: +0.25, A: −0.25
+bind: v background.speed *1.5      // background.* follows whichever background the slide has
 ```
 
-A bound key takes priority over the built-in meaning of that key, on that slide only; `?` lists
-the slide's keys. Changes last for the viewer's session (each viewer tunes its own), are kept
-within the property's range, and are shown briefly at the bottom of the screen.
+Only letters can be bound: lowercase raises, the capital lowers. A bound letter overrides its
+built-in meaning (both cases, on that slide only), so avoid the navigation letters
+`n l j p h k g G o r q` unless you mean to; `?` lists the slide's keys. Changes last for the
+viewer's session (each viewer tunes its own) and stay within the property's range. They glide
+to the new value instead of jumping, and a changed speed only alters how fast things move from
+then on. The new value is shown briefly at the bottom of the screen.
 `telnetslides --help` lists every property.
 
-`examples/effects.slides` shows every effect and background, with keys bound on each slide. Content animations
+`examples/effects.slides` shows every effect and background: on each slide `a`/`A` and `b`/`B`
+tune two of the effect's properties, and `v`/`V` the background's speed. Content animations
 (`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs in the
 GPU viewer.
 

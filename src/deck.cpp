@@ -230,7 +230,8 @@ int effect_param_index(const EffectParam* defs, std::string_view name) {
     return -1;
 }
 
-// "bind: KEY PROPERTY STEP": STEP is +N, -N, *N, /N, =N or reset.
+// "bind: LETTER PROPERTY STEP": STEP is +N or N (added), or *N with N > 1 (multiplied). The
+// lowercase letter applies it, the capital undoes it.
 bool parse_binding(const std::string& raw, KeyBinding& out) {
     std::vector<std::string_view> words;
     std::string_view rest = raw;
@@ -244,49 +245,38 @@ bool parse_binding(const std::string& raw, KeyBinding& out) {
         }
         rest.remove_prefix(sp + 1);
     }
-    if (words.size() != 3) {
+    if (words.size() != 3 || words[0].size() != 1) {
         return false;
     }
-    const std::u32string key = utf8_decode(words[0]);
-    if (key.size() != 1 || key[0] < U'!') {
+    const char letter = words[0][0];
+    if (letter >= 'A' && letter <= 'Z') {
+        out.key = static_cast<char32_t>(letter - 'A' + 'a');
+    } else if (letter >= 'a' && letter <= 'z') {
+        out.key = static_cast<char32_t>(letter);
+    } else {
         return false;
     }
-    out.key = key[0];
     if (!parse_param_ref(ascii_lower(std::string(words[1])), out.ref)) {
         return false;
     }
-    const std::string step = ascii_lower(std::string(words[2]));
-    if (step == "reset") {
-        out.op = BindOp::Reset;
-        return true;
-    }
+    std::string_view step = words[2];
     double d = 0.0;
-    const char sign = step.empty() ? '\0' : step.front();
-    if (sign == '+' || sign == '-') {
-        out.op = BindOp::Add;
-        if (!parse_double_value(step.substr(1), d)) {
-            return false;
-        }
-        out.value = static_cast<float>(sign == '-' ? -d : d);
-        return true;
-    }
-    if (sign == '*' || sign == 'x' || sign == '/') {
+    if (!step.empty() && (step.front() == '*' || step.front() == 'x')) {
         out.op = BindOp::Multiply;
-        if (!parse_double_value(step.substr(1), d) || d <= 0.0) {
+        if (!parse_double_value(step.substr(1), d) || d <= 1.0) {
             return false;
         }
-        out.value = static_cast<float>(sign == '/' ? 1.0 / d : d);
-        return true;
-    }
-    if (sign == '=') {
-        out.op = BindOp::Set;
-        if (!parse_double_value(step.substr(1), d)) {
+    } else {
+        out.op = BindOp::Add;
+        if (!step.empty() && step.front() == '+') {
+            step.remove_prefix(1);
+        }
+        if (!parse_double_value(step, d) || d <= 0.0) {
             return false;
         }
-        out.value = static_cast<float>(d);
-        return true;
     }
-    return false;
+    out.value = static_cast<float>(d);
+    return true;
 }
 
 constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "waves", "stars",

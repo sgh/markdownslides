@@ -231,10 +231,13 @@ bool Presenter::apply_binding(char32_t c) {
     }
     const SlideSettings& settings = deck_->slides[static_cast<std::size_t>(index_)].settings;
     const int bidx = settings.backdrop.empty() ? 0 : backdrop_index(settings.backdrop);
+    // Bindings are letters: lowercase raises the property, the capital lowers it.
+    const bool lower = c >= U'A' && c <= U'Z';
+    const char32_t letter = lower ? c - U'A' + U'a' : c;
     // Later bindings (the slide's own) win over earlier ones (the deck header's).
     for (auto it = settings.bindings.rbegin(); it != settings.bindings.rend(); ++it) {
         const KeyBinding& b = *it;
-        if (b.key != c) {
+        if (b.key != letter) {
             continue;
         }
         if (b.ref.backdrop && (bidx == 0 || (b.ref.effect != 0 && b.ref.effect != bidx))) {
@@ -245,10 +248,8 @@ bool Presenter::apply_binding(char32_t c) {
         EffectParams params = effect_params(index_);
         float& v = params[static_cast<std::size_t>(slot)];
         switch (b.op) {
-            case BindOp::Add: v += b.value; break;
-            case BindOp::Multiply: v *= b.value; break;
-            case BindOp::Set: v = b.value; break;
-            case BindOp::Reset: v = settings.fx_params[static_cast<std::size_t>(slot)]; break;
+            case BindOp::Add: v += lower ? -b.value : b.value; break;
+            case BindOp::Multiply: v = lower ? v / b.value : v * b.value; break;
         }
         v = std::clamp(v, def.min, def.max);
         tuned_[index_] = params;
@@ -273,16 +274,9 @@ std::vector<std::u32string> Presenter::binding_help() const {
             continue;
         }
         const int slot = b.ref.backdrop ? backdrop_slot(b.ref.k) : content_effect_slot(b.ref.effect, b.ref.k);
-        std::string step;
-        switch (b.op) {
-            case BindOp::Add: step = std::format("{:+g}", b.value); break;
-            case BindOp::Multiply:
-                step = b.value < 1.0f ? std::format("÷{:.3g}", 1.0f / b.value) : std::format("×{:.3g}", b.value);
-                break;
-            case BindOp::Set: step = std::format("= {:g}", b.value); break;
-            case BindOp::Reset: step = "reset"; break;
-        }
-        std::u32string line(1, b.key);
+        const std::string step = b.op == BindOp::Add ? std::format("+{0:g} / -{0:g}", b.value)
+                                                      : std::format("×{0:.3g} / ÷{0:.3g}", b.value);
+        std::u32string line = {b.key, U' ', U'/', U' ', static_cast<char32_t>(b.key - U'a' + U'A')};
         line.resize(23, U' ');
         line += utf8_decode(std::format("{} {}", param_label(slot, bidx), step));
         out.push_back(std::move(line));

@@ -74,10 +74,11 @@ inline constexpr Color kUnsetColor = -2;
 enum class Align { Block, Center, Left };
 enum class VAlign { Middle, Top };
 
-// `bind: KEY PROPERTY STEP` on a slide: KEY changes PROPERTY (see effect_params.hpp) by STEP.
-enum class BindOp : std::uint8_t { Add, Multiply, Set, Reset };
+// `bind: LETTER PROPERTY STEP` on a slide: the lowercase letter raises PROPERTY (see
+// effect_params.hpp) by STEP, the capital lowers it by the same step.
+enum class BindOp : std::uint8_t { Add, Multiply };
 struct KeyBinding {
-    char32_t key = 0;
+    char32_t key = 0;  // lowercase a-z
     ParamRef ref;
     BindOp op = BindOp::Add;
     float value = 0.0f;
