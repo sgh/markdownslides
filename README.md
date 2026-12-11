@@ -201,7 +201,7 @@ effect: glass intensity=1.2
 | `ripple` | rings travel out from the centre and bend the content |
 | `glitch` | slices jump sideways and the colour channels split |
 | `hologram` | cyan tint, scanlines, flicker and a wobble |
-| `glass` | the content refracts the background behind it, lit along its edges |
+| `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
 | `outline` | neon tubes: bright edges in each element's colour, dimmed fill, flicker |
 
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
@@ -219,7 +219,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `ripple` | `amplitude` (1), `wavelength` (1), `speed` (1), `reach` (1) |
 | `glitch` | `amount` (1), `rate` (1), `split` (1), `slices` (26) |
 | `hologram` | `tint` (1), `scanlines` (1), `flicker` (1), `wobble` (1) |
-| `glass` | `refraction` (1), `light` (1), `opacity` (1) |
+| `glass` | `refraction` (1), `light` (1), `opacity` (1, how much of the content becomes glass), `tint` (0.12, of the content's own colour) |
 | `outline` | `width` (1), `brightness` (1), `fill` (0.35), `flicker` (1) |
 
 Set them in the deck: `effect: glow glow.radius=2`, `background: aurora height=0.1` (or

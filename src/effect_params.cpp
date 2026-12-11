@@ -42,7 +42,10 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"scanlines", 1.0f, 0.0f, 3.5f},
      {"flicker", 1.0f, 0.0f, 10.0f},
      {"wobble", 1.0f, 0.0f, 20.0f}},  // hologram
-    {{"refraction", 1.0f, 0.0f, 10.0f}, {"light", 1.0f, 0.0f, 5.0f}, {"opacity", 1.0f, 0.0f, 1.33f}, {}},  // glass
+    {{"refraction", 1.0f, 0.0f, 10.0f},
+     {"light", 1.0f, 0.0f, 5.0f},
+     {"opacity", 1.0f, 0.0f, 1.0f},
+     {"tint", 0.12f, 0.0f, 1.0f}},  // glass: opacity = how much of the content becomes glass
     {{"width", 1.0f, 0.25f, 4.0f},
      {"brightness", 1.0f, 0.0f, 5.0f},
      {"fill", 0.35f, 0.0f, 1.0f},
