@@ -589,6 +589,42 @@ bool parse_transition(std::string_view payload, TransitionSpec& spec) {
     return true;
 }
 
+std::string reload(const ReloadSpec& spec) {
+    Writer w;
+    w.u16(spec.slides);
+    w.f32(spec.fade);
+    return message(MsgType::Reload, w.data());
+}
+
+std::string forget(const std::vector<std::uint32_t>& bitmaps) {
+    Writer w;
+    w.u32(static_cast<std::uint32_t>(bitmaps.size()));
+    for (std::uint32_t id : bitmaps) {
+        w.u32(id);
+    }
+    return message(MsgType::Forget, w.data());
+}
+
+bool parse_forget(std::string_view payload, std::vector<std::uint32_t>& bitmaps) {
+    Reader r(payload);
+    const std::uint32_t n = r.u32();
+    if (!r.ok() || n > r.remaining() / 4) {
+        return false;
+    }
+    bitmaps.clear();
+    for (std::uint32_t i = 0; i < n; ++i) {
+        bitmaps.push_back(r.u32());
+    }
+    return r.ok() && r.remaining() == 0;
+}
+
+bool parse_reload(std::string_view payload, ReloadSpec& spec) {
+    Reader r(payload);
+    spec.slides = static_cast<std::uint16_t>(r.u16());
+    spec.fade = static_cast<float>(r.f32());
+    return r.ok() && r.remaining() == 0 && spec.fade >= 0.0f && spec.fade <= 10.0f;
+}
+
 std::string backdrop(std::uint16_t layer, const BackdropSpec& spec) {
     Writer w;
     w.u16(layer);

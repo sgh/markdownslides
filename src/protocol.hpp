@@ -34,6 +34,10 @@
 //           f32 speed, f32 scale, f32 intensity, u16 content effects, f32 intensity, f32 speed:
 //           an animated background the viewer draws behind the slide, and shader effects
 //           applied to the slide's content
+//   Reload  u16 slides, f32 fade: the deck (or view) changed. Keep showing what you have; drop
+//           layers and tracks >= slides (not the overlay or camera). The server sends only
+//           what changed; crossfade each visible slide that gets new content over `fade` seconds
+//   Forget  u32 n, n * u32 bitmap id: bitmaps no layer uses any more
 //
 // Layer ids: slide index, or kHudLayer for the screen-space overlay. Track ids: layer ids, or
 // kCameraTrack.
@@ -72,6 +76,8 @@ enum class MsgType : std::uint8_t {
     Draw = 0x89,
     Font = 0x8A,
     Transition = 0x8B,
+    Reload = 0x8C,
+    Forget = 0x8D,
 };
 
 struct ViewSize {
@@ -284,6 +290,16 @@ struct TransitionSpec {
 };
 std::string transition(const TransitionSpec& spec);
 bool parse_transition(std::string_view payload, TransitionSpec& spec);
+
+struct ReloadSpec {
+    std::uint16_t slides = 0;
+    float fade = 0.3f;
+};
+std::string reload(const ReloadSpec& spec);
+bool parse_reload(std::string_view payload, ReloadSpec& spec);
+
+std::string forget(const std::vector<std::uint32_t>& bitmaps);
+bool parse_forget(std::string_view payload, std::vector<std::uint32_t>& bitmaps);
 
 // Encodes successive canvases of one layer as full or delta Layer messages.
 class LayerEncoder {

@@ -262,6 +262,32 @@ bool apply_message(App& app, const tsv::Message& m) {
             app.tracks.clear();
             app.renderer.clear_layers();
             return true;
+        case ts::proto::MsgType::Reload: {
+            ts::proto::ReloadSpec spec;
+            if (!ts::proto::parse_reload(m.payload, spec)) {
+                std::println(stderr, "bad reload message from server");
+                return false;
+            }
+            // Keep everything on screen; the new content replaces it as it arrives.
+            for (auto it = app.layers.begin(); it != app.layers.end();) {
+                it = (*it != ts::proto::kHudLayer && *it >= spec.slides) ? app.layers.erase(it) : std::next(it);
+            }
+            for (auto it = app.tracks.begin(); it != app.tracks.end();) {
+                const bool slide = it->first != ts::proto::kHudLayer && it->first != ts::proto::kCameraTrack;
+                it = (slide && it->first >= spec.slides) ? app.tracks.erase(it) : std::next(it);
+            }
+            app.renderer.begin_reload(spec, app.now());
+            return true;
+        }
+        case ts::proto::MsgType::Forget: {
+            std::vector<std::uint32_t> ids;
+            if (!ts::proto::parse_forget(m.payload, ids)) {
+                std::println(stderr, "bad forget message from server");
+                return false;
+            }
+            app.renderer.forget_bitmaps(ids);
+            return true;
+        }
         case ts::proto::MsgType::Draw: {
             std::uint16_t id = 0;
             ts::proto::DrawList list;
@@ -286,10 +312,15 @@ bool apply_message(App& app, const tsv::Message& m) {
                 std::println(stderr, "bad font from server");
                 return false;
             }
+            const bool replaced = app.renderer.fonts().get(id) != nullptr;
             if (!app.renderer.fonts().add(id, flags, family, index, std::move(bytes))) {
                 std::println(stderr, "cannot load font {} ({})", static_cast<int>(id), family);
             }
-            app.renderer.invalidate_layers();
+            if (replaced) {
+                app.renderer.reset_glyphs();  // the deck changed its fonts: cached glyphs are stale
+            } else {
+                app.renderer.invalidate_layers();
+            }
             return true;
         }
         case ts::proto::MsgType::Transition: {

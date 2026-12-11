@@ -40,6 +40,12 @@ public:
     void finish();  // waits for the GPU (for timing)
     // Forgets every layer and bitmap (the server re-sends what it needs after a Reset).
     void clear_layers();
+    // The deck was reloaded or the view resized: drop slides >= `spec.slides`, and crossfade
+    // visible slides to their new content as it arrives.
+    void forget_bitmaps(const std::vector<std::uint32_t>& ids);
+    void begin_reload(const ts::proto::ReloadSpec& spec, double now);
+    // A font was replaced: cached glyphs may come from the old face.
+    void reset_glyphs();
     // `now` starts the list's content animation clock (the list says how far along it already is).
     void set_draw(std::uint16_t id, ts::proto::DrawList list, double now);
     void set_bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba);
@@ -78,6 +84,14 @@ private:
         double shine_t = 0.0;
         double glitch_t = 0.0;
         bool dirty = true;
+        // Reload crossfade: a copy of the old picture, faded out over the new one.
+        bool fade_pending = false;  // reloading: snapshot when the new display list arrives
+        bool fade_ready = false;    // the new display list arrived; snapshot before drawing it
+        double fade_start = -1.0;
+        unsigned snap_fbo = 0;
+        unsigned snap_tex = 0;
+        int snap_w = 0;
+        int snap_h = 0;
         unsigned content_fbo = 0;
         unsigned content_tex = 0;
         unsigned fbo = 0;
@@ -96,6 +110,7 @@ private:
     };
 
     void destroy_layer(Layer& layer);
+    void snapshot(Layer& layer);
     [[nodiscard]] static bool animated(const Layer& layer);
     void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
@@ -124,6 +139,8 @@ private:
     FontStore fonts_;
     TextAtlas atlas_;
     std::map<std::uint32_t, Bitmap> bitmaps_;
+    double reload_until_ = -1.0;      // a reload's crossfades start before this time
+    float reload_fade_ = 0.3f;
     std::map<std::uint16_t, Layer> layers_;
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
     double last_draw_time_ = -1.0;

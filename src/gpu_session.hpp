@@ -51,6 +51,9 @@ private:
     // are rendered at `w` x `h` (the size they will be shown at); bitmaps are sent as they are.
     std::uint32_t image_bitmap(const Image& image, int w, int h);
     std::uint32_t text_bitmap(const SceneElement& element);
+    std::uint64_t image_key(const Image& image);
+    // Drops bitmaps no slide uses any more, here and in the viewer.
+    void prune_bitmaps();
     // Sends one not-yet-sent slide (nearest to the current one first). Returns false if none was left.
     bool send_next_background();
     bool send(std::string_view data);
@@ -69,7 +72,12 @@ private:
     std::string font_families_;  // "sans|mono" the fonts were loaded for
     int fonts_sent_ = 0;
     std::map<int, std::string> last_draw_;  // last Draw message per layer
-    std::map<std::tuple<const void*, int, int>, std::uint32_t> bitmaps_;  // sent since the last rebuild
+    // Bitmaps the viewer has, by content (pixel hash, render size), so that a reloaded deck
+    // reuses unchanged images instead of sending them again.
+    std::map<std::tuple<std::uint64_t, int, int>, std::uint32_t> bitmaps_;
+    std::map<const void*, std::uint64_t> content_keys_;  // this deck version's images -> hash
+    std::map<int, std::vector<std::uint32_t>> layer_bitmaps_;  // bitmaps each layer last used
+    bool prune_bitmaps_ = false;  // after a reload: forget unused bitmaps once all slides are sent
     std::uint32_t next_bitmap_ = 1;
     std::map<int, std::string> last_graphics_;  // last Graphics message per layer
     std::map<int, std::string> last_backdrop_;  // last Backdrop message per layer

@@ -5,6 +5,7 @@
 #include "session.hpp"
 
 #include <algorithm>
+#include <initializer_list>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -295,11 +296,55 @@ void GpuSession::send_overlays() {
     }
 }
 
+namespace {
+
+std::uint64_t fnv1a(std::uint64_t h, const std::uint8_t* data, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) {
+        h = (h ^ data[i]) * 0x100000001B3ull;
+    }
+    return h;
+}
+
+}  // namespace
+
+std::uint64_t GpuSession::image_key(const Image& image) {
+    // Hashed once per deck version: the deck's images are new objects after every reload.
+    const auto found = content_keys_.find(&image);
+    if (found != content_keys_.end()) {
+        return found->second;
+    }
+    const std::uint32_t dims[3] = {static_cast<std::uint32_t>(image.width()), static_cast<std::uint32_t>(image.height()),
+                                   image.is_vector() ? 1u : 0u};
+    std::uint64_t h = fnv1a(0xCBF29CE484222325ull, reinterpret_cast<const std::uint8_t*>(dims), sizeof dims);
+    h = fnv1a(h, image.rgba().data(), image.rgba().size());
+    content_keys_[&image] = h;
+    return h;
+}
+
+void GpuSession::prune_bitmaps() {
+    std::vector<std::uint32_t> used;
+    for (const auto& entry : layer_bitmaps_) {
+        used.insert(used.end(), entry.second.begin(), entry.second.end());
+    }
+    std::vector<std::uint32_t> gone;
+    for (auto it = bitmaps_.begin(); it != bitmaps_.end();) {
+        if (std::find(used.begin(), used.end(), it->second) == used.end()) {
+            gone.push_back(it->second);
+            it = bitmaps_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!gone.empty()) {
+        send(proto::forget(gone));
+    }
+}
+
 std::uint32_t GpuSession::image_bitmap(const Image& image, int w, int h) {
     const bool vector = image.is_vector();
     w = std::clamp(w, 1, 4096);
     h = std::clamp(h, 1, 4096);
-    const std::tuple<const void*, int, int> key{&image, vector ? w : 0, vector ? h : 0};
+    const std::tuple<std::uint64_t, int, int> key{image_key(image), vector ? w : 0, vector ? h : 0};
     const auto it = bitmaps_.find(key);
     if (it != bitmaps_.end()) {
         return it->second;
@@ -316,7 +361,12 @@ std::uint32_t GpuSession::image_bitmap(const Image& image, int w, int h) {
 }
 
 std::uint32_t GpuSession::text_bitmap(const SceneElement& e) {
-    const std::tuple<const void*, int, int> key{&e, -1, -1};
+    std::uint64_t hash = 0x84222325CBF29CE4ull;
+    for (const std::u32string& row : e.glyphs) {
+        hash = fnv1a(hash, reinterpret_cast<const std::uint8_t*>(row.data()), row.size() * sizeof(char32_t));
+        hash = fnv1a(hash, reinterpret_cast<const std::uint8_t*>("\n"), 1);
+    }
+    const std::tuple<std::uint64_t, int, int> key{hash, -1, -1};
     const auto it = bitmaps_.find(key);
     if (it != bitmaps_.end()) {
         return it->second;
@@ -356,6 +406,7 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
     const double cell_px_h = 1.0;
 
     std::vector<proto::GraphicItem> items;
+    std::vector<std::uint32_t> used;
     for (const Graphic& g : graphics) {
         proto::GraphicItem item;
         item.x = f(g.x);
@@ -372,6 +423,7 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
             fit(img.width(), img.height(), g.w * cell_px_w, g.h * cell_px_h, pw, ph);
             item.kind = proto::GraphicKind::Image;
             item.bitmap = image_bitmap(img, static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)));
+            used.push_back(item.bitmap);
             items.push_back(std::move(item));
             continue;
         }
@@ -420,6 +472,9 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
             } else if (e.kind == ShapeKind::Text) {
                 s.bitmap = text_bitmap(e);
             }
+            if (s.bitmap != 0) {
+                used.push_back(s.bitmap);
+            }
             s.dx = f(pose.dx);
             s.dy = f(pose.dy);
             s.cos_a = f(pose.cos_a);
@@ -444,6 +499,7 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
         }
         items.push_back(std::move(item));
     }
+    layer_bitmaps_[index] = std::move(used);
     std::string msg = proto::graphics(static_cast<std::uint16_t>(index), items);
     if (last != nullptr && *last == msg) {
         return;
@@ -455,15 +511,25 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
 void GpuSession::rebuild() {
     const Deck& deck = presenter_.deck();
     const std::size_t n = deck.slides.size();
-    send(proto::message(proto::MsgType::Reset, {}));
+    // The viewer keeps showing what it has. Every slide is laid out again, but only what changed
+    // is sent (the last_* caches and content-keyed bitmaps): after an edit, usually one slide,
+    // which the viewer crossfades to its new look. Fonts are only sent again if the deck's font
+    // families changed.
+    proto::ReloadSpec reload;
+    reload.slides = static_cast<std::uint16_t>(std::min<std::size_t>(n, 0xFFF0));
+    send(proto::reload(reload));
     layer_sent_.assign(n, false);
-    last_hud_.clear();
-    last_draw_.clear();
-    fonts_sent_ = 0;  // the viewer forgets its fonts on Reset
+    for (auto it = layer_bitmaps_.begin(); it != layer_bitmaps_.end();) {
+        it = it->first >= static_cast<int>(n) ? layer_bitmaps_.erase(it) : std::next(it);
+    }
+    for (std::map<int, std::string>* cache : {&last_draw_, &last_graphics_, &last_backdrop_}) {
+        for (auto it = cache->begin(); it != cache->end();) {
+            it = it->first >= static_cast<int>(n) ? cache->erase(it) : std::next(it);
+        }
+    }
     sync_fonts();
-    bitmaps_.clear();
-    last_graphics_.clear();
-    last_backdrop_.clear();  // send one (possibly empty) overlay frame of the new size
+    content_keys_.clear();  // keyed by the old deck's objects
+    prune_bitmaps_ = true;
     std::vector<proto::TrackUpdate> tracks;
     stage_.reset(deck, view_, presenter_.index(), presenter_.now(), tracks);
     send_stage(tracks);
@@ -585,6 +651,10 @@ void GpuSession::run(std::stop_token stop) {
         }
         if (backlog) {
             backlog = send_next_background();
+        }
+        if (!backlog && prune_bitmaps_) {
+            prune_bitmaps_ = false;  // every slide has been sent since the reload
+            prune_bitmaps();
         }
     }
     if (presenter_.quit_requested() && !closed_) {

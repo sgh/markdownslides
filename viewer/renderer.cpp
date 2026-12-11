@@ -838,6 +838,15 @@ void Renderer::destroy_layer(Layer& layer) {
     glDeleteFramebuffers(2, fbos);
     const GLuint textures[] = {layer.color_tex, layer.content_tex};
     glDeleteTextures(2, textures);
+    if (layer.snap_fbo != 0) {
+        glDeleteFramebuffers(1, &layer.snap_fbo);
+        glDeleteTextures(1, &layer.snap_tex);
+    }
+    layer.snap_fbo = 0;
+    layer.snap_tex = 0;
+    layer.snap_w = 0;
+    layer.snap_h = 0;
+    layer.fade_start = -1.0;
     layer.fbo = 0;
     layer.content_fbo = 0;
     layer.color_tex = 0;
@@ -858,8 +867,87 @@ void Renderer::clear_layers() {
     bitmaps_.clear();
 }
 
+void Renderer::begin_reload(const ts::proto::ReloadSpec& spec, double now) {
+    for (auto it = layers_.begin(); it != layers_.end();) {
+        if (it->first != ts::proto::kHudLayer && it->first >= spec.slides) {
+            destroy_layer(it->second);
+            transitions_.erase(it->first);
+            it = layers_.erase(it);
+            continue;
+        }
+        Layer& l = it->second;
+        l.fade_pending = it->first != ts::proto::kHudLayer && l.color_tex != 0 && spec.fade > 0.0f;
+        l.fade_ready = false;
+        ++it;
+    }
+    for (auto it = transitions_.begin(); it != transitions_.end();) {
+        it = it->second.spec.from >= spec.slides ? transitions_.erase(it) : std::next(it);
+    }
+    reload_fade_ = spec.fade;
+    reload_until_ = now + 3.0;  // content that takes longer than this just appears
+}
+
+void Renderer::reset_glyphs() {
+    atlas_.reset();
+    invalidate_layers();
+}
+
+void Renderer::forget_bitmaps(const std::vector<std::uint32_t>& ids) {
+    for (std::uint32_t id : ids) {
+        const auto it = bitmaps_.find(id);
+        if (it != bitmaps_.end()) {
+            glDeleteTextures(1, &it->second.tex);
+            bitmaps_.erase(it);
+        }
+    }
+}
+
+void Renderer::snapshot(Layer& layer) {
+    const int w = layer.tex_w;
+    const int h = layer.tex_h;
+    if (layer.snap_tex == 0 || layer.snap_w != w || layer.snap_h != h) {
+        if (layer.snap_fbo != 0) {
+            glDeleteFramebuffers(1, &layer.snap_fbo);
+            glDeleteTextures(1, &layer.snap_tex);
+        }
+        glGenTextures(1, &layer.snap_tex);
+        glBindTexture(GL_TEXTURE_2D, layer.snap_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenFramebuffers(1, &layer.snap_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, layer.snap_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer.snap_tex, 0);
+        layer.snap_w = w;
+        layer.snap_h = h;
+    }
+    // The old picture: the slide image with its footer on top, as the quad shader shows it.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, layer.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layer.snap_fbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layer.snap_fbo);
+    glViewport(0, 0, w, h);
+    glUseProgram(blit_program_);
+    glUniform1i(loc(blit_program_, "u_tex"), 0);
+    glUniform2i(loc(blit_program_, "u_origin"), 0, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, layer.content_tex);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBindVertexArray(empty_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) {
     Layer& layer = layers_[id];
+    if (layer.fade_pending) {
+        layer.fade_pending = false;
+        layer.fade_ready = true;
+    }
     layer.list = std::move(list);
     layer.has_list = true;
     layer.dirty = true;
@@ -958,7 +1046,8 @@ void Renderer::advance_effects(Layer& layer, double dt) {
 
 bool Renderer::needs_animation(double time) const {
     for (const auto& entry : layers_) {
-        if (animated(entry.second) || entry.second.anim_running || entry.second.easing) {
+        if (animated(entry.second) || entry.second.anim_running || entry.second.easing ||
+            (entry.second.fade_start >= 0.0 && time < entry.second.fade_start + reload_fade_ + 0.05)) {
             return true;
         }
     }
@@ -1339,6 +1428,21 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                                   time < tr.second.start + tr.second.spec.duration);
             }
         }
+        if (l.fade_ready) {
+            // Reloaded content is about to replace the old picture: keep a copy to fade from,
+            // if the slide can be seen at all.
+            l.fade_ready = false;
+            bool visible = false;
+            for (const LayerInstance& inst : instances) {
+                if (!visible && inst.id == entry.first && inst.pose.opacity > 0.0) {
+                    visible = quad_on_screen(mul(view_proj, model_matrix(inst.pose)));
+                }
+            }
+            if (visible && time < reload_until_ && l.color_tex != 0) {
+                snapshot(l);
+                l.fade_start = time;
+            }
+        }
         if (l.dirty || shown) {
             render_layer(l, time, entry.first == hud_id);
         }
@@ -1411,6 +1515,18 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                 glUniform1f(loc(qp, "u_seed"), static_cast<float>(tr->second.spec.seed % 1000u));
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, from->second.color_tex);
+            }
+        }
+        if (trans == 0 && it->second.fade_start >= 0.0) {
+            // Reload: the old picture fades out over the new one.
+            const double p = (time - it->second.fade_start) / std::max(0.01f, reload_fade_);
+            if (p < 1.0 && it->second.snap_tex != 0) {
+                trans = static_cast<int>(ts::proto::FlatTransition::Fade);
+                glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, it->second.snap_tex);
+            } else {
+                it->second.fade_start = -1.0;
             }
         }
         glUniform1i(loc(qp, "u_trans"), trans);

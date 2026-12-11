@@ -409,6 +409,12 @@ The server checks the deck file, and the images it uses, once a second. When it 
 every connected viewer sees the new version immediately, on the same slide. Parse warnings
 are logged to stderr; a file that cannot be read leaves the previous version in place.
 
+In the GPU viewer a reload is seamless: the screen never goes blank, and only what changed is
+sent. After editing one slide, that slide's display list (typically about a kilobyte) is all
+that crosses the network; fonts, images and unchanged slides stay as they are. A visible slide
+that changed crossfades to its new version over 0.3 s. Resizing the window or zooming the text
+takes the same path.
+
 ## Source layout
 
 | File | Purpose |

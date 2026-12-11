@@ -212,6 +212,18 @@ void test_display_messages() {
               bback.effect == 2 && bback.effects == 0x85 && bback.fx_intensity == 1.5f &&
               bback.params == bd.params,
           "backdrop round trip");
+
+    ts::proto::ReloadSpec rl;
+    rl.slides = 12;
+    rl.fade = 0.25f;
+    ts::proto::ReloadSpec rback;
+    check(ts::proto::parse_reload(std::string_view(ts::proto::reload(rl)).substr(5), rback) && rback.slides == 12 &&
+              rback.fade == 0.25f,
+          "reload round trip");
+    std::vector<std::uint32_t> ids = {3, 9, 4000000000u};
+    std::vector<std::uint32_t> iback;
+    check(ts::proto::parse_forget(std::string_view(ts::proto::forget(ids)).substr(5), iback) && iback == ids,
+          "forget round trip");
 }
 
 }  // namespace
