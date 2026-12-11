@@ -310,15 +310,25 @@ void main() {
         body += vec3(1.0) * (spec * 0.9 + fresnel * 0.35 + rim * 0.3) * L;
         c.rgb = mix(c.rgb, body * c.a, clamp(u_p[30] * I, 0.0, 1.0));
     }
-    if (fx(7)) {  // outline: neon edges in the content's own colours, dimmed fill
-        float lw = log2(u_p[32]);
-        vec4 b = blurred(uv, 1.6 + lw);
-        vec3 hue = b.a > 1e-3 ? b.rgb / b.a : vec3(0.0);
-        float edge = clamp((b.a - c.a * 0.6) * 2.6, 0.0, 1.0);
+    if (fx(7)) {  // outline: neon tubes along each glyph's outline, in its own colour
+        // Grow the content by a fixed number of pixels (the strongest sample on a ring around
+        // this pixel); the part outside the glyph is a crisp outline of even width, so even
+        // small text keeps its counters open.
+        float r = 1.3 * u_p[32];
+        vec4 m = vec4(0.0);
+        for (int i = 0; i < 12; ++i) {
+            float a = float(i) * 0.5235988;
+            vec4 sm = content(uv + vec2(cos(a), sin(a)) * r * px);
+            m = sm.a > m.a ? sm : m;
+        }
+        float ring = clamp(m.a - c.a, 0.0, 1.0);
+        vec3 hue = m.a > 1e-3 ? m.rgb / m.a : vec3(0.0);
+        vec3 tube = mix(hue, vec3(1.0), 0.3);  // a white-hot core
         float fl = 0.15 * u_p[35];
         float flicker = 1.0 - fl + fl * sin(t * 9.0 + sin(t * 23.0));
-        col += (hue * edge * 1.6 + blurred(uv, 4.2 + lw).rgb * 0.7) * u_p[33] * I * flicker;
-        c *= 1.0 - (1.0 - u_p[34]) * clamp(I, 0.0, 1.0);
+        float B = u_p[33] * I * flicker;
+        col += tube * ring * 1.25 * B + blurred(uv, 3.6 + log2(u_p[32])).rgb * 0.3 * B;
+        c *= 1.0 - (1.0 - u_p[34]) * clamp(I, 0.0, 1.0);  // the glyph itself: dimmed fill
     }
     col = c.rgb + col * (1.0 - c.a);
     if (fx(2)) {  // shine: a highlight sweeping across the content every few seconds

@@ -48,7 +48,7 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"tint", 0.12f, 0.0f, 1.0f}},  // glass: opacity = how much of the content becomes glass
     {{"width", 1.0f, 0.25f, 4.0f},
      {"brightness", 1.0f, 0.0f, 5.0f},
-     {"fill", 0.35f, 0.0f, 1.0f},
+     {"fill", 0.55f, 0.0f, 1.0f},
      {"flicker", 1.0f, 0.0f, 6.0f}},  // outline
 };
 
