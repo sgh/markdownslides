@@ -1,0 +1,119 @@
+#pragma once
+
+#include "protocol.hpp"
+#include "stage_math.hpp"
+#include "text.hpp"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace tsv {
+
+// A slide layer to draw this frame, at its current pose.
+struct LayerInstance {
+    std::uint16_t id = 0;
+    ts::Pose pose;
+};
+
+// Draws the 3D stage with OpenGL 3.3 core.
+//
+// Each layer (slide) is rendered into its own texture in two passes:
+//  1. content: the server's display list (rounded rectangles as signed distance fields, glyphs
+//     from the text atlas) and its pictures, over transparency;
+//  2. composite: the animated background, then the content with the slide's shader effects
+//     (glow, shadow, shine, ripple, glitch, hologram, glass, outline), which read the content
+//     texture and its mipmaps (a cheap blur) to bend, light or refract it.
+// Then every frame: a starfield, the layers as textured quads in 3D (flat transitions blend two
+// layer textures on one quad), and the overlay layer in screen space.
+class Renderer {
+public:
+    Renderer() = default;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+    ~Renderer();
+
+    bool init(std::string& error);
+    // Deletes every GL object; call while the context is still current (before the window goes).
+    void release();
+    void finish();  // waits for the GPU (for timing)
+    // Forgets every layer and bitmap (the server re-sends what it needs after a Reset).
+    void clear_layers();
+    // `now` starts the list's content animation clock (the list says how far along it already is).
+    void set_draw(std::uint16_t id, ts::proto::DrawList list, double now);
+    void set_bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba);
+    void set_graphics(std::uint16_t id, std::vector<ts::proto::GraphicItem> items);
+    void set_backdrop(std::uint16_t id, const ts::proto::BackdropSpec& spec);
+    // Starts blending layer `from` into layer `to` at time `now` (seconds, the draw clock).
+    void start_transition(const ts::proto::TransitionSpec& spec, double now);
+    // Fonts changed: every layer is drawn again.
+    void invalidate_layers();
+    [[nodiscard]] FontStore& fonts() noexcept { return fonts_; }
+
+    void draw(const ts::Pose& camera, std::vector<LayerInstance> layers, std::uint16_t hud_id, int fb_w, int fb_h,
+              double time);
+    // True while something on screen moves by itself (the caller must keep drawing).
+    [[nodiscard]] bool needs_animation(double time) const;
+    // Reads the frame just drawn (RGB, bottom row first).
+    void read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) const;
+
+private:
+    struct Layer {
+        ts::proto::DrawList list;
+        bool has_list = false;
+        bool anim_running = false;  // ops with timelines that have not settled yet
+        double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
+        double anim_end = 0.0;      // clock time at which every op has settled
+        std::vector<ts::proto::GraphicItem> graphics;
+        ts::proto::BackdropSpec backdrop;
+        bool dirty = true;
+        unsigned content_fbo = 0;
+        unsigned content_tex = 0;
+        unsigned fbo = 0;
+        unsigned color_tex = 0;
+        int tex_w = 0;
+        int tex_h = 0;
+    };
+    struct Bitmap {
+        unsigned tex = 0;
+        int w = 0;
+        int h = 0;
+    };
+    struct Transition {
+        ts::proto::TransitionSpec spec;
+        double start = 0.0;
+    };
+
+    void destroy_layer(Layer& layer);
+    [[nodiscard]] static bool animated(const Layer& layer);
+    void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
+    // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
+    // Ops [begin, end) only.
+    // `anim_t`: the content animation clock for the ops' timelines.
+    bool draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
+                   double anim_t);
+    void draw_graphics(const Layer& layer, float width, float height);
+    void render_layer(Layer& layer, double time, bool overlay);
+
+    unsigned ops_program_ = 0;
+    unsigned compose_program_ = 0;
+    unsigned quad_program_ = 0;
+    unsigned sky_program_ = 0;
+    unsigned blit_program_ = 0;
+    unsigned picture_program_ = 0;
+    unsigned shape_program_ = 0;
+    unsigned empty_vao_ = 0;
+    unsigned quad_vao_ = 0;
+    unsigned quad_vbo_ = 0;
+    unsigned ops_vao_ = 0;
+    unsigned ops_vbo_ = 0;
+    float max_aniso_ = 1.0f;
+    FontStore fonts_;
+    TextAtlas atlas_;
+    std::map<std::uint32_t, Bitmap> bitmaps_;
+    std::map<std::uint16_t, Layer> layers_;
+    std::map<std::uint16_t, Transition> transitions_;  // by target layer
+};
+
+}  // namespace tsv

@@ -1,0 +1,590 @@
+#include "gpu_session.hpp"
+
+#include "log.hpp"
+#include "render.hpp"
+#include "session.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+
+#include <poll.h>
+#include <unistd.h>
+
+namespace ts {
+
+namespace {
+
+constexpr int kMaxCols = 500;  // same limits as the presenter
+constexpr int kMaxRows = 250;
+
+std::uint32_t pack(Rgba c) {
+    return static_cast<std::uint32_t>(c.r) | (static_cast<std::uint32_t>(c.g) << 8) |
+           (static_cast<std::uint32_t>(c.b) << 16) | (static_cast<std::uint32_t>(c.a) << 24);
+}
+
+float f(double v) {
+    return static_cast<float>(v);
+}
+
+bool read_file(const std::string& path, std::size_t limit, std::string& out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    in.seekg(0, std::ios::end);
+    const std::streamoff size = in.tellg();
+    if (size <= 0 || static_cast<std::size_t>(size) > limit) {
+        return false;
+    }
+    in.seekg(0);
+    out.assign(static_cast<std::size_t>(size), '\0');
+    in.read(out.data(), size);
+    return static_cast<bool>(in);
+}
+
+bool flat_kind(TransitionKind k, proto::FlatTransition& out) {
+    switch (k) {
+        case TransitionKind::WipeLeft: out = proto::FlatTransition::WipeLeft; return true;
+        case TransitionKind::WipeRight: out = proto::FlatTransition::WipeRight; return true;
+        case TransitionKind::WipeUp: out = proto::FlatTransition::WipeUp; return true;
+        case TransitionKind::WipeDown: out = proto::FlatTransition::WipeDown; return true;
+        case TransitionKind::SlideLeft: out = proto::FlatTransition::SlideLeft; return true;
+        case TransitionKind::SlideRight: out = proto::FlatTransition::SlideRight; return true;
+        case TransitionKind::SlideUp: out = proto::FlatTransition::SlideUp; return true;
+        case TransitionKind::SlideDown: out = proto::FlatTransition::SlideDown; return true;
+        case TransitionKind::Dissolve: out = proto::FlatTransition::Dissolve; return true;
+        case TransitionKind::Fade: out = proto::FlatTransition::Fade; return true;
+        case TransitionKind::Blinds: out = proto::FlatTransition::Blinds; return true;
+        case TransitionKind::Iris: out = proto::FlatTransition::Iris; return true;
+        case TransitionKind::Matrix: out = proto::FlatTransition::Matrix; return true;
+        default: return false;
+    }
+}
+
+// Fits a w x h picture into an area, keeping its proportions.
+void fit(double w, double h, double area_w, double area_h, double& out_w, double& out_h) {
+    const double s = std::min(area_w / std::max(1e-6, w), area_h / std::max(1e-6, h));
+    out_w = w * s;
+    out_h = h * s;
+}
+
+}  // namespace
+
+GpuSession::GpuSession(DeckSource& source, int fd, int fps, const std::atomic<bool>* shutdown)
+    : fd_(fd), fps_(fps), shutdown_(shutdown), presenter_(source, true) {}
+
+bool GpuSession::send(std::string_view data) {
+    if (closed_) {
+        return false;
+    }
+    if (!send_all(fd_, data, true)) {
+        closed_ = true;
+        return false;
+    }
+    return true;
+}
+
+void GpuSession::apply_view(const proto::ViewSize& view) {
+    proto::ViewSize v = view;
+    v.cols = std::clamp(v.cols, 20, kMaxCols);
+    v.rows = std::clamp(v.rows, 8, kMaxRows);
+    const bool changed = v.cols != view_.cols || v.rows != view_.rows || v.cell_w != view_.cell_w ||
+                         v.cell_h != view_.cell_h || v.view_w != view_.view_w || v.view_h != view_.view_h;
+    view_ = v;
+    presenter_.set_size(v.cols, v.rows);
+    if (changed) {
+        needs_rebuild_ = true;
+    }
+}
+
+void GpuSession::handle_key(const KeyEvent& ev) {
+    const double now = presenter_.now();
+    std::vector<proto::TrackUpdate> tracks;
+    if (ev.code == KeyCode::Char && (ev.ch == U'o' || ev.ch == U'O' || ev.ch == U'\t')) {
+        stage_.set_overview(!stage_.overview(), presenter_.index(), now, tracks);
+        send_stage(tracks);
+        return;
+    }
+    if (stage_.overview()) {
+        // In the overview, Enter / Esc return to the current slide and navigation moves whole
+        // slides (flying back in), rather than revealing build steps nobody can read from afar.
+        KeyEvent mapped = ev;
+        switch (ev.code) {
+            case KeyCode::Enter:
+            case KeyCode::Escape:
+                stage_.set_overview(false, presenter_.index(), now, tracks);
+                send_stage(tracks);
+                return;
+            case KeyCode::Right:
+            case KeyCode::Down: mapped.code = KeyCode::PageDown; break;
+            case KeyCode::Left:
+            case KeyCode::Up: mapped.code = KeyCode::PageUp; break;
+            case KeyCode::Char:
+                if (ev.ch == U' ' || ev.ch == U'n' || ev.ch == U'l' || ev.ch == U'j') {
+                    mapped = KeyEvent{};
+                    mapped.code = KeyCode::PageDown;
+                } else if (ev.ch == U'p' || ev.ch == U'h' || ev.ch == U'k') {
+                    mapped = KeyEvent{};
+                    mapped.code = KeyCode::PageUp;
+                }
+                break;
+            default: break;
+        }
+        const int before = presenter_.index();
+        presenter_.handle_key(mapped);
+        if (presenter_.index() == before && stage_.overview()) {
+            // At the first / last slide nothing moved: still leave the overview.
+            stage_.set_overview(false, presenter_.index(), now, tracks);
+            send_stage(tracks);
+        }
+        return;
+    }
+    presenter_.handle_key(ev);
+}
+
+void GpuSession::handle_message(proto::MsgType type, const std::string& payload) {
+    switch (type) {
+        case proto::MsgType::Hello: {
+            proto::ViewSize v;
+            if (!proto::parse_hello(payload, v)) {
+                log_message("gpu viewer: bad hello (protocol version mismatch?)");
+                closed_ = true;
+                return;
+            }
+            apply_view(v);
+            if (!ready_) {
+                ready_ = true;
+                send(proto::welcome(plain_text(presenter_.deck().title)));
+                presenter_.start(0.0);
+            }
+            return;
+        }
+        case proto::MsgType::Resize: {
+            proto::ViewSize v;
+            if (ready_ && proto::parse_view_size(payload, v)) {
+                apply_view(v);
+            }
+            return;
+        }
+        case proto::MsgType::Key: {
+            KeyEvent ev;
+            if (ready_ && proto::parse_key(payload, ev)) {
+                handle_key(ev);
+            }
+            return;
+        }
+        default: return;  // unknown messages are ignored, for forward compatibility
+    }
+}
+
+void GpuSession::send_stage(const std::vector<proto::TrackUpdate>& tracks) {
+    if (!tracks.empty()) {
+        send(proto::stage(tracks));
+    }
+}
+
+RichView GpuSession::rich_view() const {
+    RichView v;
+    v.width = std::max(64, view_.view_w);
+    v.height = std::max(48, view_.view_h);
+    v.text_scale = std::clamp(static_cast<double>(view_.cell_h) / 18.0, 0.4, 4.0);
+    return v;
+}
+
+void GpuSession::sync_fonts() {
+    const Deck& deck = presenter_.deck();
+    const std::string families = deck.font + "|" + deck.code_font;
+    if (!fonts_ || families != font_families_) {
+        std::unique_ptr<FontSet> fs = std::make_unique<FontSet>();
+        std::string error;
+        if (!fs->init(deck.font, deck.code_font, error)) {
+            log_message("gpu viewer: " + error);
+            if (fonts_) {
+                return;  // keep the fonts we have
+            }
+        }
+        fonts_ = std::move(fs);
+        font_families_ = families;
+        fonts_sent_ = 0;
+    }
+    for (; fonts_sent_ < fonts_->count(); ++fonts_sent_) {
+        const FontSet::Info& info = fonts_->info(fonts_sent_);
+        std::uint8_t flags = 0;
+        flags |= info.bold ? proto::kFontBold : 0;
+        flags |= info.italic ? proto::kFontItalic : 0;
+        flags |= info.synthetic_bold ? proto::kFontSyntheticBold : 0;
+        flags |= info.synthetic_italic ? proto::kFontSyntheticItalic : 0;
+        std::string bytes;
+        if (!read_file(info.file, 40u * 1024u * 1024u, bytes)) {
+            bytes.clear();  // too large or unreadable: the viewer finds the family itself
+        }
+        send(proto::font(static_cast<std::uint8_t>(fonts_sent_), flags, info.family, info.index, bytes));
+    }
+}
+
+void GpuSession::send_draw(int index, const proto::DrawList& list) {
+    sync_fonts();  // layout may have pulled in fallback faces
+    // A running content animation plays in the viewer: the same list at a later point of its
+    // timeline is not news, so compare without the clock.
+    proto::DrawList timeless = list;
+    timeless.anim_time = 0.0f;
+    std::string key = proto::draw(static_cast<std::uint16_t>(index), timeless);
+    const auto found = last_draw_.find(index);
+    if (found == last_draw_.end() || found->second != key) {
+        send(list.anim_time == 0.0f ? key : proto::draw(static_cast<std::uint16_t>(index), list));
+        last_draw_[index] = std::move(key);
+    }
+    if (index >= 0 && static_cast<std::size_t>(index) < layer_sent_.size()) {
+        layer_sent_[static_cast<std::size_t>(index)] = true;
+    }
+    send_backdrop(index);
+}
+
+void GpuSession::send_slide(int index, const RichOutput& out) {
+    send_draw(index, out.list);
+    send_graphics(index, out.graphics);
+}
+
+void GpuSession::send_backdrop(int index) {
+    const Deck& deck = presenter_.deck();
+    if (index < 0 || index >= static_cast<int>(deck.slides.size())) {
+        return;
+    }
+    proto::BackdropSpec spec;
+    Backdrop b;
+    const SlideSettings& settings = deck.slides[static_cast<std::size_t>(index)].settings;
+    spec.effects = settings.effects;
+    spec.fx_intensity = static_cast<float>(settings.effect_intensity);
+    spec.fx_speed = static_cast<float>(settings.effect_speed);
+    if (backdrop_for(settings, b)) {
+        spec.effect = static_cast<std::uint8_t>(b.effect);
+        spec.key = b.key;
+        for (std::size_t c = 0; c < 3; ++c) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                spec.rgb[c][k] = static_cast<std::uint8_t>(std::clamp(b.colors[c][k], 0, 255));
+            }
+        }
+        spec.speed = static_cast<float>(b.speed);
+        spec.scale = static_cast<float>(b.scale);
+        spec.intensity = static_cast<float>(b.intensity);
+    }
+    const auto found = last_backdrop_.find(index);
+    if (spec.effect == 0 && spec.effects == 0 && found == last_backdrop_.end()) {
+        return;  // the viewer starts without one
+    }
+    std::string msg = proto::backdrop(static_cast<std::uint16_t>(index), spec);
+    if (found != last_backdrop_.end() && found->second == msg) {
+        return;
+    }
+    send(msg);
+    last_backdrop_[index] = std::move(msg);
+}
+
+void GpuSession::send_overlays() {
+    sync_fonts();
+    const proto::DrawList list = presenter_.overlays_rich(rich_view(), *fonts_);
+    sync_fonts();
+    std::string msg = proto::draw(proto::kHudLayer, list);
+    if (msg != last_hud_) {
+        send(msg);
+        last_hud_ = std::move(msg);
+    }
+}
+
+std::uint32_t GpuSession::image_bitmap(const Image& image, int w, int h) {
+    const bool vector = image.is_vector();
+    w = std::clamp(w, 1, 4096);
+    h = std::clamp(h, 1, 4096);
+    const std::tuple<const void*, int, int> key{&image, vector ? w : 0, vector ? h : 0};
+    const auto it = bitmaps_.find(key);
+    if (it != bitmaps_.end()) {
+        return it->second;
+    }
+    const std::uint32_t id = next_bitmap_++;
+    std::vector<std::uint8_t> rgba;
+    if (vector && image.render_vector(w, h, rgba)) {
+        send(proto::bitmap(id, w, h, rgba));
+    } else {
+        send(proto::bitmap(id, image.width(), image.height(), image.rgba()));
+    }
+    bitmaps_[key] = id;
+    return id;
+}
+
+std::uint32_t GpuSession::text_bitmap(const SceneElement& e) {
+    const std::tuple<const void*, int, int> key{&e, -1, -1};
+    const auto it = bitmaps_.find(key);
+    if (it != bitmaps_.end()) {
+        return it->second;
+    }
+    int cols = 1;
+    for (const std::u32string& row : e.glyphs) {
+        cols = std::max(cols, static_cast<int>(row.size()));
+    }
+    const int rows = std::max(1, static_cast<int>(e.glyphs.size()));
+    std::vector<std::uint8_t> mask(static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows) * 4, 0);
+    for (int y = 0; y < static_cast<int>(e.glyphs.size()); ++y) {
+        const std::u32string& row = e.glyphs[static_cast<std::size_t>(y)];
+        for (int x = 0; x < static_cast<int>(row.size()); ++x) {
+            if (row[static_cast<std::size_t>(x)] != U' ') {
+                std::uint8_t* p = &mask[(static_cast<std::size_t>(y) * static_cast<std::size_t>(cols) + static_cast<std::size_t>(x)) * 4];
+                p[0] = p[1] = p[2] = p[3] = 255;
+            }
+        }
+    }
+    const std::uint32_t id = next_bitmap_++;
+    send(proto::bitmap(id, cols, rows, mask));
+    bitmaps_[key] = id;
+    return id;
+}
+
+void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) {
+    const std::string* last = nullptr;
+    const auto found = last_graphics_.find(index);
+    if (found != last_graphics_.end()) {
+        last = &found->second;
+    }
+    if (graphics.empty() && last == nullptr) {
+        return;
+    }
+    // Areas are in layer pixels.
+    const double cell_px_w = 1.0;
+    const double cell_px_h = 1.0;
+
+    std::vector<proto::GraphicItem> items;
+    for (const Graphic& g : graphics) {
+        proto::GraphicItem item;
+        item.x = f(g.x);
+        item.y = f(g.y);
+        item.w = f(g.w);
+        item.h = f(g.h);
+        if (g.kind == Graphic::Kind::Image) {
+            if (!g.block->image) {
+                continue;
+            }
+            const Image& img = *g.block->image;
+            double pw = 0.0;
+            double ph = 0.0;
+            fit(img.width(), img.height(), g.w * cell_px_w, g.h * cell_px_h, pw, ph);
+            item.kind = proto::GraphicKind::Image;
+            item.bitmap = image_bitmap(img, static_cast<int>(std::lround(pw)), static_cast<int>(std::lround(ph)));
+            items.push_back(std::move(item));
+            continue;
+        }
+        if (!g.block->scene) {
+            continue;
+        }
+        const Scene& scene = *g.block->scene;
+        item.kind = proto::GraphicKind::Scene;
+        item.scene_w = f(scene.width);
+        item.scene_h = f(scene.height);
+        item.background = scene.has_background ? pack(Rgba{scene.background.r, scene.background.g, scene.background.b, 255}) : 0;
+        double pw = 0.0;
+        double ph = 0.0;
+        fit(scene.width, scene.height, g.w * cell_px_w, g.h * cell_px_h, pw, ph);
+        const double px_per_unit = pw / std::max(1, scene.width);
+        Rgba ink{220, 220, 220, 255};
+        int r = 0;
+        int gg = 0;
+        int b = 0;
+        if (color_to_rgb(g.ink, r, gg, b)) {
+            ink = Rgba{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(gg), static_cast<std::uint8_t>(b), 255};
+        }
+        for (const ElementPose& pose : pose_scene(scene, g.t)) {
+            const SceneElement& e = *pose.element;
+            proto::ShapeInstance s;
+            s.kind = static_cast<std::uint8_t>(e.kind);
+            s.color = pack(element_color(e, ink));
+            s.color2 = pack(element_color2(e, ink));
+            s.x = f(e.x);
+            s.y = f(e.y);
+            s.x2 = f(e.x2);
+            s.y2 = f(e.y2);
+            s.w = f(e.w);
+            s.h = f(e.h);
+            s.r = f(e.r);
+            s.thickness = f(e.thickness);
+            s.count = static_cast<float>(e.count);
+            s.spacing = f(e.spacing);
+            s.mark = f(e.mark);
+            s.belt_offset = f(e.belt_speed * pose.t);
+            s.scale = f(e.scale);
+            if (e.kind == ShapeKind::Image && e.image) {
+                // Shown about this large (before any pulse / squash).
+                s.bitmap = image_bitmap(*e.image, static_cast<int>(std::lround(e.w * px_per_unit)),
+                                        static_cast<int>(std::lround(e.h * px_per_unit)));
+            } else if (e.kind == ShapeKind::Text) {
+                s.bitmap = text_bitmap(e);
+            }
+            s.dx = f(pose.dx);
+            s.dy = f(pose.dy);
+            s.cos_a = f(pose.cos_a);
+            s.sin_a = f(pose.sin_a);
+            s.pivot_x = f(pose.pivot.x);
+            s.pivot_y = f(pose.pivot.y);
+            s.sx = f(pose.sx);
+            s.sy = f(pose.sy);
+            s.anchor_x = f(pose.anchor.x);
+            s.anchor_y = f(pose.anchor.y);
+            s.alpha = f(pose.alpha);
+            s.hue = f(pose.hue);
+            for (int k = 0; k < 4; ++k) {
+                s.clip[k] = f(pose.clip[k]);
+                s.bounds[k] = f(pose.bounds[k]);
+            }
+            for (const Point& p : e.points) {
+                s.points.push_back(f(p.x));
+                s.points.push_back(f(p.y));
+            }
+            item.shapes.push_back(std::move(s));
+        }
+        items.push_back(std::move(item));
+    }
+    std::string msg = proto::graphics(static_cast<std::uint16_t>(index), items);
+    if (last != nullptr && *last == msg) {
+        return;
+    }
+    send(msg);
+    last_graphics_[index] = std::move(msg);
+}
+
+void GpuSession::rebuild() {
+    const Deck& deck = presenter_.deck();
+    const std::size_t n = deck.slides.size();
+    send(proto::message(proto::MsgType::Reset, {}));
+    layer_sent_.assign(n, false);
+    last_hud_.clear();
+    last_draw_.clear();
+    fonts_sent_ = 0;  // the viewer forgets its fonts on Reset
+    sync_fonts();
+    bitmaps_.clear();
+    last_graphics_.clear();
+    last_backdrop_.clear();  // send one (possibly empty) overlay frame of the new size
+    std::vector<proto::TrackUpdate> tracks;
+    stage_.reset(deck, view_, presenter_.index(), presenter_.now(), tracks);
+    send_stage(tracks);
+    needs_rebuild_ = false;
+}
+
+bool GpuSession::send_next_background() {
+    const int n = static_cast<int>(layer_sent_.size());
+    const int cur = presenter_.index();
+    for (int d = 1; d < n; ++d) {
+        for (int s = 0; s < 2; ++s) {
+            const int i = s == 0 ? cur + d : cur - d;
+            if (i < 0 || i >= n || layer_sent_[static_cast<std::size_t>(i)]) {
+                continue;
+            }
+            // Slides the viewer is not on are shown fully built, as they look once presented.
+            const Deck& deck = presenter_.deck();
+            sync_fonts();
+            const RichOutput out = render_rich(deck, i, rich_view(), deck.slides[static_cast<std::size_t>(i)].steps, 0.0,
+                                               RichAnimation{}, *fonts_);
+            send_slide(i, out);
+            return true;
+        }
+    }
+    return false;
+}
+
+void GpuSession::run(std::stop_token stop) {
+    const int frame_ms = std::max(5, 1000 / std::max(1, fps_));
+    bool backlog = true;  // background slides still to send
+    char buf[16384];
+    while (!stop.stop_requested() && !presenter_.quit_requested() && !closed_) {
+        if (shutdown_ != nullptr && shutdown_->load()) {
+            break;
+        }
+        const bool active = ready_ && (presenter_.needs_frame() || backlog || needs_rebuild_);
+        pollfd pfd{};
+        pfd.fd = fd_;
+        pfd.events = POLLIN;
+        const int r = ::poll(&pfd, 1, active ? (backlog && !presenter_.needs_frame() ? 0 : frame_ms) : 250);
+        if (r < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (r > 0) {
+            if ((pfd.revents & POLLIN) != 0) {
+                const ssize_t n = ::read(fd_, buf, sizeof buf);
+                if (n <= 0) {
+                    break;
+                }
+                reader_.feed(buf, static_cast<std::size_t>(n));
+                proto::MsgType type{};
+                std::string payload;
+                bool error = false;
+                while (!closed_ && reader_.next(type, payload, error)) {
+                    handle_message(type, payload);
+                }
+                if (error) {
+                    log_message("gpu viewer: malformed message stream");
+                    break;
+                }
+            } else if ((pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
+                break;
+            }
+        }
+        if (!ready_) {
+            continue;
+        }
+        if (presenter_.refresh_deck()) {
+            needs_rebuild_ = true;
+        }
+        if (presenter_.take_repaint()) {
+            needs_rebuild_ = true;
+        }
+        if (presenter_.quit_requested() || closed_) {
+            break;
+        }
+        Navigation nav;
+        const bool navigated = presenter_.take_navigation(nav);
+        if (needs_rebuild_) {
+            rebuild();
+            backlog = true;
+        } else if (navigated) {
+            std::vector<proto::TrackUpdate> tracks;
+            const bool in_overview = stage_.overview();
+            stage_.navigate(nav, presenter_.now(), tracks);
+            send_stage(tracks);
+            proto::TransitionSpec spec;
+            if (!nav.cut && !in_overview && nav.duration > 0.0 && flat_kind(nav.kind, spec.kind) && nav.from >= 0 &&
+                nav.from < presenter_.slide_count()) {
+                spec.from = static_cast<std::uint16_t>(nav.from);
+                spec.to = static_cast<std::uint16_t>(nav.to);
+                spec.duration = static_cast<float>(nav.duration);
+                spec.seed = static_cast<std::uint32_t>(nav.to * 7919 + nav.from);
+                pending_transition_ = proto::transition(spec);  // sent once the target layer is
+            }
+        }
+        const bool current_missing =
+            presenter_.slide_count() > 0 && !layer_sent_[static_cast<std::size_t>(presenter_.index())];
+        if (presenter_.needs_frame() || current_missing) {
+            sync_fonts();
+            const RichOutput out = presenter_.compose_rich(rich_view(), *fonts_);
+            if (presenter_.slide_count() > 0) {
+                send_slide(presenter_.index(), out);
+            } else {
+                send_draw(0, out.list);
+            }
+            send_overlays();
+        }
+        if (!pending_transition_.empty()) {
+            send(pending_transition_);
+            pending_transition_.clear();
+        }
+        if (backlog) {
+            backlog = send_next_background();
+        }
+    }
+    if (presenter_.quit_requested() && !closed_) {
+        send(proto::message(proto::MsgType::Bye, {}));
+    }
+}
+
+}  // namespace ts

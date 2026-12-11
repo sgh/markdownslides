@@ -1,0 +1,1362 @@
+#include "rich.hpp"
+
+#include "hash.hpp"
+#include "scene.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace ts {
+
+namespace {
+
+// ---------------------------------------------------------------------------------------------
+// Colours
+
+struct Rgb {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+};
+
+constexpr Rgb kFallbackFg{224.0, 226.0, 232.0};
+constexpr Rgb kFallbackBg{19.0, 20.0, 26.0};
+
+Rgb to_rgb(Color c, Rgb fallback) {
+    int r = 0;
+    int g = 0;
+    int b = 0;
+    if (c == kUnsetColor || !color_to_rgb(c, r, g, b)) {
+        return fallback;
+    }
+    return Rgb{static_cast<double>(r), static_cast<double>(g), static_cast<double>(b)};
+}
+
+Rgb mix(Rgb a, Rgb b, double k) {
+    return Rgb{a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k};
+}
+
+std::uint32_t pack(Rgb c, double alpha = 1.0) {
+    const std::uint32_t r = static_cast<std::uint32_t>(std::clamp(std::lround(c.r), 0L, 255L));
+    const std::uint32_t g = static_cast<std::uint32_t>(std::clamp(std::lround(c.g), 0L, 255L));
+    const std::uint32_t b = static_cast<std::uint32_t>(std::clamp(std::lround(c.b), 0L, 255L));
+    const std::uint32_t a = static_cast<std::uint32_t>(std::clamp(std::lround(alpha * 255.0), 0L, 255L));
+    return r | (g << 8) | (b << 16) | (a << 24);
+}
+
+struct Palette {
+    Rgb bg, text, h1, h2, h3, bullet, accent, quote, quote_bar, rule, dim, code_fg, code_bg, code_border,
+        table_border, table_header, box_border, box_title, art, progress_on, progress_off, inline_code_fg,
+        inline_code_bg;
+};
+
+Palette palette_for(const Theme& th) {
+    Palette p;
+    p.bg = to_rgb(th.base.bg, kFallbackBg);
+    p.text = to_rgb(th.text.fg, kFallbackFg);
+    const Rgb soft = mix(p.bg, p.text, 0.55);
+    p.h1 = to_rgb(th.h1.fg, p.text);
+    p.h2 = to_rgb(th.h2.fg, p.text);
+    p.h3 = to_rgb(th.h3.fg, p.text);
+    p.bullet = to_rgb(th.bullet.fg, p.h1);
+    p.accent = to_rgb(th.accent.fg, p.h1);
+    p.quote = to_rgb(th.quote.fg, p.text);
+    p.quote_bar = to_rgb(th.quote_bar.fg, p.accent);
+    p.rule = to_rgb(th.rule.fg, soft);
+    p.dim = to_rgb(th.footer.fg, soft);
+    p.code_fg = to_rgb(th.code.fg, p.text);
+    // A code background equal to the slide's (or the terminal default) would vanish: tint it.
+    const Color code_bg = th.code.bg;
+    p.code_bg = (code_bg == th.base.bg || code_bg == kDefaultColor) ? mix(p.bg, p.text, 0.08)
+                                                                    : to_rgb(code_bg, mix(p.bg, p.text, 0.08));
+    p.code_border = to_rgb(th.code_border.fg, soft);
+    p.table_border = to_rgb(th.table_border.fg, soft);
+    p.table_header = to_rgb(th.table_header.fg, p.h2);
+    p.box_border = to_rgb(th.box_border.fg, p.accent);
+    p.box_title = to_rgb(th.box_title.fg, p.accent);
+    p.art = to_rgb(th.art.fg, p.text);
+    p.progress_on = to_rgb(th.progress_on.fg, p.h1);
+    p.progress_off = to_rgb(th.progress_off.fg, soft);
+    p.inline_code_fg = to_rgb(th.inline_code.fg, p.code_fg);
+    const Color icb = th.inline_code.bg;
+    p.inline_code_bg = (icb == th.base.bg || icb == kDefaultColor) ? mix(p.bg, p.text, 0.12)
+                                                                  : to_rgb(icb, mix(p.bg, p.text, 0.12));
+    return p;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sizes: everything scales with the slide height, so a slide looks the same at any resolution.
+
+struct Sizes {
+    double u = 8.0;  // 1 % of the slide height, times the zoom and the slide's font-size
+    double body = 32.0;
+    double h1 = 60.0;
+    double h2 = 44.0;
+    double h3 = 36.0;
+    double code = 25.0;
+    double table = 26.0;
+    double small = 19.0;
+    double gap = 24.0;  // between blocks
+};
+
+Sizes make_sizes(double height, double scale, bool title_slide) {
+    Sizes s;
+    s.u = height / 100.0 * scale;
+    s.body = 4.0 * s.u;
+    s.h1 = (title_slide ? 10.0 : 7.4) * s.u;
+    s.h2 = 5.6 * s.u;
+    s.h3 = 4.6 * s.u;
+    s.code = 3.1 * s.u;
+    s.table = 3.3 * s.u;
+    s.small = 2.5 * s.u;
+    s.gap = 3.0 * s.u;
+    return s;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text: shaping (font choice and advances), wrapping and emitting.
+
+struct G {
+    char32_t ch = U' ';
+    int font = 0;
+    double size = 0.0;
+    Rgb color;
+    double alpha = 1.0;
+    std::uint8_t deco = 0;
+    bool hl = false;  // drawn on a highlight pill (inline code, reverse video)
+    Rgb hl_color;
+    double adv = 0.0;
+    double x = 0.0;   // pen position within the line
+};
+
+struct BaseStyle {
+    FontRole role = FontRole::Sans;
+    bool bold = false;
+    bool italic = false;
+    Rgb color;
+    double alpha = 1.0;
+};
+
+struct TLine {
+    std::vector<G> glyphs;
+    double width = 0.0;
+    double size = 0.0;  // largest glyph size
+};
+
+constexpr double kCodeScale = 0.92;  // monospace fonts look larger than the text around them
+
+void shape_char(FontSet& fonts, std::vector<G>& out, char32_t ch, int base_font, double size, Rgb color, double alpha,
+                std::uint8_t deco, bool hl, Rgb hl_color) {
+    if (ch == kWideTail || ch == 0xFE0F || ch == 0x200D) {
+        return;
+    }
+    G g;
+    g.ch = ch;
+    g.font = ch == U'\n' ? base_font : fonts.resolve(base_font, ch);
+    g.size = size;
+    g.color = color;
+    g.alpha = alpha;
+    g.deco = deco;
+    g.hl = hl;
+    g.hl_color = hl_color;
+    g.adv = ch == U'\n' ? 0.0 : fonts.advance(g.font, ch) * size;
+    if (!out.empty() && out.back().font == g.font && out.back().size == size) {
+        out.back().adv += fonts.kerning(g.font, out.back().ch, ch) * size;
+    }
+    out.push_back(g);
+}
+
+std::vector<G> shape_spans(FontSet& fonts, const std::vector<Span>& spans, const BaseStyle& base, double size,
+                           const Palette& pal) {
+    std::vector<G> out;
+    for (const Span& span : spans) {
+        const bool bold = base.bold || (span.attr & kAttrBold) != 0;
+        const bool italic = base.italic || (span.attr & kAttrItalic) != 0;
+        const FontRole role = span.code ? FontRole::Mono : base.role;
+        Rgb color = span.code ? pal.inline_code_fg : base.color;
+        if (span.fg != kDefaultColor) {
+            color = to_rgb(span.fg, color);
+        }
+        double alpha = base.alpha;
+        if ((span.attr & kAttrDim) != 0) {
+            alpha *= 0.6;
+        }
+        std::uint8_t deco = 0;
+        if ((span.attr & kAttrUnderline) != 0) {
+            deco |= proto::kDecoUnderline;
+        }
+        if ((span.attr & kAttrStrike) != 0) {
+            deco |= proto::kDecoStrike;
+        }
+        bool hl = span.code;
+        Rgb hl_color = pal.inline_code_bg;
+        if ((span.attr & kAttrReverse) != 0) {
+            hl = true;
+            hl_color = color;
+            color = pal.bg;
+        }
+        const double sz = span.code ? size * kCodeScale : size;
+        const int font = FontSet::base_id(role, bold, italic);
+        for (char32_t ch : span.text) {
+            shape_char(fonts, out, ch, font, sz, color, alpha, deco, hl, hl_color);
+        }
+    }
+    return out;
+}
+
+// Greedy word wrapping. Highlighted runs get a little padding on either side.
+std::vector<TLine> wrap(const std::vector<G>& glyphs, double max_w) {
+    std::vector<TLine> lines;
+    TLine cur;
+    double x = 0.0;
+    int last_space = -1;  // index in cur.glyphs
+    for (std::size_t i = 0; i < glyphs.size(); ++i) {
+        G g = glyphs[i];
+        if (g.ch == U'\n') {
+            lines.push_back(std::move(cur));
+            cur = TLine{};
+            x = 0.0;
+            last_space = -1;
+            continue;
+        }
+        if (cur.glyphs.empty() && g.ch == U' ' && !lines.empty()) {
+            continue;  // no leading spaces on wrapped lines
+        }
+        const bool prev_hl = !cur.glyphs.empty() && cur.glyphs.back().hl;
+        double pad = 0.0;
+        if (g.hl && !prev_hl) {
+            pad = 0.22 * g.size;
+        } else if (!g.hl && prev_hl) {
+            pad = 0.22 * cur.glyphs.back().size;
+        }
+        if (x + pad + g.adv > max_w && !cur.glyphs.empty() && g.ch != U' ') {
+            TLine rest;
+            if (last_space >= 0) {
+                rest.glyphs.assign(cur.glyphs.begin() + last_space + 1, cur.glyphs.end());
+                cur.glyphs.resize(static_cast<std::size_t>(last_space));
+            }
+            lines.push_back(std::move(cur));
+            cur = TLine{};
+            x = 0.0;
+            if (!rest.glyphs.empty()) {
+                const double shift = rest.glyphs.front().x;
+                for (G& r : rest.glyphs) {
+                    r.x -= shift;
+                }
+                cur.glyphs = std::move(rest.glyphs);
+                x = cur.glyphs.back().x + cur.glyphs.back().adv;
+            }
+            last_space = -1;
+            const bool now_prev_hl = !cur.glyphs.empty() && cur.glyphs.back().hl;
+            pad = (g.hl && !now_prev_hl) || (!g.hl && now_prev_hl) ? 0.22 * g.size : 0.0;
+            if (cur.glyphs.empty()) {
+                pad = g.hl ? 0.22 * g.size : 0.0;
+            }
+        }
+        x += pad;
+        g.x = x;
+        x += g.adv;
+        if (g.ch == U' ') {
+            last_space = static_cast<int>(cur.glyphs.size());
+        }
+        cur.glyphs.push_back(g);
+    }
+    if (!cur.glyphs.empty() || lines.empty()) {
+        lines.push_back(std::move(cur));
+    }
+    for (TLine& l : lines) {
+        while (!l.glyphs.empty() && l.glyphs.back().ch == U' ') {
+            l.glyphs.pop_back();
+        }
+        l.width = 0.0;
+        l.size = 0.0;
+        for (const G& g : l.glyphs) {
+            l.width = std::max(l.width, g.x + g.adv + (g.hl ? 0.22 * g.size : 0.0));
+            l.size = std::max(l.size, g.size);
+        }
+    }
+    return lines;
+}
+
+double lines_width(const std::vector<TLine>& lines) {
+    double w = 0.0;
+    for (const TLine& l : lines) {
+        w = std::max(w, l.width);
+    }
+    return w;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pieces: one block (or one list) laid out in its own coordinates: x from the piece's left edge,
+// y from its top. They are stacked and aligned at the end.
+
+struct POp {
+    proto::DrawOp op;
+    int step = 0;
+};
+
+struct PPic {
+    Graphic g;
+    int step = 0;
+};
+
+struct Piece {
+    double w = 0.0;
+    double h = 0.0;
+    std::vector<POp> ops;
+    std::vector<PPic> pics;
+    bool centred = false;     // always centred (headings, rules, pictures) unless align: left
+    bool full_width = false;  // spans the whole slide (marquee)
+    bool list = false;
+    int step = 0;             // build step of the piece's first block
+};
+
+proto::DrawOp rect_op(double x, double y, double w, double h, double radius, std::uint32_t fill,
+                      std::uint32_t stroke = 0, double stroke_w = 0.0) {
+    proto::DrawOp op;
+    op.kind = proto::OpKind::Rect;
+    op.x = static_cast<float>(x);
+    op.y = static_cast<float>(y);
+    op.w = static_cast<float>(w);
+    op.h = static_cast<float>(h);
+    op.radius = static_cast<float>(radius);
+    op.fill = fill;
+    op.stroke = stroke;
+    op.stroke_w = static_cast<float>(stroke_w);
+    return op;
+}
+
+bool same_run(const G& a, const G& b) {
+    return a.font == b.font && a.size == b.size && a.color.r == b.color.r && a.color.g == b.color.g &&
+           a.color.b == b.color.b && a.alpha == b.alpha && a.deco == b.deco;
+}
+
+// Emits one line: highlight pills first, then runs of glyphs that share font, size and colour.
+void emit_line(std::vector<POp>& ops, const TLine& line, double x0, double baseline, int step) {
+    const std::vector<G>& gs = line.glyphs;
+    for (std::size_t i = 0; i < gs.size();) {
+        if (!gs[i].hl) {
+            ++i;
+            continue;
+        }
+        std::size_t j = i;
+        while (j < gs.size() && gs[j].hl) {
+            ++j;
+        }
+        const double size = gs[i].size;
+        const double left = gs[i].x - 0.18 * size;
+        const double right = gs[j - 1].x + gs[j - 1].adv + 0.18 * size;
+        ops.push_back(POp{rect_op(x0 + left, baseline - 0.92 * size, right - left, 1.22 * size, 0.24 * size,
+                                  pack(gs[i].hl_color, gs[i].alpha)),
+                          step});
+        i = j;
+    }
+    for (std::size_t i = 0; i < gs.size();) {
+        std::size_t j = i + 1;
+        while (j < gs.size() && same_run(gs[i], gs[j])) {
+            ++j;
+        }
+        proto::DrawOp op;
+        op.kind = proto::OpKind::Text;
+        op.font = static_cast<std::uint8_t>(gs[i].font);
+        op.size = static_cast<float>(gs[i].size);
+        op.color = pack(gs[i].color, gs[i].alpha);
+        op.deco = gs[i].deco;
+        op.x = static_cast<float>(x0 + gs[i].x);
+        op.y = static_cast<float>(baseline);
+        op.w = static_cast<float>(gs[j - 1].x + gs[j - 1].adv - gs[i].x);
+        bool visible = op.deco != 0;
+        for (std::size_t k = i; k < j; ++k) {
+            op.text.push_back(gs[k].ch);
+            op.xs.push_back(static_cast<float>(gs[k].x - gs[i].x));
+            visible = visible || gs[k].ch != U' ';
+        }
+        if (visible) {
+            ops.push_back(POp{std::move(op), step});
+        }
+        i = j;
+    }
+}
+
+constexpr double kLineHeight = 1.32;  // times the font size
+constexpr double kAscent = 0.98;      // baseline below the line top, times the font size
+
+// Emits lines from `y`; `centre_w` > 0 centres each line within that width. Returns the new y.
+double emit_lines(std::vector<POp>& ops, const std::vector<TLine>& lines, double x0, double y, double centre_w,
+                  int step, double line_height = kLineHeight) {
+    for (const TLine& l : lines) {
+        const double size = l.size > 0.0 ? l.size : 1.0;
+        const double x = centre_w > 0.0 ? x0 + (centre_w - l.width) * 0.5 : x0;
+        emit_line(ops, l, x, y + kAscent * size, step);
+        y += line_height * size;
+    }
+    return y;
+}
+
+int resolve_dimension(const Dimension& d, double whole, double unit) {
+    return static_cast<int>(d.percent ? whole * d.value / 100.0 : d.value * unit);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The layout of one slide's blocks.
+
+class RichLayout {
+public:
+    RichLayout(FontSet& fonts, const Theme& theme, const Palette& pal, const SlideSettings& settings, const Sizes& sz,
+               double content_w, double full_w, double area_h, double t, double auto_pic_h)
+        : fonts_(fonts), th_(theme), pal_(pal), st_(settings), sz_(sz), cw_(content_w), full_w_(full_w),
+          area_h_(area_h), t_(t), auto_pic_h_(auto_pic_h) {}
+
+    void add(const Block& b);
+    std::vector<Piece>& pieces() { return pieces_; }
+    [[nodiscard]] bool live() const { return live_; }
+    [[nodiscard]] int auto_pictures() const { return auto_pics_; }
+    [[nodiscard]] double gap_before(std::size_t i) const { return gaps_[i]; }
+
+private:
+    Piece& new_piece(const Block& b, double gap) {
+        pieces_.push_back(Piece{});
+        pieces_.back().step = b.step;
+        gaps_.push_back(pieces_.size() == 1 ? 0.0 : gap);
+        return pieces_.back();
+    }
+    [[nodiscard]] bool centre_lines() const { return st_.align == Align::Center; }
+    BaseStyle text_style() const {
+        BaseStyle s;
+        s.color = pal_.text;
+        return s;
+    }
+    std::vector<TLine> text_lines(std::u32string_view text, const BaseStyle& style, double size, double width) {
+        return wrap(shape_spans(fonts_, parse_inline(text), style, size, pal_), width);
+    }
+    // Lays out text lines into a piece: centred lines take the full width.
+    void put_lines(Piece& p, const std::vector<TLine>& lines, double x, int step) {
+        const double centre_w = centre_lines() ? cw_ - x : 0.0;
+        p.h = emit_lines(p.ops, lines, x, p.h, centre_w, step);
+        p.w = std::max(p.w, centre_lines() ? cw_ : x + lines_width(lines));
+    }
+
+    void add_heading(const Block& b);
+    void add_paragraph(const Block& b);
+    void add_list_item(const Block& b);
+    void add_quote(const Block& b);
+    void add_code(const Block& b);
+    void add_rule(const Block& b);
+    void add_table(const Block& b);
+    void add_mono_lines(const Block& b, const std::vector<std::u32string>& lines, Rgb color, double gap);
+    void add_art(const Block& b);
+    void add_animation(const Block& b);
+    void add_marquee(const Block& b);
+    void add_box(const Block& b);
+    void add_picture(const Block& b, Graphic::Kind kind, double natural_w, double natural_h, bool enlarge);
+    void add_image(const Block& b);
+    void add_scene(const Block& b);
+
+    FontSet& fonts_;
+    const Theme& th_;
+    const Palette& pal_;
+    const SlideSettings& st_;
+    const Sizes& sz_;
+    double cw_;
+    double full_w_;
+    double area_h_;
+    double t_;
+    double auto_pic_h_;  // height for automatically sized pictures; 0 while measuring
+    std::vector<Piece> pieces_;
+    std::vector<double> gaps_;
+    bool live_ = false;
+    int auto_pics_ = 0;
+    bool in_list_ = false;
+    bool prev_heading_ = false;
+};
+
+bool is_list_kind(BlockKind k) {
+    return k == BlockKind::Bullet || k == BlockKind::Numbered;
+}
+
+void RichLayout::add(const Block& b) {
+    if (!is_list_kind(b.kind)) {
+        in_list_ = false;
+    }
+    switch (b.kind) {
+        case BlockKind::Heading: add_heading(b); break;
+        case BlockKind::Paragraph: add_paragraph(b); break;
+        case BlockKind::Bullet:
+        case BlockKind::Numbered: add_list_item(b); break;
+        case BlockKind::Quote: add_quote(b); break;
+        case BlockKind::Code: add_code(b); break;
+        case BlockKind::Rule: add_rule(b); break;
+        case BlockKind::Table: add_table(b); break;
+        case BlockKind::Art: add_art(b); break;
+        case BlockKind::Animation: add_animation(b); break;
+        case BlockKind::Marquee: add_marquee(b); break;
+        case BlockKind::Box: add_box(b); break;
+        case BlockKind::Image: add_image(b); break;
+        case BlockKind::Scene: add_scene(b); break;
+    }
+    prev_heading_ = b.kind == BlockKind::Heading;
+}
+
+void RichLayout::add_heading(const Block& b) {
+    const double size = b.level == 1 ? sz_.h1 : b.level == 2 ? sz_.h2 : sz_.h3;
+    Piece& p = new_piece(b, pieces_.empty() ? 0.0 : sz_.gap * 1.3);
+    p.centred = st_.align != Align::Left;
+    BaseStyle style;
+    style.bold = true;
+    style.color = b.level == 1 ? pal_.h1 : b.level == 2 ? pal_.h2 : pal_.h3;
+    const std::vector<TLine> lines = text_lines(b.text, style, size, cw_);
+    const double w = lines_width(lines);
+    p.h = emit_lines(p.ops, lines, 0.0, 0.0, w, b.step, 1.15);
+    p.w = w;
+    if (b.level <= 2) {
+        // A short accent bar under the heading.
+        const double bar_w = std::min(w, (b.level == 1 ? 9.0 : 6.0) * sz_.u);
+        const double bar_h = (b.level == 1 ? 0.55 : 0.4) * sz_.u;
+        const double x = st_.align == Align::Left ? 0.0 : (w - bar_w) * 0.5;
+        p.h += 0.9 * sz_.u;
+        p.ops.push_back(POp{rect_op(x, p.h, bar_w, bar_h, bar_h * 0.5, pack(b.level == 1 ? pal_.accent : pal_.rule)),
+                            b.step});
+        p.h += bar_h;
+    }
+}
+
+void RichLayout::add_paragraph(const Block& b) {
+    Piece& p = new_piece(b, prev_heading_ ? sz_.gap * 1.2 : sz_.gap);
+    put_lines(p, text_lines(b.text, text_style(), sz_.body, cw_), 0.0, b.step);
+}
+
+void RichLayout::add_list_item(const Block& b) {
+    const double size = sz_.body;
+    Piece* p = nullptr;
+    if (in_list_ && !pieces_.empty() && pieces_.back().list) {
+        p = &pieces_.back();
+        p->h += 0.35 * size;
+    } else {
+        p = &new_piece(b, prev_heading_ ? sz_.gap * 1.2 : sz_.gap);
+        p->list = true;
+        in_list_ = true;
+    }
+    const double indent = b.level * 1.5 * size;
+    const double marker_w = (b.kind == BlockKind::Numbered ? 1.6 : 1.15) * size;
+    const double text_x = indent + marker_w;
+    const std::vector<TLine> lines = text_lines(b.text, text_style(), size, std::max(8.0 * sz_.u, cw_ - text_x));
+    const double top = p->h;
+    const double baseline = top + kAscent * size;
+    if (b.kind == BlockKind::Bullet) {
+        const double cy = baseline - 0.33 * size;
+        const std::uint32_t c = pack(pal_.bullet);
+        switch (b.level % 4) {
+            case 0: {
+                const double d = 0.36 * size;
+                p->ops.push_back(POp{rect_op(indent + 0.15 * size, cy - d * 0.5, d, d, d * 0.5, c), b.step});
+                break;
+            }
+            case 1: {
+                const double d = 0.34 * size;
+                p->ops.push_back(POp{rect_op(indent + 0.15 * size, cy - d * 0.5, d, d, d * 0.5, 0, c, 0.07 * size), b.step});
+                break;
+            }
+            case 2: {
+                const double d = 0.28 * size;
+                p->ops.push_back(POp{rect_op(indent + 0.18 * size, cy - d * 0.5, d, d, d * 0.2, c), b.step});
+                break;
+            }
+            default: {
+                p->ops.push_back(POp{rect_op(indent + 0.12 * size, cy - 0.04 * size, 0.42 * size, 0.08 * size, 0.04 * size, c), b.step});
+                break;
+            }
+        }
+    } else {
+        BaseStyle s;
+        s.bold = true;
+        s.color = pal_.bullet;
+        std::vector<TLine> num = wrap(shape_spans(fonts_, {Span{utf8_decode(std::format("{}.", b.number)), 0, kDefaultColor, false}}, s, size, pal_), 1e9);
+        const double right = indent + marker_w - 0.4 * size;
+        emit_line(p->ops, num.front(), right - num.front().width, baseline, b.step);
+    }
+    p->h = emit_lines(p->ops, lines, text_x, top, 0.0, b.step);
+    p->w = std::max(p->w, text_x + lines_width(lines));
+}
+
+void RichLayout::add_quote(const Block& b) {
+    Piece& p = new_piece(b, sz_.gap);
+    BaseStyle s = text_style();
+    s.italic = true;
+    s.color = pal_.quote;
+    const double size = sz_.body * 1.05;
+    const double bar_w = 0.3 * sz_.u * 1.6;
+    const double text_x = bar_w + 1.0 * size;
+    double w = 0.0;
+    for (std::size_t i = 0; i < b.lines.size(); ++i) {
+        if (i > 0) {
+            p.h += 0.5 * size;
+        }
+        const std::vector<TLine> lines = text_lines(b.lines[i], s, size, cw_ - text_x);
+        p.h = emit_lines(p.ops, lines, text_x, p.h, 0.0, b.step);
+        w = std::max(w, lines_width(lines));
+    }
+    p.ops.insert(p.ops.begin(), POp{rect_op(0.0, 0.1 * size, bar_w, p.h - 0.2 * size, bar_w * 0.5, pack(pal_.quote_bar)), b.step});
+    p.w = text_x + w;
+}
+
+void RichLayout::add_code(const Block& b) {
+    Piece& p = new_piece(b, sz_.gap);
+    const double pad_x = 1.7 * sz_.u;
+    const double pad_y = 1.4 * sz_.u;
+    // Shape every line at the nominal size, then shrink the font if the widest line overflows.
+    double size = sz_.code;
+    std::vector<std::vector<G>> rows;
+    double natural = 0.0;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        rows.clear();
+        natural = 0.0;
+        for (const std::u32string& line : b.lines) {
+            std::vector<G> gs;
+            for (const Cell& c : highlight_code_line(line, b.lang, th_)) {
+                const int font = FontSet::base_id(FontRole::Mono, (c.style.attr & kAttrBold) != 0,
+                                                  (c.style.attr & kAttrItalic) != 0);
+                shape_char(fonts_, gs, c.ch, font, size, to_rgb(c.style.fg, pal_.code_fg), 1.0, 0, false, Rgb{});
+            }
+            double x = 0.0;
+            for (G& g : gs) {
+                g.x = x;
+                x += g.adv;
+            }
+            natural = std::max(natural, x);
+            rows.push_back(std::move(gs));
+        }
+        const double room = cw_ - 2.0 * pad_x;
+        if (natural <= room || attempt == 1) {
+            break;
+        }
+        size = std::max(sz_.code * 0.55, size * room / natural);
+    }
+    const double line_h = 1.4 * size;
+    const double label_size = sz_.small * 0.8;
+    const double inner_w = std::min(cw_ - 2.0 * pad_x, std::max(natural, 18.0 * sz_.u));
+    const double panel_w = inner_w + 2.0 * pad_x;
+    const double panel_h = static_cast<double>(rows.size()) * line_h + 2.0 * pad_y;
+    p.ops.push_back(POp{rect_op(0.0, 0.0, panel_w, panel_h, 1.2 * sz_.u, pack(pal_.code_bg), pack(pal_.code_border, 0.35),
+                                std::max(1.0, 0.12 * sz_.u)),
+                        b.step});
+    if (!b.lang.empty()) {
+        BaseStyle s;
+        s.bold = true;
+        s.color = pal_.dim;
+        std::u32string label;
+        for (char ch : b.lang) {
+            label.push_back(static_cast<char32_t>(ch >= 'a' && ch <= 'z' ? ch - 32 : ch));
+        }
+        const std::vector<TLine> l = wrap(shape_spans(fonts_, {Span{label, 0, kDefaultColor, false}}, s, label_size, pal_), 1e9);
+        emit_line(p.ops, l.front(), panel_w - pad_x * 0.8 - l.front().width, pad_y * 0.55 + label_size * 0.8, b.step);
+    }
+    double y = pad_y;
+    for (const std::vector<G>& gs : rows) {
+        TLine l;
+        for (const G& g : gs) {
+            if (g.x + g.adv <= inner_w + 0.5) {
+                l.glyphs.push_back(g);
+            }
+        }
+        emit_line(p.ops, l, pad_x, y + 1.05 * size, b.step);
+        y += line_h;
+    }
+    p.w = panel_w;
+    p.h = panel_h;
+}
+
+void RichLayout::add_rule(const Block& b) {
+    Piece& p = new_piece(b, sz_.gap);
+    p.centred = true;
+    const double w = cw_ * 0.6;
+    const double h = std::max(1.0, 0.22 * sz_.u);
+    p.ops.push_back(POp{rect_op(0.0, sz_.u, w, h, h * 0.5, pack(pal_.rule, 0.8)), b.step});
+    p.w = w;
+    p.h = h + 2.0 * sz_.u;
+}
+
+void RichLayout::add_table(const Block& b) {
+    std::vector<std::vector<std::u32string>> rows;
+    bool header = false;
+    for (const std::u32string& line : b.lines) {
+        if (table_row_is_separator(line)) {
+            header = header || rows.size() == 1;
+            continue;
+        }
+        rows.push_back(table_row_cells(line));
+    }
+    std::size_t ncols = 0;
+    for (const auto& r : rows) {
+        ncols = std::max(ncols, r.size());
+    }
+    if (ncols == 0) {
+        return;
+    }
+    Piece& p = new_piece(b, sz_.gap);
+    const double size = sz_.table;
+    const double pad_x = 1.3 * sz_.u;
+    const double pad_y = 0.75 * sz_.u;
+    BaseStyle head = text_style();
+    head.bold = true;
+    head.color = pal_.table_header;
+    // Natural column widths (single line), then shrink the widest columns to fit.
+    std::vector<double> widths(ncols, 3.0 * sz_.u);
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        for (std::size_t c = 0; c < rows[r].size(); ++c) {
+            const BaseStyle& s = (r == 0 && header) ? head : text_style();
+            widths[c] = std::max(widths[c], lines_width(text_lines(rows[r][c], s, size, 1e9)));
+        }
+    }
+    const double room = cw_ - static_cast<double>(ncols) * 2.0 * pad_x;
+    for (int guard = 0; guard < 200; ++guard) {
+        double total = 0.0;
+        std::size_t widest = 0;
+        for (std::size_t c = 0; c < ncols; ++c) {
+            total += widths[c];
+            widest = widths[c] > widths[widest] ? c : widest;
+        }
+        if (total <= room || widths[widest] <= 6.0 * sz_.u) {
+            break;
+        }
+        widths[widest] = std::max(6.0 * sz_.u, widths[widest] - std::max(1.0, (total - room) * 0.5));
+    }
+    double table_w = 0.0;
+    for (double w : widths) {
+        table_w += w + 2.0 * pad_x;
+    }
+    const double radius = 1.0 * sz_.u;
+    const double line_w = std::max(1.0, 0.12 * sz_.u);
+    std::vector<POp> cells;
+    std::vector<double> row_tops;
+    double y = 0.0;
+    double header_h = 0.0;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        row_tops.push_back(y);
+        double x = 0.0;
+        double row_h = 0.0;
+        std::vector<std::vector<TLine>> laid;
+        for (std::size_t c = 0; c < ncols; ++c) {
+            const std::u32string text = c < rows[r].size() ? rows[r][c] : std::u32string{};
+            const BaseStyle& s = (r == 0 && header) ? head : text_style();
+            laid.push_back(text_lines(text, s, size, widths[c]));
+            row_h = std::max(row_h, static_cast<double>(laid.back().size()) * kLineHeight * size);
+        }
+        for (std::size_t c = 0; c < ncols; ++c) {
+            emit_lines(cells, laid[c], x + pad_x, y + pad_y, 0.0, b.step);
+            x += widths[c] + 2.0 * pad_x;
+        }
+        y += row_h + 2.0 * pad_y;
+        if (r == 0 && header) {
+            header_h = y;
+        }
+    }
+    // Frame, header band and row separators, then the text.
+    p.ops.push_back(POp{rect_op(0.0, 0.0, table_w, y, radius, pack(pal_.text, 0.035)), b.step});
+    if (header_h > 0.0) {
+        p.ops.push_back(POp{rect_op(0.0, 0.0, table_w, header_h, radius, pack(pal_.code_bg)), b.step});
+        p.ops.push_back(POp{rect_op(0.0, header_h * 0.5, table_w, header_h * 0.5, 0.0, pack(pal_.code_bg)), b.step});
+        p.ops.push_back(POp{rect_op(0.0, header_h - line_w, table_w, line_w * 1.5, 0.0, pack(pal_.accent, 0.8)), b.step});
+    }
+    for (std::size_t r = 1; r < row_tops.size(); ++r) {
+        if (header && r == 1) {
+            continue;
+        }
+        p.ops.push_back(POp{rect_op(pad_x * 0.5, row_tops[r] - line_w * 0.5, table_w - pad_x, line_w, 0.0, pack(pal_.table_border, 0.45)),
+                            b.step});
+    }
+    p.ops.push_back(POp{rect_op(0.0, 0.0, table_w, y, radius, 0, pack(pal_.table_border, 0.6), line_w), b.step});
+    for (POp& op : cells) {
+        p.ops.push_back(std::move(op));
+    }
+    p.w = table_w;
+    p.h = y;
+}
+
+// ASCII art and frame animations: monospaced, shrunk to fit, centred as a unit.
+void RichLayout::add_mono_lines(const Block& b, const std::vector<std::u32string>& lines, Rgb color, double gap) {
+    Piece& p = new_piece(b, gap);
+    p.centred = st_.align != Align::Left;
+    double size = sz_.code * 1.1;
+    BaseStyle s;
+    s.role = FontRole::Mono;
+    s.color = color;
+    std::vector<TLine> laid;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        laid.clear();
+        for (const std::u32string& l : lines) {
+            std::vector<TLine> one = wrap(shape_spans(fonts_, parse_inline(l), s, size, pal_), 1e9);
+            laid.push_back(one.empty() ? TLine{} : one.front());
+        }
+        const double w = lines_width(laid);
+        if (w <= cw_ || attempt == 1) {
+            break;
+        }
+        size *= cw_ / w;
+    }
+    p.h = emit_lines(p.ops, laid, 0.0, 0.0, 0.0, b.step, 1.18);
+    p.w = lines_width(laid);
+}
+
+void RichLayout::add_art(const Block& b) {
+    add_mono_lines(b, b.lines, b.color != kDefaultColor ? to_rgb(b.color, pal_.art) : pal_.art, sz_.gap);
+}
+
+void RichLayout::add_animation(const Block& b) {
+    if (b.frames.empty()) {
+        return;
+    }
+    const long n = static_cast<long>(b.frames.size());
+    const long f = static_cast<long>(t_ * b.fps);
+    const long idx = b.loop ? f % n : std::min(f, n - 1);
+    live_ = live_ || (n > 1 && (b.loop || f < n - 1));
+    // Pad to the tallest frame so the block keeps its size while it plays.
+    std::vector<std::u32string> lines = b.frames[static_cast<std::size_t>(idx)];
+    std::size_t height = 0;
+    for (const auto& fr : b.frames) {
+        height = std::max(height, fr.size());
+    }
+    lines.resize(height);
+    add_mono_lines(b, lines, b.color != kDefaultColor ? to_rgb(b.color, pal_.art) : pal_.art, sz_.gap);
+}
+
+void RichLayout::add_marquee(const Block& b) {
+    Piece& p = new_piece(b, sz_.gap);
+    p.full_width = true;
+    BaseStyle s;
+    s.bold = true;
+    s.color = b.color != kDefaultColor ? to_rgb(b.color, pal_.accent) : pal_.accent;
+    const double size = sz_.body * 1.15;
+    const std::vector<TLine> one = wrap(shape_spans(fonts_, parse_inline(b.text), s, size, pal_), 1e9);
+    if (one.empty() || one.front().glyphs.empty()) {
+        return;
+    }
+    const TLine& line = one.front();
+    const double gap = std::max(full_w_ * 0.25, 4.0 * size);
+    const double period = line.width + gap;
+    const double offset = std::fmod(t_ * b.speed * 0.55 * size, period);
+    for (double x = -offset; x < full_w_; x += period) {
+        emit_line(p.ops, line, x, kAscent * size, b.step);
+    }
+    live_ = true;
+    p.w = full_w_;
+    p.h = kLineHeight * size;
+}
+
+void RichLayout::add_box(const Block& b) {
+    Piece& p = new_piece(b, sz_.gap);
+    const double pad = 2.0 * sz_.u;
+    const double size = sz_.body * 0.95;
+    BaseStyle title_style;
+    title_style.bold = true;
+    title_style.color = pal_.box_title;
+    // Natural width: the longest paragraph on one line, capped to the content width.
+    double natural = 0.0;
+    if (!b.text.empty()) {
+        natural = lines_width(text_lines(b.text, title_style, size, 1e9));
+    }
+    for (const std::u32string& para : b.lines) {
+        natural = std::max(natural, lines_width(text_lines(para, text_style(), size, 1e9)));
+    }
+    const double inner = std::min(natural, cw_ - 2.0 * pad);
+    std::vector<POp> text;
+    double y = pad;
+    if (!b.text.empty()) {
+        y = emit_lines(text, text_lines(b.text, title_style, size, inner), pad, y, 0.0, b.step) + 0.3 * size;
+    }
+    for (std::size_t i = 0; i < b.lines.size(); ++i) {
+        if (i > 0) {
+            y += 0.5 * size;
+        }
+        y = emit_lines(text, text_lines(b.lines[i], text_style(), size, inner), pad, y, 0.0, b.step);
+    }
+    const double box_w = inner + 2.0 * pad;
+    const double box_h = y + pad * 0.8;
+    p.ops.push_back(POp{rect_op(0.0, 0.0, box_w, box_h, 1.4 * sz_.u, pack(pal_.box_border, 0.09), pack(pal_.box_border, 0.85),
+                                std::max(1.0, 0.2 * sz_.u)),
+                        b.step});
+    for (POp& op : text) {
+        p.ops.push_back(std::move(op));
+    }
+    p.w = box_w;
+    p.h = box_h;
+}
+
+void RichLayout::add_picture(const Block& b, Graphic::Kind kind, double natural_w, double natural_h, bool enlarge) {
+    const bool sized = b.width.value > 0 || b.height.value > 0;
+    if (!sized) {
+        ++auto_pics_;
+    }
+    Piece& p = new_piece(b, sz_.gap);
+    p.centred = st_.align != Align::Left;
+    double max_w = cw_;
+    double max_h = sized ? area_h_ : auto_pic_h_;
+    if (b.width.value > 0) {
+        max_w = std::min(full_w_, static_cast<double>(resolve_dimension(b.width, cw_, 0.55 * sz_.body)));
+        if (b.height.value == 0) {
+            max_h = area_h_;
+        }
+    }
+    if (b.height.value > 0) {
+        max_h = std::min(area_h_, static_cast<double>(resolve_dimension(b.height, area_h_, 1.2 * sz_.body)));
+    }
+    double scale = std::min(max_w / std::max(1.0, natural_w), max_h / std::max(1.0, natural_h));
+    if (!sized && !enlarge) {
+        scale = std::min(scale, 3.0);
+    }
+    const double w = std::max(0.0, natural_w * scale);
+    const double h = std::max(0.0, natural_h * scale);
+    if (h >= 1.0 && w >= 1.0) {
+        Graphic g;
+        g.kind = kind;
+        g.block = &b;
+        g.x = 0.0;
+        g.y = 0.0;
+        g.w = w;
+        g.h = h;
+        g.ink = th_.text.fg;
+        g.t = t_;
+        p.pics.push_back(PPic{g, b.step});
+    }
+    p.w = w;
+    p.h = h;
+    if (!b.text.empty()) {
+        BaseStyle s;
+        s.italic = true;
+        s.color = pal_.dim;
+        const std::vector<TLine> lines = text_lines(b.text, s, sz_.small * 1.1, cw_);
+        const double cap_w = lines_width(lines);
+        p.h += 0.8 * sz_.u;
+        const double x = std::min(0.0, (w - cap_w) * 0.5);
+        p.h = emit_lines(p.ops, lines, x + (cap_w < w ? (w - cap_w) * 0.5 : 0.0), p.h, 0.0, b.step);
+        if (cap_w > w) {
+            // A caption wider than the picture: widen the piece and centre the picture over it.
+            for (PPic& pic : p.pics) {
+                pic.g.x = (cap_w - w) * 0.5;
+            }
+            p.w = cap_w;
+        }
+    }
+}
+
+void RichLayout::add_image(const Block& b) {
+    if (!b.image) {
+        Piece& p = new_piece(b, sz_.gap);
+        p.centred = true;
+        BaseStyle s;
+        s.italic = true;
+        s.color = pal_.dim;
+        put_lines(p, text_lines(U"[image not found: " + utf8_decode(b.src) + U"]", s, sz_.small, cw_), 0.0, b.step);
+        return;
+    }
+    add_picture(b, Graphic::Kind::Image, b.image->width(), b.image->height(), b.image->is_vector());
+}
+
+void RichLayout::add_scene(const Block& b) {
+    if (!b.scene) {
+        return;
+    }
+    live_ = live_ || scene_is_live(*b.scene, t_);
+    add_picture(b, Graphic::Kind::Scene, b.scene->width, b.scene->height, true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Content animations, applied to the finished display list. Animated text is split into
+// single-glyph ops so every glyph can move, fade and change colour on its own.
+
+struct FinalOp {
+    proto::DrawOp op;
+    bool animated = false;
+};
+
+double hash01(std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+    return static_cast<double>(hash32(a, b, c) & 0xFFFFFFu) / static_cast<double>(0x1000000);
+}
+
+// Gives every animated op its timeline (see proto::OpAnim); the viewer plays them at its own frame
+// rate. Times are in seconds of real time (the slide's animation speed is applied here). Returns
+// the time at which the last one has settled.
+double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, double height) {
+    if (a.kind == AnimationKind::None) {
+        return 0.0;
+    }
+    const double speed = std::max(0.05, a.speed);
+    // Explode animated text runs into glyphs, keeping reading order.
+    std::vector<FinalOp> out;
+    std::vector<double> baselines;
+    for (FinalOp& f : ops) {
+        if (!f.animated || f.op.kind != proto::OpKind::Text) {
+            out.push_back(std::move(f));
+            continue;
+        }
+        baselines.push_back(std::round(f.op.y));
+        for (std::size_t i = 0; i < f.op.text.size(); ++i) {
+            if (f.op.text[i] == U' ' && f.op.deco == 0) {
+                continue;
+            }
+            FinalOp g;
+            g.animated = true;
+            g.op = f.op;
+            g.op.text = std::u32string(1, f.op.text[i]);
+            g.op.xs = {0.0f};
+            g.op.x = f.op.x + f.op.xs[i];
+            const float next = i + 1 < f.op.xs.size() ? f.op.xs[i + 1] : f.op.w;
+            g.op.w = next - f.op.xs[i];
+            out.push_back(std::move(g));
+        }
+    }
+    ops = std::move(out);
+    std::sort(baselines.begin(), baselines.end());
+    baselines.erase(std::unique(baselines.begin(), baselines.end()), baselines.end());
+
+    int count = 0;
+    for (const FinalOp& f : ops) {
+        count += (f.animated && f.op.kind == proto::OpKind::Text) ? 1 : 0;
+    }
+    const double n = std::max(1, count);
+    constexpr double kTypeRate = 55.0;  // typewriter glyphs per second
+    double end = 0.0;
+    int index = 0;
+    for (FinalOp& f : ops) {
+        if (!f.animated || f.op.kind != proto::OpKind::Text) {
+            continue;
+        }
+        const double i = index++;
+        const double line = static_cast<double>(std::lower_bound(baselines.begin(), baselines.end(), std::round(f.op.y) - 0.5) -
+                                                baselines.begin());
+        proto::OpAnim m;
+        switch (a.kind) {
+            case AnimationKind::Typewriter:
+                m.delay = static_cast<float>(i / kTypeRate);
+                m.duration = static_cast<float>(1.0 / kTypeRate);
+                m.alpha_from = 0.0f;
+                break;
+            case AnimationKind::Lines:
+                m.delay = static_cast<float>(line * 0.1);
+                m.duration = 0.45f;
+                m.dy = static_cast<float>(f.op.size * 0.7);
+                m.ease = proto::Ease::Out;
+                m.alpha_from = 0.0f;
+                break;
+            case AnimationKind::SlideIn:
+                m.delay = static_cast<float>(line * 0.08);
+                m.duration = 0.6f;
+                m.dx = static_cast<float>(width * 0.35);
+                m.ease = proto::Ease::Out;
+                m.alpha_from = 0.0f;
+                break;
+            case AnimationKind::Scramble:
+                m.noise_until = static_cast<float>(0.15 + 0.85 * (i / n));
+                if (f.op.font >= 8) {
+                    f.op.font = 0;  // noise glyphs come from the main face; the real glyph follows
+                }
+                break;
+            case AnimationKind::Rain:
+                m.delay = static_cast<float>(hash01(a.seed, static_cast<std::uint32_t>(i), 7) * 0.7);
+                m.duration = 0.6f;
+                m.dy = static_cast<float>(-(f.op.y + f.op.size + height * 0.1));
+                m.ease = proto::Ease::Bounce;
+                m.alpha_from = 0.0f;
+                m.alpha_rate = 4.0f;
+                break;
+            case AnimationKind::Glow: {
+                // A bright front sweeps through the text in reading order; text ahead of it is faint.
+                const double k = 1.4 / 1.3;
+                m.delay = static_cast<float>((i / n + 0.12) * k);
+                m.alpha_from = 0.12f;
+                m.flash_at = static_cast<float>((i / n + 0.15) * k);
+                m.flash_w = static_cast<float>(0.06 * k);
+                break;
+            }
+            default: break;
+        }
+        f.op.animated = true;
+        f.op.anim = m;
+        end = std::max({end, static_cast<double>(m.delay + m.duration), static_cast<double>(m.noise_until),
+                        m.flash_w > 0.0f ? static_cast<double>(m.flash_at + 2.5f * m.flash_w) : 0.0});
+    }
+    // Shapes (panels, bullets, rules) follow the text near them.
+    for (FinalOp& f : ops) {
+        if (!f.animated || f.op.kind != proto::OpKind::Rect) {
+            continue;
+        }
+        const double line = static_cast<double>(std::lower_bound(baselines.begin(), baselines.end(), f.op.y) - baselines.begin());
+        proto::OpAnim m;
+        m.alpha_from = 0.0f;
+        switch (a.kind) {
+            case AnimationKind::Typewriter: {
+                // Appears with the first glyph at or below its top edge.
+                double at = n / kTypeRate;
+                int j = 0;
+                for (const FinalOp& g : ops) {
+                    if (g.animated && g.op.kind == proto::OpKind::Text) {
+                        if (g.op.y >= f.op.y) {
+                            at = std::min(at, j / kTypeRate);
+                        }
+                        ++j;
+                    }
+                }
+                m.delay = static_cast<float>(at);
+                break;
+            }
+            case AnimationKind::Lines:
+                m.delay = static_cast<float>(line * 0.1);
+                m.duration = 0.45f;
+                break;
+            case AnimationKind::SlideIn:
+                m.delay = static_cast<float>(line * 0.08);
+                m.duration = 0.6f;
+                m.dx = static_cast<float>(width * 0.35);
+                m.ease = proto::Ease::Out;
+                break;
+            case AnimationKind::Rain: m.duration = 0.9f; break;
+            case AnimationKind::Glow: m.duration = 0.6f; break;
+            default: m.alpha_from = 1.0f; break;
+        }
+        f.op.animated = true;
+        f.op.anim = m;
+        end = std::max(end, static_cast<double>(m.delay + m.duration));
+    }
+    // Real time: the slide's animation speed stretches or squeezes every timeline.
+    for (FinalOp& f : ops) {
+        if (f.op.animated) {
+            proto::OpAnim& m = f.op.anim;
+            const float k = static_cast<float>(1.0 / speed);
+            m.delay *= k;
+            m.duration *= k;
+            m.flash_at *= k;
+            m.flash_w *= k;
+            m.noise_until *= k;
+        }
+    }
+    return end / speed;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+void footer_ops(std::vector<proto::DrawOp>& ops, FontSet& fonts, const Deck& deck, int index, const Palette& pal,
+                const Sizes& sz, double width, double height) {
+    const int n = static_cast<int>(deck.slides.size());
+    const double bar_h = std::max(2.0, 0.45 * sz.u);
+    ops.push_back(rect_op(0.0, height - bar_h, width, bar_h, 0.0, pack(pal.progress_off, 0.35)));
+    if (n > 0) {
+        ops.push_back(rect_op(0.0, height - bar_h, width * (index + 1) / n, bar_h, 0.0, pack(pal.progress_on)));
+    }
+    BaseStyle s;
+    s.color = pal.dim;
+    const double size = sz.small * 0.85;
+    const double baseline = height - bar_h - 1.4 * sz.u;
+    const double margin = 2.2 * sz.u;
+    std::u32string left = plain_text(deck.title);
+    if (!deck.author.empty()) {
+        left += (deck.title.empty() ? U"" : U"  ·  ") + plain_text(deck.author);
+    }
+    const std::u32string right = utf8_decode(std::format("{} / {}", index + 1, n));
+    std::vector<POp> tmp;
+    const std::vector<TLine> r = wrap(shape_spans(fonts, {Span{right, 0, kDefaultColor, false}}, s, size, pal), 1e9);
+    emit_line(tmp, r.front(), width - margin - r.front().width, baseline, 0);
+    if (!left.empty()) {
+        std::vector<TLine> l = wrap(shape_spans(fonts, {Span{left, 0, kDefaultColor, false}}, s, size, pal), 1e9);
+        TLine clipped;
+        for (const G& g : l.front().glyphs) {
+            if (g.x + g.adv < width - 2.0 * margin - r.front().width - 2.0 * sz.u) {
+                clipped.glyphs.push_back(g);
+            }
+        }
+        emit_line(tmp, clipped, margin, baseline, 0);
+    }
+    for (POp& op : tmp) {
+        ops.push_back(std::move(op.op));
+    }
+}
+
+bool is_title_slide(const Slide& slide) {
+    if (slide.blocks.empty() || slide.blocks.front().kind != BlockKind::Heading || slide.blocks.front().level != 1) {
+        return false;
+    }
+    for (const Block& b : slide.blocks) {
+        if (b.kind != BlockKind::Heading && b.kind != BlockKind::Paragraph) {
+            return false;
+        }
+    }
+    return slide.blocks.size() <= 3;
+}
+
+}  // namespace
+
+RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
+                       const RichAnimation& animation, FontSet& fonts) {
+    RichOutput out;
+    const double W = std::max(64.0, view.width);
+    const double H = std::max(48.0, view.height);
+    out.list.width = static_cast<float>(W);
+    out.list.height = static_cast<float>(H);
+    if (deck.slides.empty() || index < 0 || index >= static_cast<int>(deck.slides.size())) {
+        const Palette pal = palette_for(theme_for(deck.defaults));
+        out.list.clear = pack(pal.bg);
+        BaseStyle s;
+        s.color = pal.dim;
+        const Sizes sz = make_sizes(H, view.text_scale, false);
+        std::vector<POp> tmp;
+        const std::vector<TLine> l = wrap(shape_spans(fonts, {Span{U"(this deck has no slides)", 0, kDefaultColor, false}}, s, sz.body, pal), 1e9);
+        emit_line(tmp, l.front(), (W - l.front().width) * 0.5, H * 0.5, 0);
+        for (POp& op : tmp) {
+            out.list.ops.push_back(std::move(op.op));
+        }
+        return out;
+    }
+    const Slide& slide = deck.slides[static_cast<std::size_t>(index)];
+    const SlideSettings& st = slide.settings;
+    const Theme th = theme_for(st);
+    const Palette pal = palette_for(th);
+    out.list.clear = pack(pal.bg);
+    const bool footer = st.footer;
+    const bool title = is_title_slide(slide);
+
+    double scale = view.text_scale * st.font_size;
+    std::vector<Piece> pieces;
+    std::vector<double> gaps;
+    double total = 0.0;
+    Sizes sz;
+    double margin_x = 0.0;
+    double top = 0.0;
+    double area_h = 0.0;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        sz = make_sizes(H, scale, title);
+        margin_x = std::max(W * 0.075, 3.0 * sz.u);
+        top = H * 0.07;
+        const double bottom = footer ? H - std::max(H * 0.08, 6.0 * sz.u) : H - H * 0.06;
+        area_h = std::max(10.0, bottom - top);
+        const double cw = std::max(10.0 * sz.u, W - 2.0 * margin_x);
+        // Pass 1 measures without automatically sized pictures; pass 2 shares the rest among them.
+        double auto_h = 0.0;
+        for (int pass = 0; pass < 2; ++pass) {
+            RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
+            for (const Block& b : slide.blocks) {
+                layout.add(b);
+            }
+            pieces = std::move(layout.pieces());
+            gaps.clear();
+            total = 0.0;
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                gaps.push_back(layout.gap_before(i));
+                total += gaps.back() + pieces[i].h;
+            }
+            out.live = layout.live();
+            if (pass == 0) {
+                if (layout.auto_pictures() == 0) {
+                    break;
+                }
+                auto_h = std::max(area_h * 0.2, (area_h - total) / layout.auto_pictures());
+            }
+        }
+        if (total <= area_h * 1.001 || attempt == 3) {
+            break;
+        }
+        scale *= std::max(0.55, area_h / total * 0.98);  // too tall: shrink everything and retry
+    }
+
+    // Stack the pieces, centred vertically unless valign: top.
+    const double cw = W - 2.0 * margin_x;
+    double y = top + (st.valign == VAlign::Middle ? std::max(0.0, (area_h - total) * 0.5) : 0.0);
+    std::vector<FinalOp> final_ops;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        Piece& p = pieces[i];
+        y += gaps[i];
+        double x = margin_x;
+        if (p.full_width) {
+            x = 0.0;
+        } else if (st.align == Align::Left) {
+            x = margin_x;
+        } else if (p.centred || st.align == Align::Block || p.list) {
+            x = margin_x + std::max(0.0, (cw - p.w) * 0.5);
+        }
+        for (POp& op : p.ops) {
+            if (op.step > step) {
+                continue;
+            }
+            op.op.x += static_cast<float>(x);
+            op.op.y += static_cast<float>(y);
+            final_ops.push_back(FinalOp{std::move(op.op), op.step > animation.base_step});
+        }
+        for (PPic& pic : p.pics) {
+            if (pic.step > step) {
+                continue;
+            }
+            pic.g.x += x;
+            pic.g.y += y;
+            out.graphics.push_back(pic.g);
+        }
+        y += p.h;
+    }
+    const double settled = animate(final_ops, animation, W, H);
+    out.animating = animation.kind != AnimationKind::None && animation.elapsed < settled;
+    if (animation.kind != AnimationKind::None) {
+        out.list.anim_time = static_cast<float>(animation.elapsed);
+        out.list.anim_serial = animation.serial;
+    }
+    for (FinalOp& f : final_ops) {
+        out.list.ops.push_back(std::move(f.op));
+    }
+    out.list.chrome_from = static_cast<std::uint32_t>(out.list.ops.size());
+    if (footer) {
+        footer_ops(out.list.ops, fonts, deck, index, pal, make_sizes(H, view.text_scale, false), W, H);
+    }
+    return out;
+}
+
+proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichView& view,
+                                    const std::vector<std::u32string_view>& help, std::u32string_view prompt,
+                                    FontSet& fonts) {
+    proto::DrawList list;
+    list.width = static_cast<float>(view.width);
+    list.height = static_cast<float>(view.height);
+    list.clear = 0;
+    const Palette pal = palette_for(theme_for(settings));
+    const Sizes sz = make_sizes(view.height, view.text_scale, false);
+    std::vector<POp> tmp;
+    if (!help.empty()) {
+        BaseStyle s;
+        s.role = FontRole::Mono;
+        s.color = pal.text;
+        const double size = sz.small * 1.05;
+        std::vector<TLine> lines;
+        for (std::u32string_view l : help) {
+            lines.push_back(wrap(shape_spans(fonts, {Span{std::u32string(l), 0, kDefaultColor, false}}, s, size, pal), 1e9).front());
+        }
+        BaseStyle ts;
+        ts.bold = true;
+        ts.color = pal.accent;
+        const TLine head = wrap(shape_spans(fonts, {Span{U"Keys", 0, kDefaultColor, false}}, ts, size * 1.3, pal), 1e9).front();
+        const double pad = 2.4 * sz.u;
+        const double w = std::max(lines_width(lines), head.width) + 2.0 * pad;
+        const double h = static_cast<double>(lines.size()) * 1.45 * size + 1.8 * size + 2.0 * pad;
+        const double x = (view.width - w) * 0.5;
+        const double y = (view.height - h) * 0.5;
+        tmp.push_back(POp{rect_op(x, y, w, h, 1.6 * sz.u, pack(pal.bg, 0.94), pack(pal.accent, 0.7), std::max(1.0, 0.2 * sz.u)), 0});
+        emit_line(tmp, head, x + pad, y + pad + 1.1 * size, 0);
+        double ly = y + pad + 1.8 * size;
+        for (const TLine& l : lines) {
+            emit_line(tmp, l, x + pad, ly + kAscent * size, 0);
+            ly += 1.45 * size;
+        }
+    }
+    if (!prompt.empty()) {
+        BaseStyle s;
+        s.bold = true;
+        s.color = pal.bg;
+        const double size = sz.small * 1.1;
+        const TLine l = wrap(shape_spans(fonts, {Span{std::u32string(prompt), 0, kDefaultColor, false}}, s, size, pal), 1e9).front();
+        const double pad = 1.2 * sz.u;
+        const double h = size * 1.6;
+        const double y = view.height - h - 3.0 * sz.u;
+        tmp.push_back(POp{rect_op(2.5 * sz.u, y, l.width + 2.0 * pad, h, h * 0.5, pack(pal.accent)), 0});
+        emit_line(tmp, l, 2.5 * sz.u + pad, y + h * 0.5 + 0.35 * size, 0);
+    }
+    for (POp& op : tmp) {
+        list.ops.push_back(std::move(op.op));
+    }
+    return list;
+}
+
+}  // namespace ts

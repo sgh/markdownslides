@@ -1,0 +1,321 @@
+#include "stage.hpp"
+
+#include "hash.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ts {
+
+namespace {
+
+constexpr double kFieldOfView = 40.0 * kPi / 180.0;
+constexpr double kOverviewTime = 1.1;
+
+const Vec3 kUp{0.0, 1.0, 0.0};
+const Vec3 kRight{1.0, 0.0, 0.0};
+const Vec3 kFront{0.0, 0.0, 1.0};
+
+Motion instant(const Pose& pose, double delay) {
+    Motion m;
+    m.start = delay;
+    m.duration = 0.0;
+    m.ease = MotionEase::Linear;
+    m.path = PathKind::Linear;
+    m.from = pose;
+    m.to = pose;
+    return m;
+}
+
+Motion linear(const Pose& from, const Pose& to, double duration, MotionEase ease) {
+    Motion m;
+    m.duration = duration;
+    m.ease = ease;
+    m.path = PathKind::Linear;
+    m.from = from;
+    m.to = to;
+    return m;
+}
+
+// Camera flight between two poses along a curve that pulls back from the slides, so both stay in
+// view for most of the way. `lift` scales how far it pulls back.
+Motion flight(const Pose& from, const Pose& to, double duration, double lift, double slide_h) {
+    Motion m;
+    m.duration = duration;
+    m.ease = MotionEase::Smooth;
+    m.path = PathKind::Curve;
+    m.from = from;
+    m.to = to;
+    Vec3 back = rotate(from.rotation, kFront) + rotate(to.rotation, kFront);
+    if (length(back) < 0.2) {
+        back = kUp;
+    }
+    const double separation = length(to.position - from.position);
+    const Vec3 mid = lerp(from.position, to.position, 0.5);
+    m.aux = mid + normalized(back) * (separation * 0.45 * lift + slide_h * 0.35 * lift);
+    return m;
+}
+
+void ring_pose(int i, int per_turn, double side, Pose& p) {
+    const double step = 2.0 * kPi / per_turn;
+    const double radius = side / (2.0 * std::tan(kPi / per_turn));  // polygon apothem
+    const double th = step * i;
+    p.position = {radius * std::sin(th), 0.0, radius * std::cos(th) - radius};
+    p.rotation = axis_angle(kUp, th);
+}
+
+}  // namespace
+
+StageGeometry stage_geometry(const proto::ViewSize& view) {
+    StageGeometry g;
+    // Slides are laid out in viewer pixels at the window's size.
+    g.slide_w = static_cast<double>(view.view_w);
+    g.slide_h = static_cast<double>(view.view_h);
+    g.fov = kFieldOfView;
+    g.distance = (static_cast<double>(view.view_h) * 0.5) / std::tan(kFieldOfView * 0.5);
+    return g;
+}
+
+std::vector<Pose> layout_slides(const Deck& deck, const StageGeometry& geo) {
+    const int n = static_cast<int>(deck.slides.size());
+    const double w = geo.slide_w;
+    const double h = geo.slide_h;
+    std::string layout = deck.layout;
+    if ((layout == "circle" || layout == "helix") && n < 3) {
+        layout = "line";
+    }
+    const int grid_cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n)))));
+    const int per_turn = std::clamp(n, 3, 8);
+
+    std::vector<Pose> out(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        Pose& p = out[static_cast<std::size_t>(i)];
+        p.width = w;
+        p.height = h;
+        if (layout == "grid") {
+            p.position = {(i % grid_cols) * w * 1.15, -static_cast<double>(i / grid_cols) * h * 1.2, 0.0};
+        } else if (layout == "circle") {
+            ring_pose(i, n, w * 1.15, p);
+        } else if (layout == "helix") {
+            ring_pose(i, per_turn, w * 1.15, p);
+            p.position.y = -i * h * 1.35 / per_turn;
+        } else if (layout == "stack") {
+            // Deeper than the framing distance, so the previous slide is behind the camera.
+            p.position = {0.0, 0.0, -i * geo.distance * 1.6};
+        } else if (layout == "scatter") {
+            const std::uint32_t k = static_cast<std::uint32_t>(i);
+            p.position = {i * w * 1.15 + (hash01(k, 1) - 0.5) * w * 0.3, (hash01(k, 2) - 0.5) * h * 1.4,
+                          (hash01(k, 3) - 0.5) * h * 1.6};
+            p.rotation = euler_degrees((hash01(k, 4) - 0.5) * 16.0, (hash01(k, 5) - 0.5) * 40.0,
+                                       (hash01(k, 6) - 0.5) * 12.0);
+        } else {  // line
+            p.position = {i * w * 1.2, 0.0, 0.0};
+        }
+        const SlideSettings& s = deck.slides[static_cast<std::size_t>(i)].settings;
+        if (s.has_position) {
+            p.position = {s.position[0] * w, s.position[1] * h, s.position[2] * h};
+        }
+        p.rotation = quat_normalized(p.rotation * euler_degrees(s.rotation[0], s.rotation[1], s.rotation[2]));
+    }
+    return out;
+}
+
+Pose framing(const Pose& slide, const StageGeometry& geo) {
+    Pose cam;
+    cam.position = slide.position + rotate(slide.rotation, kFront * geo.distance);
+    cam.rotation = slide.rotation;
+    cam.height = geo.fov;
+    return cam;
+}
+
+Pose overview_framing(const std::vector<Pose>& slides, const StageGeometry& geo) {
+    Pose cam;
+    cam.height = geo.fov;
+    if (slides.empty()) {
+        cam.position = kFront * geo.distance;
+        return cam;
+    }
+    Vec3 centre;
+    Vec3 normals;
+    for (const Pose& p : slides) {
+        centre = centre + p.position;
+        normals = normals + rotate(p.rotation, kFront);
+    }
+    centre = centre * (1.0 / static_cast<double>(slides.size()));
+    double radius = 0.0;
+    const double half_diag = 0.5 * std::sqrt(geo.slide_w * geo.slide_w + geo.slide_h * geo.slide_h);
+    for (const Pose& p : slides) {
+        radius = std::max(radius, length(p.position - centre) + half_diag);
+    }
+    // Look from the side most slides face, raised and turned a little so the arrangement reads as
+    // 3D. Rings and spirals face every way: look at them from the front and above.
+    Vec3 dir;
+    if (length(normals) < 0.3 * static_cast<double>(slides.size())) {
+        dir = normalized(Vec3{0.25, 0.65, 1.0});
+    } else {
+        dir = normalized(normalized(normals) + Vec3{0.3, 0.4, 0.0});
+    }
+    const double dist = radius / std::tan(geo.fov * 0.5) * 0.92;
+    cam.position = centre + dir * dist;
+    cam.rotation = look_rotation(centre - cam.position, kUp);
+    return cam;
+}
+
+void StageDirector::emit(std::uint16_t id, Track& track, std::vector<Motion> motions, double now,
+                         std::vector<proto::TrackUpdate>& out) {
+    proto::TrackUpdate update;
+    update.id = id;
+    update.motions = motions;
+    for (Motion& m : motions) {
+        m.start += now;
+    }
+    track.set(motions, now);
+    out.push_back(std::move(update));
+}
+
+void StageDirector::reset(const Deck& deck, const proto::ViewSize& view, int current, double now,
+                          std::vector<proto::TrackUpdate>& out) {
+    geo_ = stage_geometry(view);
+    poses_ = layout_slides(deck, geo_);
+    layers_.assign(poses_.size(), Track{});
+    displaced_.assign(poses_.size(), false);
+    overview_ = false;
+    for (std::size_t i = 0; i < poses_.size(); ++i) {
+        emit(static_cast<std::uint16_t>(i), layers_[i], {instant(poses_[i], 0.0)}, now, out);
+    }
+    Pose cam;
+    if (poses_.empty()) {
+        cam.height = geo_.fov;
+        cam.position = kFront * geo_.distance;
+    } else {
+        cam = framing(poses_[static_cast<std::size_t>(std::clamp(current, 0, slide_count() - 1))], geo_);
+    }
+    emit(proto::kCameraTrack, camera_, {instant(cam, 0.0)}, now, out);
+}
+
+bool StageDirector::busy(double now) const {
+    if (camera_.busy(now)) {
+        return true;
+    }
+    for (const Track& t : layers_) {
+        if (t.busy(now)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void StageDirector::settle_layers(double delay, double now, std::vector<proto::TrackUpdate>& out) {
+    for (std::size_t i = 0; i < poses_.size(); ++i) {
+        if (displaced_[i]) {
+            emit(static_cast<std::uint16_t>(i), layers_[i], {instant(poses_[i], delay)}, now, out);
+            displaced_[i] = delay > 0.0;  // still away until the settle motion has run
+        }
+    }
+}
+
+void StageDirector::set_overview(bool on, int current, double now, std::vector<proto::TrackUpdate>& out) {
+    if (poses_.empty() || on == overview_) {
+        return;
+    }
+    overview_ = on;
+    settle_layers(0.0, now, out);
+    const Pose from = camera_.at(now);
+    const Pose to = on ? overview_framing(poses_, geo_)
+                       : framing(poses_[static_cast<std::size_t>(std::clamp(current, 0, slide_count() - 1))], geo_);
+    emit(proto::kCameraTrack, camera_, {linear(from, to, kOverviewTime, MotionEase::Smooth)}, now, out);
+}
+
+void StageDirector::navigate(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out) {
+    if (nav.to < 0 || nav.to >= slide_count()) {
+        return;
+    }
+    const Pose target = framing(poses_[static_cast<std::size_t>(nav.to)], geo_);
+    if (overview_) {
+        // Leaving the overview: fly from wherever the camera is straight to the chosen slide.
+        overview_ = false;
+        settle_layers(0.0, now, out);
+        emit(proto::kCameraTrack, camera_, {linear(camera_.at(now), target, kOverviewTime, MotionEase::Smooth)}, now, out);
+        return;
+    }
+    settle_layers(0.0, now, out);
+    if (nav.cut || !is_3d_transition(nav.kind) || nav.from < 0 || nav.from >= slide_count()) {
+        // Flat transitions are drawn into the slide's own cells; the camera just cuts.
+        emit(proto::kCameraTrack, camera_, {instant(target, 0.0)}, now, out);
+        return;
+    }
+    transition_3d(nav, now, out);
+}
+
+void StageDirector::transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out) {
+    const std::size_t a = static_cast<std::size_t>(nav.from);
+    const std::size_t b = static_cast<std::size_t>(nav.to);
+    const Pose& slide_a = poses_[a];
+    const Pose& slide_b = poses_[b];
+    const Pose cam_from = camera_.at(now);
+    const Pose cam_to = framing(slide_b, geo_);
+    const double t = nav.duration;
+    const double sign = nav.backward ? -1.0 : 1.0;
+
+    switch (nav.kind) {
+        case TransitionKind::Fly:
+        case TransitionKind::Zoom: {
+            const double lift = nav.kind == TransitionKind::Zoom ? 2.6 : 1.0;
+            emit(proto::kCameraTrack, camera_, {flight(cam_from, cam_to, t, lift, geo_.slide_h)}, now, out);
+            return;
+        }
+        case TransitionKind::Cube:
+        case TransitionKind::Flip: {
+            // B is put on a face of a box behind A (cube: the side face; flip: A's back) and the
+            // camera orbits round to it. When the orbit ends, B and the camera both jump to B's
+            // real place: their relative position is unchanged, so nothing moves on screen.
+            const bool cube = nav.kind == TransitionKind::Cube;
+            const Quat qa = slide_a.rotation;
+            const double depth = cube ? slide_a.width * 0.5 : 0.0;
+            const Vec3 pivot = slide_a.position + rotate(qa, kFront * -depth);
+            const double angle = (cube ? kPi * 0.5 : kPi) * sign;
+
+            Pose face = slide_b;
+            face.rotation = quat_normalized(qa * axis_angle(kUp, angle));
+            face.position = pivot + rotate(face.rotation, kFront * depth);
+            displaced_[b] = true;
+            emit(static_cast<std::uint16_t>(b), layers_[b], {instant(face, 0.0), instant(slide_b, t)}, now, out);
+
+            Motion orbit;
+            orbit.duration = t;
+            orbit.ease = MotionEase::Smooth;
+            orbit.path = PathKind::Orbit;
+            orbit.from = framing(slide_a, geo_);
+            orbit.to = orbit.from;
+            orbit.aux = pivot;
+            orbit.axis = rotate(qa, kUp);
+            orbit.angle = angle;
+            emit(proto::kCameraTrack, camera_, {orbit, instant(cam_to, t)}, now, out);
+            return;
+        }
+        case TransitionKind::Fall: {
+            // The camera is already on B; A is held just in front of B and tips over towards the
+            // viewer, fading out, then goes back to its own place.
+            emit(proto::kCameraTrack, camera_, {instant(cam_to, 0.0)}, now, out);
+            Pose held = slide_a;
+            held.rotation = slide_b.rotation;
+            held.position = slide_b.position + rotate(slide_b.rotation, kFront * 2.0);
+            Motion fall;
+            fall.duration = t;
+            fall.ease = MotionEase::In;
+            fall.path = PathKind::Orbit;
+            fall.from = held;
+            fall.to = held;
+            fall.to.opacity = 0.0;
+            fall.aux = held.position + rotate(held.rotation, kUp * (-held.height * 0.5));
+            fall.axis = rotate(held.rotation, kRight);
+            fall.angle = kPi * 0.5;
+            displaced_[a] = true;
+            emit(static_cast<std::uint16_t>(a), layers_[a], {fall, instant(slide_a, t)}, now, out);
+            return;
+        }
+        default: emit(proto::kCameraTrack, camera_, {instant(cam_to, 0.0)}, now, out); return;
+    }
+}
+
+}  // namespace ts

@@ -1,0 +1,300 @@
+#pragma once
+
+// Binary protocol between the slideshow backend and the GPU viewer ("TSG").
+//
+// Every message is   u32 length | u8 type | payload   where length counts type + payload.
+// All integers are little-endian, floats are IEEE-754 binary32.
+//
+// Viewer -> server
+//   Hello   u32 magic 'TSG1', u16 version, ViewSize
+//   Resize  ViewSize
+//   Key     u8 KeyCode, u32 code point
+// ViewSize = u16 cols, u16 rows, u16 cell_w, u16 cell_h, u16 view_w, u16 view_h (pixels)
+//
+// Server -> viewer
+//   Welcome u16 version, title (UTF-8, rest of payload)
+//   Reset   (empty) forget every layer and track
+//   Layer   u16 id, u8 flags, u16 cols, u16 rows, u32 raw size, data (zlib if flags & 2)
+//           data = runs of  u16 y, u16 x, u16 n, n * Cell  (flags & 1: full frame, else delta)
+//           Cell = u32 code point, i32 fg, i32 bg, u8 attr (Color encoding of canvas.hpp)
+//   Stage   u16 tracks; per track: u16 id, u8 motions; per motion: f32 delay, f32 duration,
+//           u8 ease, u8 path, Pose from, Pose to, vec3 aux, vec3 axis, f32 angle
+//           Pose = vec3 position, vec4 rotation (x y z w), f32 width, f32 height, f32 opacity
+//   Bye     (empty) the presentation ended (viewer quit)
+//   Bitmap  u32 id, u16 width, u16 height, u32 raw size, zlib(RGBA, straight alpha)
+//   Graphics u16 layer, u16 items, GraphicItem*: native-resolution pictures drawn over a layer's
+//           cells (images, and vector scenes re-sent every animation frame); see encode_graphics
+//   Draw    u16 layer, u32 raw size, zlib(DrawList): what a slide (or the overlay layer) shows,
+//           as vector text and shapes in layer pixels; see encode_draw_list
+//   Font    u8 id, u8 flags, u16 family length, family, u32 raw size, zlib(font file); raw size 0
+//           means "not sent: resolve the family locally"
+//   Transition u16 from, u16 to, u8 FlatTransition, f32 duration, u32 seed: blend layer `from`
+//           into layer `to` on to's quad (flat effects; 3D ones are camera tracks)
+//   Backdrop u16 layer, u8 effect (0 = none), i32 key colour, 3 * (u8 r, u8 g, u8 b),
+//           f32 speed, f32 scale, f32 intensity, u16 content effects, f32 intensity, f32 speed:
+//           an animated background the viewer draws behind the slide, and shader effects
+//           applied to the slide's content
+//
+// Layer ids: slide index, or kHudLayer for the screen-space overlay. Track ids: layer ids, or
+// kCameraTrack.
+
+#include "canvas.hpp"
+#include "input.hpp"
+#include "stage_math.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ts::proto {
+
+inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
+inline constexpr std::uint16_t kVersion = 2;
+inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
+inline constexpr std::uint16_t kHudLayer = 0xFFFF;
+inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
+
+enum class MsgType : std::uint8_t {
+    Hello = 0x01,
+    Resize = 0x02,
+    Key = 0x03,
+    Welcome = 0x81,
+    Reset = 0x82,
+    Layer = 0x83,
+    Stage = 0x84,
+    Bye = 0x85,
+    Bitmap = 0x86,
+    Graphics = 0x87,
+    Backdrop = 0x88,
+    Draw = 0x89,
+    Font = 0x8A,
+    Transition = 0x8B,
+};
+
+struct ViewSize {
+    int cols = 80;
+    int rows = 24;
+    int cell_w = 10;
+    int cell_h = 20;
+    int view_w = 800;
+    int view_h = 480;
+};
+
+// Little-endian writer for message payloads.
+class Writer {
+public:
+    void u8(std::uint32_t v) { out_.push_back(static_cast<char>(v & 0xFF)); }
+    void u16(std::uint32_t v);
+    void u32(std::uint32_t v);
+    void i32(std::int32_t v) { u32(static_cast<std::uint32_t>(v)); }
+    void f32(double v);
+    void vec3(Vec3 v);
+    void pose(const Pose& p);
+    void bytes(std::string_view b) { out_.append(b); }
+    [[nodiscard]] const std::string& data() const { return out_; }
+    std::string& data() { return out_; }
+
+private:
+    std::string out_;
+};
+
+// Bounds-checked reader; after any read past the end, ok() is false and reads return 0.
+class Reader {
+public:
+    explicit Reader(std::string_view data) : data_(data) {}
+    std::uint32_t u8();
+    std::uint32_t u16();
+    std::uint32_t u32();
+    std::int32_t i32() { return static_cast<std::int32_t>(u32()); }
+    double f32();
+    Vec3 vec3();
+    Pose pose();
+    std::string_view rest();
+    std::string_view take(std::size_t n);
+    [[nodiscard]] bool ok() const { return ok_; }
+    [[nodiscard]] std::size_t remaining() const { return data_.size() - pos_; }
+
+private:
+    std::string_view data_;
+    std::size_t pos_ = 0;
+    bool ok_ = true;
+};
+
+// Frames a payload as a complete message.
+std::string message(MsgType type, std::string_view payload);
+
+// Splits a byte stream into messages.
+class MessageReader {
+public:
+    void feed(const char* bytes, std::size_t n) { buf_.append(bytes, n); }
+    // Returns true and the next complete message, if there is one. Sets `error` on a malformed
+    // stream (oversized message); the connection should then be dropped.
+    bool next(MsgType& type, std::string& payload, bool& error);
+
+private:
+    std::string buf_;
+    std::size_t pos_ = 0;
+};
+
+// Viewer -> server messages.
+std::string hello(const ViewSize& size);
+std::string resize(const ViewSize& size);
+std::string key(const KeyEvent& ev);
+bool parse_hello(std::string_view payload, ViewSize& size);
+bool parse_view_size(std::string_view payload, ViewSize& size);
+bool parse_key(std::string_view payload, KeyEvent& ev);
+
+// Server -> viewer messages.
+std::string welcome(std::u32string_view title);
+bool parse_welcome(std::string_view payload, std::string& title);
+
+// One track's motions in a Stage message. Motion starts are given relative to "now".
+struct TrackUpdate {
+    std::uint16_t id = 0;
+    std::vector<Motion> motions;  // start = delay in seconds from when the message is applied
+};
+std::string stage(const std::vector<TrackUpdate>& tracks);
+bool parse_stage(std::string_view payload, std::vector<TrackUpdate>& tracks);
+
+// One shape of a vector scene at one moment: its rest-space geometry plus the pose the server
+// computed for it (see scene.cpp). The viewer tests every pixel against the shape exactly as the
+// server-side rasteriser does, at the viewer's resolution.
+struct ShapeInstance {
+    std::uint8_t kind = 0;    // ts::ShapeKind
+    std::uint32_t color = 0;  // RGBA, resolved (no theme defaults left)
+    std::uint32_t color2 = 0; // wheel hub, gear hole, belt marks
+    float x = 0, y = 0, x2 = 0, y2 = 0, w = 0, h = 0, r = 0, thickness = 0;
+    float count = 0;          // spokes / teeth
+    float spacing = 0, mark = 0, belt_offset = 0;  // belt marks (offset = speed * t)
+    float scale = 1;          // text
+    std::uint32_t bitmap = 0; // image / text mask
+    // Pose: rest space -> scene space.
+    float dx = 0, dy = 0, cos_a = 1, sin_a = 0, pivot_x = 0, pivot_y = 0;
+    float sx = 1, sy = 1, anchor_x = 0, anchor_y = 0, alpha = 1, hue = 0;
+    float clip[4] = {0, 0, 0, 0};    // x0 y0 x1 y1, scene space
+    float bounds[4] = {0, 0, 0, 0};  // area the shape can touch, scene space
+    std::vector<float> points;       // poly: x0 y0 x1 y1 ...
+};
+
+enum class GraphicKind : std::uint8_t { Image = 1, Scene = 2 };
+
+struct GraphicItem {
+    GraphicKind kind = GraphicKind::Image;
+    float x = 0, y = 0, w = 0, h = 0;  // area in cells; the picture is fitted inside, centred
+    std::uint32_t bitmap = 0;          // Image
+    float scene_w = 0, scene_h = 0;    // Scene
+    std::uint32_t background = 0;      // Scene: RGBA, alpha 0 = none
+    std::vector<ShapeInstance> shapes;
+};
+
+std::string bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba);
+bool parse_bitmap(std::string_view payload, std::uint32_t& id, int& width, int& height, std::vector<std::uint8_t>& rgba);
+std::string graphics(std::uint16_t layer, const std::vector<GraphicItem>& items);
+bool parse_graphics(std::string_view payload, std::uint16_t& layer, std::vector<GraphicItem>& items);
+
+struct BackdropSpec {
+    std::uint8_t effect = 0;  // ts::backdrop_index(), 0 = none
+    std::int32_t key = 0;     // Color
+    std::uint8_t rgb[3][3] = {};
+    float speed = 1, scale = 1, intensity = 1;
+    // Content effects (fragment-shader passes over the slide's own text and shapes): bit
+    // (1 << n) for ts::content_effect_index() == n + 1.
+    std::uint16_t effects = 0;
+    float fx_intensity = 1, fx_speed = 1;
+};
+std::string backdrop(std::uint16_t layer, const BackdropSpec& spec);
+bool parse_backdrop(std::string_view payload, std::uint16_t& layer, BackdropSpec& spec);
+
+// Vector display lists. Coordinates are layer pixels, y down from the top-left corner.
+enum class OpKind : std::uint8_t { Rect = 1, Text = 2 };
+enum DecoFlags : std::uint8_t { kDecoUnderline = 1, kDecoStrike = 2 };
+
+// A content animation for one op, evaluated by the viewer every frame. With the list's animation
+// time t (seconds): e = clamp((t - delay) / duration) (a step at `delay` if duration is 0), the op
+// is offset by (1 - ease(e)) * (dx, dy) and its alpha scaled by
+// alpha_from + (1 - alpha_from) * clamp(e * alpha_rate). Text also whitens by
+// 0.85 * exp(-((t - flash_at) / flash_w)^2) when flash_w > 0, and shows random noise glyphs
+// while t < noise_until.
+enum class Ease : std::uint8_t { Linear = 0, Out = 1, Bounce = 2 };
+
+struct OpAnim {
+    float delay = 0, duration = 0, dx = 0, dy = 0;
+    Ease ease = Ease::Linear;
+    float alpha_from = 1, alpha_rate = 1;
+    float flash_at = 0, flash_w = 0;
+    float noise_until = 0;
+};
+
+struct DrawOp {
+    OpKind kind = OpKind::Rect;
+    bool animated = false;
+    OpAnim anim;
+    // Rect: a rounded rectangle, filled and/or outlined (colours RGBA, alpha 0 = none).
+    float x = 0, y = 0, w = 0, h = 0, radius = 0;
+    std::uint32_t fill = 0;
+    std::uint32_t stroke = 0;
+    float stroke_w = 0;
+    // Text: glyphs of one font, size and colour; (x, y) is the baseline origin and xs the pen
+    // position of every glyph relative to it. `w` is the run's advance width (for decorations).
+    std::uint8_t font = 0;
+    float size = 0;
+    std::uint32_t color = 0;
+    std::uint8_t deco = 0;
+    std::u32string text;
+    std::vector<float> xs;
+};
+
+struct DrawList {
+    float width = 0;
+    float height = 0;
+    std::uint32_t clear = 0;  // RGBA background (alpha 0: transparent, for the overlay layer)
+    std::vector<DrawOp> ops;
+    // ops[chrome_from..] are chrome (footer, progress bar): drawn after the slide's shader effects
+    // and kept still during flat transitions. Values past the end mean "no chrome".
+    std::uint32_t chrome_from = 0xFFFFFFFFu;
+    // Seconds since the content animation started when this list was made (negative: it starts
+    // later). The viewer runs the clock from there. `anim_serial` tells restarts apart.
+    float anim_time = 0;
+    std::uint32_t anim_serial = 0;
+};
+
+std::string draw(std::uint16_t layer, const DrawList& list);
+bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list);
+
+enum FontFlags : std::uint8_t { kFontBold = 1, kFontItalic = 2, kFontSyntheticBold = 4, kFontSyntheticItalic = 8 };
+std::string font(std::uint8_t id, std::uint8_t flags, std::string_view family, int face_index, std::string_view file_bytes);
+bool parse_font(std::string_view payload, std::uint8_t& id, std::uint8_t& flags, std::string& family, int& face_index,
+                std::string& file_bytes);
+
+enum class FlatTransition : std::uint8_t {
+    WipeLeft = 1, WipeRight, WipeUp, WipeDown, SlideLeft, SlideRight, SlideUp, SlideDown,
+    Dissolve, Fade, Blinds, Iris, Matrix,
+};
+struct TransitionSpec {
+    std::uint16_t from = 0;
+    std::uint16_t to = 0;
+    FlatTransition kind = FlatTransition::Fade;
+    float duration = 0.6f;
+    std::uint32_t seed = 0;
+};
+std::string transition(const TransitionSpec& spec);
+bool parse_transition(std::string_view payload, TransitionSpec& spec);
+
+// Encodes successive canvases of one layer as full or delta Layer messages.
+class LayerEncoder {
+public:
+    void invalidate() noexcept { valid_ = false; }
+    // Returns an empty string if nothing changed since the last call.
+    std::string encode(std::uint16_t id, const Canvas& frame);
+
+private:
+    Canvas prev_;
+    bool valid_ = false;
+};
+
+// Applies a Layer message to `canvas` (resized on full frames). Returns false on malformed data.
+bool apply_layer(std::string_view payload, std::uint16_t& id, Canvas& canvas, std::string& error);
+
+}  // namespace ts::proto

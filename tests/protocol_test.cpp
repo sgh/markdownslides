@@ -1,0 +1,224 @@
+// Round-trip tests for the GPU viewer protocol and the shared motion math.
+
+#include "protocol.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        ++g_failures;
+    }
+}
+
+bool near(double a, double b, double eps = 1e-3) {
+    return std::fabs(a - b) <= eps;
+}
+
+// Feeds `stream` through a MessageReader one byte at a time and applies every Layer message.
+bool apply_stream(const std::string& stream, ts::Canvas& canvas, int& messages) {
+    ts::proto::MessageReader reader;
+    messages = 0;
+    for (char c : stream) {
+        reader.feed(&c, 1);
+        ts::proto::MsgType type{};
+        std::string payload;
+        bool error = false;
+        while (reader.next(type, payload, error)) {
+            ++messages;
+            if (type != ts::proto::MsgType::Layer) {
+                return false;
+            }
+            std::uint16_t id = 0;
+            std::string err;
+            if (!ts::proto::apply_layer(payload, id, canvas, err) || id != 7) {
+                std::fprintf(stderr, "apply_layer: %s\n", err.c_str());
+                return false;
+            }
+        }
+        if (error) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void test_layers() {
+    ts::Canvas a(120, 40, ts::Style{ts::rgb(10, 20, 30), 4, 0});
+    a.write(3, 2, U"Hello, GPU! 🚀 漢字", ts::Style{196, ts::kDefaultColor, ts::kAttrBold});
+    for (int x = 0; x < 120; ++x) {
+        a.put(x, 30, U'▀', ts::Style{ts::rgb(x * 2, 255 - x, 7), ts::rgb(1, 2, x), 0});
+    }
+    ts::proto::LayerEncoder enc;
+    const std::string full = enc.encode(7, a);
+    check(!full.empty(), "full frame is sent");
+    check(enc.encode(7, a).empty(), "unchanged frame sends nothing");
+
+    ts::Canvas b = a;
+    b.write(10, 20, U"changed", ts::Style{ts::kDefaultColor, ts::kTransparentColor, ts::kAttrUnderline});
+    const std::string delta = enc.encode(7, b);
+    check(!delta.empty() && delta.size() < 400, "small change gives a small delta");
+
+    ts::Canvas got;
+    int n = 0;
+    check(apply_stream(full + delta, got, n), "stream applies");
+    check(n == 2, "two messages");
+    ts::Canvas want = b;
+    want.normalize_wide();
+    check(got == want, "decoded canvas equals the source");
+
+    ts::Canvas c(50, 10);
+    const std::string resized = enc.encode(7, c);
+    check(apply_stream(resized, got, n) && got.width() == 50 && got.height() == 10, "resize sends a full frame");
+}
+
+void test_control_messages() {
+    ts::proto::ViewSize v;
+    v.cols = 133;
+    v.rows = 41;
+    v.cell_w = 11;
+    v.cell_h = 23;
+    v.view_w = 1470;
+    v.view_h = 950;
+    ts::proto::MessageReader reader;
+    const std::string bytes = ts::proto::hello(v) + ts::proto::key(ts::KeyEvent{ts::KeyCode::Char, U'é', 0, 0});
+    reader.feed(bytes.data(), bytes.size());
+    ts::proto::MsgType type{};
+    std::string payload;
+    bool error = false;
+    ts::proto::ViewSize back;
+    check(reader.next(type, payload, error) && type == ts::proto::MsgType::Hello, "hello framed");
+    check(ts::proto::parse_hello(payload, back) && back.cols == 133 && back.cell_h == 23 && back.view_w == 1470,
+          "hello parsed");
+    ts::KeyEvent ev;
+    check(reader.next(type, payload, error) && ts::proto::parse_key(payload, ev) && ev.code == ts::KeyCode::Char &&
+              ev.ch == U'é',
+          "key parsed");
+    check(!reader.next(type, payload, error) && !error, "stream drained");
+
+    const std::string junk("\xff\xff\xff\xff\x01", 5);
+    ts::proto::MessageReader bad;
+    bad.feed(junk.data(), junk.size());
+    check(!bad.next(type, payload, error) && error, "oversized message rejected");
+}
+
+void test_stage() {
+    ts::Motion orbit;
+    orbit.duration = 2.0;
+    orbit.ease = ts::MotionEase::Smooth;
+    orbit.path = ts::PathKind::Orbit;
+    orbit.from.position = {0.0, 0.0, 1000.0};
+    orbit.from.height = 0.7;
+    orbit.to = orbit.from;
+    orbit.aux = {0.0, 0.0, -400.0};
+    orbit.axis = {0.0, 1.0, 0.0};
+    orbit.angle = ts::kPi * 0.5;
+
+    std::vector<ts::proto::TrackUpdate> tracks(1);
+    tracks[0].id = ts::proto::kCameraTrack;
+    tracks[0].motions.push_back(orbit);
+    const std::string msg = ts::proto::stage(tracks);
+    std::vector<ts::proto::TrackUpdate> back;
+    check(ts::proto::parse_stage(std::string_view(msg).substr(5), back), "stage parses");
+    check(back.size() == 1 && back[0].motions.size() == 1 && back[0].id == ts::proto::kCameraTrack, "stage shape");
+
+    ts::Track track;
+    track.set(back[0].motions, 0.0);
+    const ts::Pose end = track.at(5.0);
+    // A quarter turn about +y takes the camera from +z of the pivot to +x of it, looking along -x.
+    check(near(end.position.x, 1400.0, 0.1) && near(end.position.z, -400.0, 0.1), "orbit end position");
+    const ts::Vec3 look = ts::rotate(end.rotation, ts::Vec3{0.0, 0.0, -1.0});
+    check(near(look.x, -1.0) && near(look.z, 0.0), "orbit end orientation");
+    check(!track.busy(5.0) && track.busy(1.0), "track busy while moving");
+}
+
+void test_display_messages() {
+    ts::proto::DrawList list;
+    list.width = 1280.0f;
+    list.height = 800.0f;
+    list.clear = 0xFF1A1410u;
+    ts::proto::DrawOp rect;
+    rect.kind = ts::proto::OpKind::Rect;
+    rect.x = 10.5f;
+    rect.y = 20.0f;
+    rect.w = 300.0f;
+    rect.h = 40.0f;
+    rect.radius = 8.0f;
+    rect.fill = 0x80FFFFFFu;
+    rect.stroke = 0xFF00FF00u;
+    rect.stroke_w = 2.0f;
+    ts::proto::DrawOp text;
+    text.kind = ts::proto::OpKind::Text;
+    text.font = 3;
+    text.size = 33.5f;
+    text.color = 0xFFEEDDCCu;
+    text.x = 100.0f;
+    text.y = 200.0f;
+    text.w = 64.0f;
+    text.deco = ts::proto::kDecoUnderline;
+    text.text = U"Hi 🚀";
+    text.xs = {0.0f, 20.0f, 30.0f, 40.0f};
+    list.ops = {rect, text};
+    list.chrome_from = 1;
+    const std::string msg = ts::proto::draw(42, list);
+    std::uint16_t layer = 0;
+    ts::proto::DrawList back;
+    check(ts::proto::parse_draw(std::string_view(msg).substr(5), layer, back), "draw list parses");
+    check(layer == 42 && back.ops.size() == 2 && back.clear == list.clear && back.width == 1280.0f &&
+              back.chrome_from == 1,
+          "draw list header");
+    check(back.ops[0].kind == ts::proto::OpKind::Rect && back.ops[0].radius == 8.0f && back.ops[0].stroke == rect.stroke,
+          "rect op");
+    check(back.ops[1].kind == ts::proto::OpKind::Text && back.ops[1].text == text.text && back.ops[1].xs == text.xs &&
+              back.ops[1].font == 3 && back.ops[1].deco == ts::proto::kDecoUnderline,
+          "text op");
+
+    const std::string fmsg = ts::proto::font(5, ts::proto::kFontBold, "Noto Sans", 2, std::string(5000, 'x'));
+    std::uint8_t id = 0;
+    std::uint8_t flags = 0;
+    std::string family;
+    int index = 0;
+    std::string bytes;
+    check(ts::proto::parse_font(std::string_view(fmsg).substr(5), id, flags, family, index, bytes) && id == 5 &&
+              flags == ts::proto::kFontBold && family == "Noto Sans" && index == 2 && bytes == std::string(5000, 'x'),
+          "font round trip");
+
+    ts::proto::TransitionSpec spec;
+    spec.from = 3;
+    spec.to = 4;
+    spec.kind = ts::proto::FlatTransition::Iris;
+    spec.duration = 0.75f;
+    spec.seed = 99;
+    ts::proto::TransitionSpec tback;
+    check(ts::proto::parse_transition(std::string_view(ts::proto::transition(spec)).substr(5), tback) &&
+              tback.from == 3 && tback.to == 4 && tback.kind == ts::proto::FlatTransition::Iris && tback.seed == 99,
+          "transition round trip");
+
+    ts::proto::BackdropSpec bd;
+    bd.effect = 2;
+    bd.effects = 0x85;
+    bd.fx_intensity = 1.5f;
+    ts::proto::BackdropSpec bback;
+    check(ts::proto::parse_backdrop(std::string_view(ts::proto::backdrop(9, bd)).substr(5), layer, bback) && layer == 9 &&
+              bback.effect == 2 && bback.effects == 0x85 && bback.fx_intensity == 1.5f,
+          "backdrop round trip");
+}
+
+}  // namespace
+
+int main() {
+    test_display_messages();
+    test_layers();
+    test_control_messages();
+    test_stage();
+    if (g_failures == 0) {
+        std::puts("protocol tests passed");
+    }
+    return g_failures == 0 ? 0 : 1;
+}

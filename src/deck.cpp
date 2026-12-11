@@ -1,0 +1,1500 @@
+#include "deck.hpp"
+
+#include "effects.hpp"
+#include "render.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
+
+namespace ts {
+
+namespace {
+
+bool is_blank_char(char32_t c) {
+    return c == U' ' || c == U'\t' || c == U'\r';
+}
+
+bool is_digit32(char32_t c) {
+    return c >= U'0' && c <= U'9';
+}
+
+bool is_word_char(char32_t c) {
+    return is_digit32(c) || (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z') || c > 0x7F;
+}
+
+std::u32string_view trim(std::u32string_view s) {
+    while (!s.empty() && is_blank_char(s.front())) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && is_blank_char(s.back())) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+std::u32string rtrim(std::u32string_view s) {
+    while (!s.empty() && is_blank_char(s.back())) {
+        s.remove_suffix(1);
+    }
+    return std::u32string(s);
+}
+
+int leading_spaces(std::u32string_view s) {
+    int n = 0;
+    while (n < static_cast<int>(s.size()) && s[static_cast<std::size_t>(n)] == U' ') {
+        ++n;
+    }
+    return n;
+}
+
+std::string ascii_lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+std::string narrow_lower(std::u32string_view s) {
+    return ascii_lower(utf8_encode(s));
+}
+
+bool parse_bool_value(std::string_view v, bool& out) {
+    const std::string l = ascii_lower(v);
+    if (l == "true" || l == "yes" || l == "on" || l == "1") {
+        out = true;
+        return true;
+    }
+    if (l == "false" || l == "no" || l == "off" || l == "0") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+bool parse_double_value(std::string_view v, double& out) {
+    double d = 0.0;
+    const char* first = v.data();
+    const char* last = v.data() + v.size();
+    const std::from_chars_result r = std::from_chars(first, last, d);
+    if (r.ec != std::errc{} || r.ptr != last) {
+        return false;
+    }
+    out = d;
+    return true;
+}
+
+std::vector<std::u32string> split_lines(std::string_view source) {
+    std::vector<std::u32string> lines;
+    std::u32string all = utf8_decode(source);
+    if (!all.empty() && all.front() == U'﻿') {
+        all.erase(0, 1);
+    }
+    std::u32string cur;
+    for (char32_t c : all) {
+        if (c == U'\n') {
+            lines.push_back(cur);
+            cur.clear();
+        } else if (c == U'\r') {
+            continue;
+        } else if (c == U'\t') {
+            const std::size_t spaces = 4 - (cur.size() % 4);
+            cur.append(spaces, U' ');
+        } else if (c < 0x20 || (c >= 0x7F && c < 0xA0)) {
+            continue;  // strip control characters; they would corrupt client terminals
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) {
+        lines.push_back(cur);
+    }
+    return lines;
+}
+
+void dedent(std::vector<std::u32string>& lines) {
+    int common = -1;
+    for (const std::u32string& l : lines) {
+        if (trim(l).empty()) {
+            continue;
+        }
+        const int n = leading_spaces(l);
+        common = common < 0 ? n : std::min(common, n);
+    }
+    if (common <= 0) {
+        return;
+    }
+    for (std::u32string& l : lines) {
+        l.erase(0, std::min(l.size(), static_cast<std::size_t>(common)));
+    }
+}
+
+bool is_separator(std::u32string_view line) {
+    const std::u32string_view t = trim(line);
+    if (t.size() < 3 || line.front() != U'-') {
+        return false;
+    }
+    for (char32_t c : t) {
+        if (c != U'-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_rule(std::u32string_view t) {
+    if (t.size() < 3) {
+        return false;
+    }
+    const char32_t c = t.front();
+    if (c != U'*' && c != U'_' && c != U'=') {
+        return false;
+    }
+    for (char32_t x : t) {
+        if (x != c) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// "key: value" where key is lower-case ASCII. Returns false if the line does not have that shape.
+bool split_key_value(std::u32string_view line, std::string& key, std::u32string& value) {
+    if (line.empty() || line.front() < U'a' || line.front() > U'z') {
+        return false;
+    }
+    std::size_t i = 0;
+    while (i < line.size() &&
+           ((line[i] >= U'a' && line[i] <= U'z') || is_digit32(line[i]) || line[i] == U'-' || line[i] == U'_')) {
+        ++i;
+    }
+    if (i >= line.size() || line[i] != U':') {
+        return false;
+    }
+    if (i + 1 < line.size() && line[i + 1] != U' ') {
+        return false;
+    }
+    key = utf8_encode(line.substr(0, i));
+    std::replace(key.begin(), key.end(), '_', '-');
+    value = std::u32string(trim(line.substr(i + 1)));
+    return true;
+}
+
+constexpr std::string_view kSlideKeys[] = {
+    "transition", "transition-time", "transition-duration", "animation", "animation-speed",
+    "align",      "valign",          "footer",              "build",     "theme",
+    "title",      "foreground",      "background",          "accent",    "fg",
+    "bg",         "position",        "rotation",            "font-size", "text-size",
+    "effect",     "effects",         "bind",
+};
+
+bool is_slide_key(std::string_view key) {
+    for (std::string_view k : kSlideKeys) {
+        if (k == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool is_deck_key(std::string_view key) {
+    return is_slide_key(key) || key == "author" || key == "layout" || key == "font" || key == "code-font";
+}
+
+enum class SettingResult { Unknown, Applied, Invalid };
+
+// Sets property `k` of `params` (a background's or an effect's, starting at `slot0`) if `d` is in
+// its range.
+bool set_effect_param(EffectParams& params, int slot0, const EffectParam* defs, int k, double d) {
+    if (k < 0 || k >= kParamsPerEffect || defs[k].name.empty() || d < defs[k].min || d > defs[k].max) {
+        return false;
+    }
+    params[static_cast<std::size_t>(slot0 + k)] = static_cast<float>(d);
+    return true;
+}
+
+int effect_param_index(const EffectParam* defs, std::string_view name) {
+    for (int k = 0; k < kParamsPerEffect; ++k) {
+        if (!defs[k].name.empty() && defs[k].name == name) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+// "bind: KEY PROPERTY STEP": STEP is +N, -N, *N, /N, =N or reset.
+bool parse_binding(const std::string& raw, KeyBinding& out) {
+    std::vector<std::string_view> words;
+    std::string_view rest = raw;
+    while (!rest.empty()) {
+        const std::size_t sp = rest.find_first_of(" \t");
+        if (sp != 0) {
+            words.push_back(rest.substr(0, sp));
+        }
+        if (sp == std::string_view::npos) {
+            break;
+        }
+        rest.remove_prefix(sp + 1);
+    }
+    if (words.size() != 3) {
+        return false;
+    }
+    const std::u32string key = utf8_decode(words[0]);
+    if (key.size() != 1 || key[0] < U'!') {
+        return false;
+    }
+    out.key = key[0];
+    if (!parse_param_ref(ascii_lower(std::string(words[1])), out.ref)) {
+        return false;
+    }
+    const std::string step = ascii_lower(std::string(words[2]));
+    if (step == "reset") {
+        out.op = BindOp::Reset;
+        return true;
+    }
+    double d = 0.0;
+    const char sign = step.empty() ? '\0' : step.front();
+    if (sign == '+' || sign == '-') {
+        out.op = BindOp::Add;
+        if (!parse_double_value(step.substr(1), d)) {
+            return false;
+        }
+        out.value = static_cast<float>(sign == '-' ? -d : d);
+        return true;
+    }
+    if (sign == '*' || sign == 'x' || sign == '/') {
+        out.op = BindOp::Multiply;
+        if (!parse_double_value(step.substr(1), d) || d <= 0.0) {
+            return false;
+        }
+        out.value = static_cast<float>(sign == '/' ? 1.0 / d : d);
+        return true;
+    }
+    if (sign == '=') {
+        out.op = BindOp::Set;
+        if (!parse_double_value(step.substr(1), d)) {
+            return false;
+        }
+        out.value = static_cast<float>(d);
+        return true;
+    }
+    return false;
+}
+
+constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "waves", "stars",
+                                           "bokeh",    "grid",   "clouds"};
+
+constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine", "ripple",
+                                                "glitch",   "hologram", "glass", "outline"};
+
+constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
+
+// "x,y" or "x,y,z" (spaces allowed); a missing z is 0.
+bool parse_vector_value(std::string_view v, std::array<double, 3>& out) {
+    std::array<double, 3> r{};
+    int n = 0;
+    while (!v.empty()) {
+        const std::size_t comma = v.find(',');
+        std::string_view part = v.substr(0, comma);
+        while (!part.empty() && part.front() == ' ') {
+            part.remove_prefix(1);
+        }
+        while (!part.empty() && part.back() == ' ') {
+            part.remove_suffix(1);
+        }
+        if (n >= 3 || !parse_double_value(part, r[static_cast<std::size_t>(n)])) {
+            return false;
+        }
+        ++n;
+        if (comma == std::string_view::npos) {
+            break;
+        }
+        v.remove_prefix(comma + 1);
+    }
+    if (n < 2) {
+        return false;
+    }
+    out = r;
+    return true;
+}
+
+SettingResult apply_setting(SlideSettings& s, const std::string& key, const std::string& raw_value) {
+    const std::string value = ascii_lower(raw_value);
+    double d = 0.0;
+    bool b = false;
+    if (key == "transition") {
+        if (!is_transition_name(value)) {
+            return SettingResult::Invalid;
+        }
+        s.transition = value;
+        return SettingResult::Applied;
+    }
+    if (key == "transition-time" || key == "transition-duration") {
+        if (!parse_double_value(value, d) || d < 0.0 || d > 10.0) {
+            return SettingResult::Invalid;
+        }
+        s.transition_time = d;
+        return SettingResult::Applied;
+    }
+    if (key == "animation") {
+        if (!is_animation_name(value)) {
+            return SettingResult::Invalid;
+        }
+        s.animation = value;
+        return SettingResult::Applied;
+    }
+    if (key == "animation-speed") {
+        if (!parse_double_value(value, d) || d <= 0.0 || d > 20.0) {
+            return SettingResult::Invalid;
+        }
+        s.animation_speed = d;
+        return SettingResult::Applied;
+    }
+    if (key == "align") {
+        if (value == "block") {
+            s.align = Align::Block;
+        } else if (value == "center" || value == "centre") {
+            s.align = Align::Center;
+        } else if (value == "left") {
+            s.align = Align::Left;
+        } else {
+            return SettingResult::Invalid;
+        }
+        return SettingResult::Applied;
+    }
+    if (key == "valign") {
+        if (value == "middle" || value == "center" || value == "centre") {
+            s.valign = VAlign::Middle;
+        } else if (value == "top") {
+            s.valign = VAlign::Top;
+        } else {
+            return SettingResult::Invalid;
+        }
+        return SettingResult::Applied;
+    }
+    if (key == "footer" || key == "build") {
+        if (!parse_bool_value(value, b)) {
+            return SettingResult::Invalid;
+        }
+        (key == "footer" ? s.footer : s.build) = b;
+        return SettingResult::Applied;
+    }
+    if (key == "background" || key == "bg") {
+        // "background: COLOUR", or "background: EFFECT [COLOUR...] [speed=S] [scale=S] [intensity=I]"
+        std::vector<std::string_view> words;
+        std::string_view rest = value;
+        while (!rest.empty()) {
+            const std::size_t sp = rest.find_first_of(" \t,");
+            if (sp != 0) {
+                words.push_back(rest.substr(0, sp));
+            }
+            if (sp == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(sp + 1);
+        }
+        if (words.empty()) {
+            return SettingResult::Invalid;
+        }
+        if (!is_backdrop_name(words[0])) {
+            Color c = kDefaultColor;
+            if (words.size() != 1 || (words[0] != "default" && !color_by_name(words[0], c))) {
+                return SettingResult::Invalid;
+            }
+            s.background = c;
+            s.backdrop.clear();
+            return SettingResult::Applied;
+        }
+        SlideSettings r = s;
+        r.backdrop = std::string(words[0]);
+        r.backdrop_colors = {kUnsetColor, kUnsetColor, kUnsetColor};
+        const int bidx = backdrop_index(words[0]);
+        const EffectParam* defs = backdrop_params(bidx);
+        const EffectParams fresh = default_effect_params(bidx);
+        for (int k = 0; k < kParamsPerEffect; ++k) {
+            r.fx_params[static_cast<std::size_t>(backdrop_slot(k))] = fresh[static_cast<std::size_t>(backdrop_slot(k))];
+        }
+        std::size_t colours = 0;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            const std::string_view w = words[i];
+            const std::size_t eq = w.find('=');
+            if (eq != std::string_view::npos) {
+                // speed=, scale=, intensity=, the background's own property (height= ...), or
+                // the same written in full: aurora.height=, background.speed=
+                const std::string_view name = w.substr(0, eq);
+                if (!parse_double_value(w.substr(eq + 1), d)) {
+                    return SettingResult::Invalid;
+                }
+                int k = -1;
+                if (name.find('.') != std::string_view::npos) {
+                    ParamRef ref;
+                    if (parse_param_ref(name, ref) && ref.backdrop && (ref.effect == 0 || ref.effect == bidx)) {
+                        k = ref.k;
+                    }
+                } else {
+                    k = effect_param_index(defs, name);
+                }
+                if (!set_effect_param(r.fx_params, backdrop_slot(0), defs, k, d)) {
+                    return SettingResult::Invalid;
+                }
+                continue;
+            }
+            Color c = kDefaultColor;
+            if (colours >= 3 || !color_by_name(w, c)) {
+                return SettingResult::Invalid;
+            }
+            r.backdrop_colors[colours++] = c;
+        }
+        if (r.backdrop_colors[0] != kUnsetColor) {
+            r.background = r.backdrop_colors[0];
+        }
+        s = r;
+        return SettingResult::Applied;
+    }
+    if (key == "bind") {
+        KeyBinding binding;
+        if (!parse_binding(raw_value, binding)) {
+            return SettingResult::Invalid;
+        }
+        s.bindings.push_back(binding);
+        return SettingResult::Applied;
+    }
+    if (key == "effect" || key == "effects") {
+        // "effect: NAME [NAME...] [intensity=I] [speed=S]", or "none"
+        SlideSettings r = s;
+        r.effects = 0;
+        r.effect_intensity = 1.0;
+        r.effect_speed = 1.0;
+        const EffectParams fresh = default_effect_params(0);
+        for (std::size_t slot = kParamsPerEffect; slot < fresh.size(); ++slot) {
+            r.fx_params[slot] = fresh[slot];
+        }
+        std::string_view rest = value;
+        while (!rest.empty()) {
+            const std::size_t sp = rest.find_first_of(" \t,+");
+            const std::string_view w = rest.substr(0, sp);
+            rest = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
+            if (w.empty() || w == "none") {
+                continue;
+            }
+            const std::size_t eq = w.find('=');
+            if (eq != std::string_view::npos) {
+                const std::string_view k = w.substr(0, eq);
+                if (!parse_double_value(w.substr(eq + 1), d)) {
+                    return SettingResult::Invalid;
+                }
+                ParamRef ref;
+                if (k == "intensity" && d >= 0.0 && d <= 4.0) {
+                    r.effect_intensity = d;
+                } else if (k == "speed" && d >= 0.0 && d <= 20.0) {
+                    r.effect_speed = d;
+                } else if (!parse_param_ref(k, ref) || ref.backdrop ||
+                           !set_effect_param(r.fx_params, content_effect_slot(ref.effect, 0),
+                                             content_effect_params(ref.effect), ref.k, d)) {
+                    return SettingResult::Invalid;  // glow.radius=1.5 sets one property
+                }
+                continue;
+            }
+            const int idx = content_effect_index(w);
+            if (idx == 0) {
+                return SettingResult::Invalid;
+            }
+            r.effects = static_cast<std::uint16_t>(r.effects | (1u << (idx - 1)));
+        }
+        s = r;
+        return SettingResult::Applied;
+    }
+    if (key == "foreground" || key == "fg" || key == "accent") {
+        Color c = kDefaultColor;
+        if (value != "default" && !color_by_name(value, c)) {
+            return SettingResult::Invalid;
+        }
+        if (key == "foreground" || key == "fg") {
+            s.foreground = c;
+        } else if (key == "accent") {
+            s.accent = c;
+        } else {
+            s.background = c;
+        }
+        return SettingResult::Applied;
+    }
+    if (key == "font-size" || key == "text-size") {
+        std::string_view v = value;
+        double scale = 1.0;
+        if (v.ends_with('%')) {
+            v.remove_suffix(1);
+            if (!parse_double_value(v, scale)) {
+                return SettingResult::Invalid;
+            }
+            scale /= 100.0;
+        } else if (!parse_double_value(v, scale)) {
+            return SettingResult::Invalid;
+        }
+        if (scale < 0.5 || scale > 4.0) {
+            return SettingResult::Invalid;
+        }
+        s.font_size = scale;
+        return SettingResult::Applied;
+    }
+    if (key == "position" || key == "rotation") {
+        std::array<double, 3> v{};
+        if (!parse_vector_value(value, v)) {
+            return SettingResult::Invalid;
+        }
+        if (key == "position") {
+            s.position = v;
+            s.has_position = true;
+        } else {
+            s.rotation = v;
+        }
+        return SettingResult::Applied;
+    }
+    if (key == "theme") {
+        if (!is_theme_name(value)) {
+            return SettingResult::Invalid;
+        }
+        s.theme = value;
+        return SettingResult::Applied;
+    }
+    return SettingResult::Unknown;
+}
+
+struct Section {
+    std::vector<std::u32string> lines;
+    int first_line = 1;  // 1-based source line of lines[0]
+};
+
+// Split on "---" lines, ignoring separators inside ``` fences and ::: blocks.
+std::vector<Section> split_sections(const std::vector<std::u32string>& lines) {
+    std::vector<Section> out(1);
+    bool in_code = false;
+    bool in_block = false;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const std::u32string_view t = trim(lines[i]);
+        if (!in_block && t.starts_with(U"```")) {
+            in_code = !in_code;
+        } else if (!in_code && t.starts_with(U":::")) {
+            if (in_block) {
+                in_block = t != U":::";
+            } else {
+                in_block = t.size() > 3;
+            }
+        }
+        if (!in_code && !in_block && is_separator(lines[i])) {
+            out.emplace_back();
+            out.back().first_line = static_cast<int>(i) + 2;
+            continue;
+        }
+        if (out.back().lines.empty()) {
+            out.back().first_line = static_cast<int>(i) + 1;
+        }
+        out.back().lines.push_back(lines[i]);
+    }
+    return out;
+}
+
+bool section_is_blank(const Section& s) {
+    for (const std::u32string& l : s.lines) {
+        const std::u32string_view t = trim(l);
+        if (!t.empty() && !t.starts_with(U"//")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_deck_header(const Section& s) {
+    bool any = false;
+    for (const std::u32string& l : s.lines) {
+        const std::u32string_view t = trim(l);
+        if (t.empty() || t.starts_with(U"//")) {
+            continue;
+        }
+        std::string key;
+        std::u32string value;
+        if (!split_key_value(l, key, value) || !is_deck_key(key)) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
+class BodyParser {
+public:
+    BodyParser(Slide& slide, std::vector<std::string>& warnings, int line_base)
+        : slide_(slide), warnings_(warnings), line_base_(line_base) {}
+
+    void parse(const std::vector<std::u32string>& lines, std::size_t start);
+
+private:
+    enum class Ctx { None, Paragraph, List, Quote, Table };
+
+    void flush_paragraph();
+    Block& add(BlockKind kind);
+    void warn(std::size_t line_index, std::string_view message);
+    bool try_list_item(std::u32string_view raw);
+    std::size_t parse_fenced(const std::vector<std::u32string>& lines, std::size_t start);
+    void apply_param(Block& block, std::string_view kind, std::u32string_view token, std::size_t line_index);
+    bool try_image(std::u32string_view t, std::size_t line_index);
+    void parse_scene(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
+                     std::u32string_view header);
+    void apply_image_attr(Block& block, std::u32string_view token, std::size_t line_index);
+
+    Slide& slide_;
+    std::vector<std::string>& warnings_;
+    int line_base_;
+    std::u32string paragraph_;
+    Ctx ctx_ = Ctx::None;
+    int step_ = 0;
+};
+
+void BodyParser::warn(std::size_t line_index, std::string_view message) {
+    warnings_.push_back(std::format("line {}: {}", line_base_ + static_cast<int>(line_index), message));
+}
+
+Block& BodyParser::add(BlockKind kind) {
+    Block& b = slide_.blocks.emplace_back();
+    b.kind = kind;
+    b.step = step_;
+    return b;
+}
+
+void BodyParser::flush_paragraph() {
+    while (!paragraph_.empty() && paragraph_.back() == U'\n') {
+        paragraph_.pop_back();
+    }
+    if (!paragraph_.empty()) {
+        add(BlockKind::Paragraph).text = paragraph_;
+    }
+    paragraph_.clear();
+}
+
+bool BodyParser::try_list_item(std::u32string_view raw) {
+    const int indent = leading_spaces(raw);
+    const std::u32string_view t = trim(raw);
+    const bool bullet = t.size() >= 2 && (t[0] == U'-' || t[0] == U'*' || t[0] == U'+') && t[1] == U' ';
+    int number = 0;
+    std::size_t text_start = 2;
+    if (!bullet) {
+        std::size_t d = 0;
+        while (d < t.size() && is_digit32(t[d])) {
+            number = number * 10 + static_cast<int>(t[d] - U'0');
+            ++d;
+        }
+        if (d == 0 || d > 4 || d + 1 >= t.size() || (t[d] != U'.' && t[d] != U')') || t[d + 1] != U' ') {
+            return false;
+        }
+        text_start = d + 2;
+    }
+    flush_paragraph();
+    const int level = indent / 2;
+    if (slide_.settings.build && level == 0) {
+        ++step_;
+    }
+    Block& b = add(bullet ? BlockKind::Bullet : BlockKind::Numbered);
+    b.level = level;
+    b.number = number;
+    b.text = std::u32string(trim(t.substr(text_start)));
+    ctx_ = Ctx::List;
+    return true;
+}
+
+void BodyParser::apply_param(Block& block, std::string_view kind, std::u32string_view token, std::size_t line_index) {
+    const std::size_t eq = token.find(U'=');
+    if (eq == std::u32string_view::npos) {
+        warn(line_index, std::format("ignoring '{}' in ::: {} header (expected key=value)", utf8_encode(token), kind));
+        return;
+    }
+    const std::string key = narrow_lower(token.substr(0, eq));
+    const std::string value = narrow_lower(token.substr(eq + 1));
+    double d = 0.0;
+    bool ok = true;
+    if (key == "color" || key == "colour") {
+        ok = color_by_name(value, block.color);
+    } else if (key == "fps") {
+        ok = parse_double_value(value, d) && d > 0.0 && d <= 60.0;
+        if (ok) {
+            block.fps = d;
+        }
+    } else if (key == "speed") {
+        ok = parse_double_value(value, d) && d > 0.0 && d <= 500.0;
+        if (ok) {
+            block.speed = d;
+        }
+    } else if (key == "loop") {
+        ok = parse_bool_value(value, block.loop);
+    } else {
+        warn(line_index, std::format("unknown parameter '{}' for ::: {}", key, kind));
+        return;
+    }
+    if (!ok) {
+        warn(line_index, std::format("invalid value '{}' for '{}'", value, key));
+    }
+}
+
+bool parse_dimension(std::string_view text, Dimension& d) {
+    bool percent = false;
+    if (!text.empty() && text.back() == '%') {
+        percent = true;
+        text.remove_suffix(1);
+    }
+    int v = 0;
+    const std::from_chars_result r = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (r.ec != std::errc{} || r.ptr != text.data() + text.size() || v <= 0 || (percent ? v > 100 : v > 1000)) {
+        return false;
+    }
+    d.value = v;
+    d.percent = percent;
+    return true;
+}
+
+void BodyParser::apply_image_attr(Block& block, std::u32string_view token, std::size_t line_index) {
+    const std::size_t eq = token.find(U'=');
+    const std::string key = narrow_lower(token.substr(0, eq));
+    const std::string value = eq == std::u32string_view::npos ? std::string{} : narrow_lower(token.substr(eq + 1));
+    bool ok = false;
+    if (key == "width" || key == "w") {
+        ok = parse_dimension(value, block.width);
+    } else if (key == "height" || key == "h") {
+        ok = parse_dimension(value, block.height);
+    } else {
+        warn(line_index, std::format("unknown image attribute '{}' (expected width= or height=)", utf8_encode(token)));
+        return;
+    }
+    if (!ok) {
+        warn(line_index, std::format("invalid value '{}' for '{}' (use columns/rows like 40, or a percentage like 60%)",
+                                     value, key));
+    }
+}
+
+// A line of the form  ![caption](path)  optionally followed by  {width=60% height=12}.
+bool BodyParser::try_image(std::u32string_view t, std::size_t line_index) {
+    if (!t.starts_with(U"![")) {
+        return false;
+    }
+    const std::size_t close = t.find(U"](");
+    if (close == std::u32string_view::npos) {
+        return false;
+    }
+    const std::size_t paren = t.find(U')', close + 2);
+    if (paren == std::u32string_view::npos) {
+        return false;
+    }
+    const std::u32string_view rest = trim(t.substr(paren + 1));
+    if (!rest.empty() && (rest.front() != U'{' || rest.back() != U'}')) {
+        return false;  // something else follows: treat the line as ordinary text
+    }
+    const std::u32string_view path = trim(t.substr(close + 2, paren - close - 2));
+    flush_paragraph();
+    Block& b = add(BlockKind::Image);
+    b.text = std::u32string(trim(t.substr(2, close - 2)));
+    b.src = utf8_encode(path);
+    b.source_line = line_base_ + static_cast<int>(line_index);
+    if (path.empty()) {
+        warn(line_index, "image without a path");
+    }
+    if (!rest.empty()) {
+        const std::u32string_view attrs = rest.substr(1, rest.size() - 2);
+        std::size_t pos = 0;
+        while (pos < attrs.size()) {
+            std::size_t end = attrs.find_first_of(U" ,", pos);
+            if (end == std::u32string_view::npos) {
+                end = attrs.size();
+            }
+            if (end > pos) {
+                apply_image_attr(b, attrs.substr(pos, end - pos), line_index);
+            }
+            pos = end + 1;
+        }
+    }
+    ctx_ = Ctx::None;
+    return true;
+}
+
+void BodyParser::parse_scene(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
+                             std::u32string_view header) {
+    Block& b = add(BlockKind::Scene);
+    b.source_line = line_base_ + static_cast<int>(start);
+    b.scene = std::make_shared<Scene>();
+    Scene& scene = *b.scene;
+
+    std::size_t pos = 0;
+    while (pos < header.size()) {
+        std::size_t stop = header.find(U' ', pos);
+        if (stop == std::u32string_view::npos) {
+            stop = header.size();
+        }
+        const std::u32string_view token = header.substr(pos, stop - pos);
+        pos = stop + 1;
+        if (token.empty()) {
+            continue;
+        }
+        const std::size_t eq = token.find(U'=');
+        const std::string key = narrow_lower(token.substr(0, eq));
+        const std::string value = eq == std::u32string_view::npos ? std::string{} : narrow_lower(token.substr(eq + 1));
+        bool valid = true;
+        if (key == "width" || key == "w") {
+            valid = parse_dimension(value, b.width);
+        } else if (key == "height" || key == "h") {
+            valid = parse_dimension(value, b.height);
+        } else if (!apply_scene_header(key, value, scene, valid)) {
+            warn(start, std::format("unknown parameter '{}' for ::: scene (expected size=, background=, fps=, width=, height=)", key));
+            continue;
+        }
+        if (!valid) {
+            warn(start, std::format("invalid value '{}' for '{}'", value, key));
+        }
+    }
+
+    for (std::size_t i = start + 1; i < end && i < lines.size(); ++i) {
+        const std::u32string_view t = trim(lines[i]);
+        if (t.empty() || t.front() == U'#' || t.starts_with(U"//")) {
+            continue;
+        }
+        SceneElement element;
+        std::vector<std::string> problems;
+        const bool ok = parse_scene_element(t, element, problems);
+        for (const std::string& problem : problems) {
+            warn(i, problem);
+        }
+        if (ok) {
+            element.source_line = line_base_ + static_cast<int>(i);
+            scene.elements.push_back(std::move(element));
+        }
+    }
+}
+
+std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, std::size_t start) {
+    const std::u32string_view header = trim(trim(lines[start]).substr(3));
+    const std::size_t sp = header.find(U' ');
+    std::string kind = narrow_lower(header.substr(0, sp));
+    const std::u32string_view rest = sp == std::u32string_view::npos ? std::u32string_view{} : trim(header.substr(sp + 1));
+
+    std::vector<std::u32string> body;
+    std::size_t j = start + 1;
+    for (; j < lines.size(); ++j) {
+        if (trim(lines[j]) == U":::") {
+            break;
+        }
+        body.push_back(rtrim(lines[j]));
+    }
+    if (j >= lines.size()) {
+        warn(start, "unterminated ::: block");
+    }
+
+    if (kind == "scene") {
+        parse_scene(lines, start, j, rest);
+        return j;
+    }
+    if (kind == "box" || kind == "note" || kind == "callout") {
+        Block& b = add(BlockKind::Box);
+        b.text = std::u32string(rest);
+        std::u32string para;
+        for (const std::u32string& l : body) {
+            const std::u32string_view t = trim(l);
+            if (t.empty()) {
+                if (!para.empty()) {
+                    b.lines.push_back(para);
+                    para.clear();
+                }
+                continue;
+            }
+            if (!para.empty()) {
+                para.push_back(U' ');
+            }
+            para.append(t);
+        }
+        if (!para.empty()) {
+            b.lines.push_back(para);
+        }
+        return j;
+    }
+
+    Block* block = nullptr;
+    if (kind == "anim" || kind == "animation" || kind == "frames") {
+        block = &add(BlockKind::Animation);
+        dedent(body);
+        block->frames.emplace_back();
+        for (const std::u32string& l : body) {
+            if (trim(l) == U"~~~") {
+                block->frames.emplace_back();
+            } else {
+                block->frames.back().push_back(l);
+            }
+        }
+    } else if (kind == "marquee" || kind == "ticker") {
+        block = &add(BlockKind::Marquee);
+        for (const std::u32string& l : body) {
+            const std::u32string_view t = trim(l);
+            if (t.empty()) {
+                continue;
+            }
+            if (!block->text.empty()) {
+                block->text.push_back(U' ');
+            }
+            block->text.append(t);
+        }
+    } else {
+        if (kind != "art" && kind != "ascii" && kind != "pre") {
+            warn(start, std::format("unknown block type '::: {}', treating it as art", kind));
+            kind = "art";
+        }
+        block = &add(BlockKind::Art);
+        dedent(body);
+        block->lines = body;
+    }
+
+    std::size_t pos = 0;
+    while (pos < rest.size()) {
+        std::size_t end = rest.find(U' ', pos);
+        if (end == std::u32string_view::npos) {
+            end = rest.size();
+        }
+        if (end > pos) {
+            apply_param(*block, kind, rest.substr(pos, end - pos), start);
+        }
+        pos = end + 1;
+    }
+    return j;
+}
+
+void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t start) {
+    for (std::size_t i = start; i < lines.size(); ++i) {
+        const std::u32string& raw = lines[i];
+        const std::u32string_view t = trim(raw);
+        if (t.empty()) {
+            flush_paragraph();
+            ctx_ = Ctx::None;
+            continue;
+        }
+        if (t.starts_with(U"//")) {
+            continue;
+        }
+        if (t.starts_with(U"```")) {
+            flush_paragraph();
+            Block& b = add(BlockKind::Code);
+            b.lang = narrow_lower(trim(t.substr(3)));
+            std::size_t j = i + 1;
+            for (; j < lines.size(); ++j) {
+                if (trim(lines[j]).starts_with(U"```")) {
+                    break;
+                }
+                b.lines.push_back(rtrim(lines[j]));
+            }
+            if (j >= lines.size()) {
+                warn(i, "unterminated code fence");
+            }
+            dedent(b.lines);
+            i = j;
+            ctx_ = Ctx::None;
+            continue;
+        }
+        if (t.starts_with(U":::") && t.size() > 3) {
+            flush_paragraph();
+            i = parse_fenced(lines, i);
+            ctx_ = Ctx::None;
+            continue;
+        }
+        if (t == U". . ." || t == U"<pause>" || t == U"<!-- pause -->") {
+            flush_paragraph();
+            ++step_;
+            ctx_ = Ctx::None;
+            continue;
+        }
+        if (t.front() == U'#') {
+            std::size_t level = 0;
+            while (level < t.size() && t[level] == U'#') {
+                ++level;
+            }
+            if (level <= 6 && level < t.size() && t[level] == U' ') {
+                flush_paragraph();
+                Block& b = add(BlockKind::Heading);
+                b.level = static_cast<int>(level);
+                b.text = std::u32string(trim(t.substr(level)));
+                ctx_ = Ctx::None;
+                continue;
+            }
+        }
+        if (try_image(t, i)) {
+            continue;
+        }
+        if (is_rule(t)) {
+            flush_paragraph();
+            add(BlockKind::Rule);
+            ctx_ = Ctx::None;
+            continue;
+        }
+        if (try_list_item(raw)) {
+            continue;
+        }
+        if (t.front() == U'>') {
+            flush_paragraph();
+            const std::u32string_view body = trim(t.substr(1));
+            if (ctx_ != Ctx::Quote) {
+                add(BlockKind::Quote).lines.emplace_back();
+                ctx_ = Ctx::Quote;
+            }
+            Block& q = slide_.blocks.back();
+            if (body.empty()) {
+                if (!q.lines.back().empty()) {
+                    q.lines.emplace_back();
+                }
+            } else {
+                if (!q.lines.back().empty()) {
+                    q.lines.back().push_back(U' ');
+                }
+                q.lines.back().append(body);
+            }
+            continue;
+        }
+        if (t.front() == U'|') {
+            flush_paragraph();
+            if (ctx_ != Ctx::Table) {
+                add(BlockKind::Table);
+                ctx_ = Ctx::Table;
+            }
+            slide_.blocks.back().lines.emplace_back(t);
+            continue;
+        }
+        if (ctx_ == Ctx::List && leading_spaces(raw) > 0) {
+            Block& b = slide_.blocks.back();
+            b.text.push_back(U' ');
+            b.text.append(t);
+            continue;
+        }
+        if (ctx_ != Ctx::Paragraph) {
+            flush_paragraph();
+            ctx_ = Ctx::Paragraph;
+        }
+        const bool hard_break = t.back() == U'\\' || raw.ends_with(U"  ");
+        const std::u32string_view body = t.back() == U'\\' ? trim(t.substr(0, t.size() - 1)) : t;
+        if (!paragraph_.empty() && paragraph_.back() != U'\n') {
+            paragraph_.push_back(U' ');
+        }
+        paragraph_.append(body);
+        if (hard_break) {
+            paragraph_.push_back(U'\n');
+        }
+    }
+    flush_paragraph();
+}
+
+void report_setting(std::vector<std::string>& warnings, int line, const std::string& key, const std::u32string& value,
+                    SettingResult r) {
+    if (r == SettingResult::Invalid) {
+        std::string hint;
+        if (key == "transition") {
+            hint = " (valid: " + transition_names() + ")";
+        } else if (key == "animation") {
+            hint = " (valid: " + animation_names() + ")";
+        } else if (key == "theme") {
+            hint = " (valid: " + theme_names() + ")";
+        }
+        warnings.push_back(std::format("line {}: invalid value '{}' for '{}'{}", line, utf8_encode(value), key, hint));
+    }
+}
+
+}  // namespace
+
+bool color_by_name(std::string_view name, Color& color) {
+    struct Named {
+        std::string_view name;
+        Color index;
+    };
+    static constexpr Named kColors[] = {
+        {"black", 16},  {"red", 196},   {"green", 46},  {"yellow", 226}, {"blue", 33},   {"magenta", 201},
+        {"cyan", 51},   {"white", 231}, {"gray", 245},  {"grey", 245},   {"orange", 208}, {"pink", 218},
+        {"purple", 135}, {"lime", 118}, {"teal", 37},   {"brown", 130},  {"gold", 220},  {"silver", 250},
+    };
+    const std::string lower = ascii_lower(name);
+    for (const Named& n : kColors) {
+        if (n.name == lower) {
+            color = n.index;
+            return true;
+        }
+    }
+    if (lower.size() > 1 && lower.front() == '#') {
+        const char* first = lower.data() + 1;
+        const char* last = lower.data() + lower.size();
+        int v = 0;
+        if (lower.size() == 7) {  // #rrggbb
+            const std::from_chars_result r = std::from_chars(first, last, v, 16);
+            if (r.ec == std::errc{} && r.ptr == last) {
+                color = kRgbFlag | v;
+                return true;
+            }
+            return false;
+        }
+        const std::from_chars_result r = std::from_chars(first, last, v);
+        if (r.ec == std::errc{} && r.ptr == last && v >= 0 && v <= 255) {
+            color = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+struct InlineTag {
+    std::uint8_t attr = 0;
+    Color fg = kDefaultColor;
+    bool rainbow = false;
+};
+
+constexpr Color kRainbow[] = {196, 208, 226, 46, 51, 33, 201};
+
+void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code) {
+    if (out.empty() || out.back().attr != attr || out.back().fg != fg || out.back().code != code) {
+        Span s;
+        s.attr = attr;
+        s.fg = fg;
+        s.code = code;
+        out.push_back(s);
+    }
+    out.back().text.push_back(c);
+}
+
+bool tag_by_name(std::string_view name, InlineTag& tag) {
+    if (name == "b" || name == "bold") {
+        tag.attr = kAttrBold;
+    } else if (name == "i" || name == "italic") {
+        tag.attr = kAttrItalic;
+    } else if (name == "u" || name == "underline") {
+        tag.attr = kAttrUnderline;
+    } else if (name == "blink") {
+        tag.attr = kAttrBlink;
+    } else if (name == "dim") {
+        tag.attr = kAttrDim;
+    } else if (name == "rev" || name == "reverse") {
+        tag.attr = kAttrReverse;
+    } else if (name == "rainbow") {
+        tag.rainbow = true;
+    } else {
+        return color_by_name(name, tag.fg);
+    }
+    return true;
+}
+
+}  // namespace
+
+std::vector<Span> parse_inline(std::u32string_view s) {
+    std::vector<Span> out;
+    std::vector<InlineTag> tags;
+    std::uint8_t md_attr = 0;
+    bool code = false;
+    std::size_t rainbow_index = 0;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char32_t c = s[i];
+        std::uint8_t attr = md_attr;
+        Color fg = kDefaultColor;
+        for (const InlineTag& t : tags) {
+            attr = static_cast<std::uint8_t>(attr | t.attr);
+            if (t.fg != kDefaultColor) {
+                fg = t.fg;
+            }
+            if (t.rainbow) {
+                fg = kRainbow[rainbow_index % std::size(kRainbow)];
+                if (c != U' ') {
+                    ++rainbow_index;
+                }
+            }
+        }
+        if (code) {
+            if (c == U'`') {
+                code = false;
+            } else {
+                push_char(out, c, attr, fg, true);
+            }
+            continue;
+        }
+        const char32_t next = i + 1 < s.size() ? s[i + 1] : U'\0';
+        const char32_t prev = i > 0 ? s[i - 1] : U' ';
+        if (c == U'\\' && i + 1 < s.size()) {
+            push_char(out, next, attr, fg, false);
+            ++i;
+            continue;
+        }
+        if (c == U'`') {
+            code = true;
+            continue;
+        }
+        if (c == U'*' && next == U'*') {
+            md_attr ^= kAttrBold;
+            ++i;
+            continue;
+        }
+        if (c == U'~' && next == U'~') {
+            md_attr ^= kAttrStrike;
+            ++i;
+            continue;
+        }
+        if (c == U'*' && !(prev == U' ' && (next == U' ' || next == U'\0'))) {
+            md_attr ^= kAttrItalic;
+            continue;
+        }
+        if (c == U'_' && !(is_word_char(prev) && is_word_char(next))) {
+            md_attr ^= kAttrItalic;
+            continue;
+        }
+        if (c == U'{') {
+            const std::size_t close = s.find(U'}', i);
+            if (close != std::u32string_view::npos && close - i <= 18) {
+                const std::string name = narrow_lower(s.substr(i + 1, close - i - 1));
+                InlineTag tag;
+                if (name == "/") {
+                    if (!tags.empty()) {
+                        tags.pop_back();
+                    }
+                    i = close;
+                    continue;
+                }
+                if (tag_by_name(name, tag)) {
+                    tags.push_back(tag);
+                    i = close;
+                    continue;
+                }
+            }
+        }
+        push_char(out, c, attr, fg, false);
+    }
+    return out;
+}
+
+bool is_backdrop_name(std::string_view name) {
+    return backdrop_index(name) != 0;
+}
+
+int backdrop_index(std::string_view name) {
+    for (std::size_t i = 0; i < std::size(kBackdrops); ++i) {
+        if (kBackdrops[i] == name) {
+            return static_cast<int>(i) + 1;
+        }
+    }
+    return 0;
+}
+
+int content_effect_index(std::string_view name) {
+    for (std::size_t i = 0; i < std::size(kContentEffects); ++i) {
+        if (kContentEffects[i] == name) {
+            return static_cast<int>(i) + 1;
+        }
+    }
+    return 0;
+}
+
+std::string_view backdrop_name(int index) {
+    return (index >= 1 && index <= static_cast<int>(std::size(kBackdrops))) ? kBackdrops[index - 1] : std::string_view{};
+}
+
+std::string_view content_effect_name(int index) {
+    return (index >= 1 && index <= static_cast<int>(std::size(kContentEffects))) ? kContentEffects[index - 1]
+                                                                                  : std::string_view{};
+}
+
+std::string content_effect_names() {
+    std::string out;
+    for (std::string_view n : kContentEffects) {
+        out += out.empty() ? "" : ", ";
+        out += n;
+    }
+    return out;
+}
+
+std::string backdrop_names() {
+    std::string out;
+    for (std::string_view n : kBackdrops) {
+        if (!out.empty()) {
+            out += ", ";
+        }
+        out += n;
+    }
+    return out;
+}
+
+bool is_layout_name(std::string_view name) {
+    for (std::string_view l : kLayouts) {
+        if (l == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string layout_names() {
+    std::string out;
+    for (std::string_view l : kLayouts) {
+        out += out.empty() ? "" : ", ";
+        out += l;
+    }
+    return out;
+}
+
+std::u32string plain_text(std::u32string_view text) {
+    std::u32string out;
+    for (const Span& s : parse_inline(text)) {
+        out += s.text;
+    }
+    return out;
+}
+
+Deck parse_deck(std::string_view source) {
+    Deck deck;
+    const std::vector<std::u32string> lines = split_lines(source);
+    const std::vector<Section> sections = split_sections(lines);
+
+    std::size_t first = 0;
+    if (!sections.empty() && is_deck_header(sections.front())) {
+        const Section& head = sections.front();
+        for (std::size_t i = 0; i < head.lines.size(); ++i) {
+            std::string key;
+            std::u32string value;
+            if (!split_key_value(head.lines[i], key, value)) {
+                continue;
+            }
+            const int line = head.first_line + static_cast<int>(i);
+            if (key == "title") {
+                deck.title = value;
+            } else if (key == "author") {
+                deck.author = value;
+            } else if (key == "font" || key == "code-font") {
+                (key == "font" ? deck.font : deck.code_font) = utf8_encode(value);
+            } else if (key == "layout") {
+                const std::string name = ascii_lower(utf8_encode(value));
+                if (is_layout_name(name)) {
+                    deck.layout = name;
+                } else {
+                    deck.warnings.push_back(std::format("line {}: invalid value '{}' for 'layout' (valid: {})", line,
+                                                        utf8_encode(value), layout_names()));
+                }
+            } else {
+                report_setting(deck.warnings, line, key, value, apply_setting(deck.defaults, key, utf8_encode(value)));
+            }
+        }
+        first = 1;
+    }
+
+    for (std::size_t s = first; s < sections.size(); ++s) {
+        const Section& sec = sections[s];
+        if (section_is_blank(sec)) {
+            continue;
+        }
+        Slide slide;
+        slide.settings = deck.defaults;
+        slide.source_line = sec.first_line;
+
+        std::size_t i = 0;
+        bool saw_meta = false;
+        for (; i < sec.lines.size(); ++i) {
+            const std::u32string_view t = trim(sec.lines[i]);
+            if (t.empty()) {
+                if (saw_meta) {
+                    ++i;
+                    break;
+                }
+                continue;
+            }
+            std::string key;
+            std::u32string value;
+            if (!split_key_value(sec.lines[i], key, value) || !is_slide_key(key)) {
+                break;
+            }
+            saw_meta = true;
+            const int line = sec.first_line + static_cast<int>(i);
+            if (key == "title") {
+                slide.title = value;
+            } else {
+                report_setting(deck.warnings, line, key, value, apply_setting(slide.settings, key, utf8_encode(value)));
+            }
+        }
+
+        BodyParser parser(slide, deck.warnings, sec.first_line);
+        parser.parse(sec.lines, i);
+
+        for (const Block& b : slide.blocks) {
+            slide.steps = std::max(slide.steps, b.step);
+            if (slide.title.empty() && b.kind == BlockKind::Heading) {
+                slide.title = plain_text(b.text);
+            }
+        }
+        deck.slides.push_back(std::move(slide));
+    }
+    return deck;
+}
+
+bool load_deck_file(const std::string& path, Deck& deck, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        error = std::format("cannot open '{}'", path);
+        return false;
+    }
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    if (in.bad()) {
+        error = std::format("error reading '{}'", path);
+        return false;
+    }
+    deck = parse_deck(buffer.str());
+    load_deck_images(deck, std::filesystem::path(path).parent_path().string());
+    return true;
+}
+
+namespace {
+
+using ImageMap = std::map<std::string, std::shared_ptr<const Image>>;
+
+// Loads (or reuses) one image file; the same file used several times is decoded once.
+std::shared_ptr<const Image> load_image_once(Deck& deck, ImageMap& loaded, const std::string& base_dir,
+                                             const std::string& src, int line) {
+    std::filesystem::path p(src);
+    if (p.is_relative() && !base_dir.empty()) {
+        p = std::filesystem::path(base_dir) / p;
+    }
+    const std::string resolved = p.lexically_normal().string();
+    const ImageMap::const_iterator it = loaded.find(resolved);
+    if (it != loaded.end()) {
+        return it->second;
+    }
+    deck.dependencies.push_back(resolved);
+    std::shared_ptr<Image> image = std::make_shared<Image>();
+    std::string error;
+    std::shared_ptr<const Image> result;
+    if (image->load(resolved, error)) {
+        result = image;
+    } else {
+        deck.warnings.push_back(std::format("line {}: image '{}': {}", line, src, error));
+    }
+    loaded.emplace(resolved, result);
+    return result;
+}
+
+}  // namespace
+
+void load_deck_images(Deck& deck, const std::string& base_dir) {
+    ImageMap loaded;
+    for (Slide& slide : deck.slides) {
+        for (Block& b : slide.blocks) {
+            if (b.kind == BlockKind::Image && !b.src.empty()) {
+                b.image = load_image_once(deck, loaded, base_dir, b.src, b.source_line);
+            } else if (b.kind == BlockKind::Scene && b.scene) {
+                for (SceneElement& e : b.scene->elements) {
+                    if (e.kind == ShapeKind::Image) {
+                        e.image = load_image_once(deck, loaded, base_dir, e.src, e.source_line);
+                    }
+                }
+                finish_scene_images(*b.scene);
+            }
+        }
+    }
+}
+
+}  // namespace ts

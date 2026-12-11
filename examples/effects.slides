@@ -1,0 +1,138 @@
+// Shader effects for the GPU viewer (telnetslides-view / telnetslides --local).
+//
+//   background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]
+//       gradient aurora plasma waves stars bokeh grid clouds
+//   effect: NAME [NAME...] [intensity=I] [speed=S]
+//       glow shadow shine ripple glitch hologram glass outline
+//
+// Backgrounds are drawn behind the slide; effects run in a fragment shader over the slide's own
+// text and shapes, so they follow exactly what is on it. Terminals show a still gradient.
+title: Shader effects
+author: telnetslides
+theme: night
+layout: helix
+transition: fly
+---
+background: aurora
+effect: glow shine
+
+# Shader Effects
+
+Every slide here is drawn by a fragment shader that *sees* its content.
+---
+background: stars
+effect: glow
+transition: zoom
+
+## glow
+
+The slide's own text and shapes, blurred on the GPU and added back as light.
+
+- bullets glow
+- `code` glows
+- {cyan}colours{/} glow in their own colour
+---
+background: clouds #101420 #3b4a7a #7aa2ff
+effect: shadow
+transition: dissolve
+
+## shadow
+
+A soft drop shadow under everything on the slide lifts it off the background.
+
+::: box Depth
+Shadows follow the exact shape of every glyph and panel.
+:::
+---
+background: gradient
+effect: shine
+transition: cube
+
+## shine
+
+A highlight sweeps across the text, and only the text, every few seconds.
+
+| Effect | Reads the content | Animated |
+|---|---|---|
+| glow | blurred | yes |
+| shine | mask | yes |
+| glass | edges | with the background |
+---
+background: waves
+effect: ripple intensity=1.5
+transition: iris
+
+## ripple
+
+Rings travel out from the centre and bend the slide's content as they pass,
+like a pebble dropped into a pond.
+---
+background: grid
+effect: glitch
+transition: matrix
+
+## glitch
+
+```cpp
+// slices of the slide jump sideways,
+// and the colour channels split apart
+if (signal.lost()) {
+    reality.glitch();
+}
+```
+---
+background: stars #05080c #1a3a4a #4ad0ff
+effect: hologram
+transition: flip
+
+## hologram
+
+> Help me, Obi-Wan Kenobi.
+> You're my only hope.
+
+Cyan tint, scanlines, flicker and a gentle wobble.
+---
+background: plasma speed=0.6
+effect: glass intensity=1.2
+transition: fall
+
+# GLASS
+
+The letters refract the animated background behind them.
+---
+background: bokeh
+effect: outline glow
+transition: wipe-left
+
+## outline
+
+Neon tubes: bright edges in each element's own colour, a dimmed fill,
+and a little flicker.
+
+1. {pink}pink{/}
+2. {cyan}cyan{/}
+3. {gold}gold{/}
+---
+background: aurora #05070d #2dd4bf #a855f7 speed=0.7
+effect: glow shine shadow
+transition: slide-up
+animation: lines
+
+## Combine them
+
+`effect: glow shine shadow` with `background: aurora`
+
+- effects stack in a sensible order
+- backgrounds take up to three colours
+- `speed=` and `intensity=` tune both
+---
+background: gradient
+transition: fade
+animation: typewriter
+
+## Also new on the GPU
+
+- **real typography**: proportional fonts, kerning, emoji 🚀
+- *flat transitions* run on the GPU: wipes, slides, dissolve, iris, blinds, matrix
+- content animations move every glyph: `typewriter` `lines` `scramble` `rain` `slide-in` `glow`
+- PageUp / PageDown jump straight to a slide

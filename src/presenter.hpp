@@ -1,0 +1,123 @@
+#pragma once
+
+#include "canvas.hpp"
+#include "deck_source.hpp"
+#include "effects.hpp"
+#include "input.hpp"
+#include "render.hpp"
+#include "rich.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace ts {
+
+// A change of slide, reported to front ends that stage slides in 3D.
+struct Navigation {
+    int from = 0;
+    int to = 0;
+    TransitionKind kind = TransitionKind::None;  // random resolved; 3D kinds are not flattened
+    bool backward = false;
+    bool cut = false;  // the viewer interrupted a running transition: jump without animating
+    double duration = 0.0;
+};
+
+// One viewer's presentation state: navigation, build steps, transitions, content animations and
+// overlays. It produces cell canvases and knows nothing about how they reach the viewer.
+class Presenter {
+public:
+    // `stage_3d`: the front end performs 3D transitions itself (GPU viewers). Otherwise every 3D
+    // transition is replaced by its flat, cell-based stand-in.
+    Presenter(DeckSource& source, bool stage_3d);
+
+    // Seconds since the presenter was created.
+    [[nodiscard]] double now() const;
+    // Starts the presentation on the first slide; its animation begins `delay` seconds from now.
+    void start(double delay);
+
+    void set_size(int width, int height);
+    [[nodiscard]] int width() const noexcept { return width_; }
+    [[nodiscard]] int height() const noexcept { return height_; }
+    // Cell grid slide `index` is laid out on. With a 3D stage, a slide's font-size setting shrinks
+    // the grid (the viewer draws it over the same area, so text gets larger); otherwise the
+    // viewer's own size.
+    void slide_size(int index, int& width, int& height) const;
+
+    void handle_key(const KeyEvent& ev);
+    // `instant`: no transition and no content animation (page jumps).
+    void go_to(int index, int step, bool backward, bool instant = false);
+    // Picks up a reloaded deck. Returns true if the deck changed.
+    bool refresh_deck();
+
+    [[nodiscard]] const Deck& deck() const { return *deck_; }
+    [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] int slide_count() const;
+    [[nodiscard]] int index() const noexcept { return index_; }
+
+    // True if the next compose() would differ from the last one (navigation, animation, live content).
+    [[nodiscard]] bool needs_frame() const noexcept { return busy_ || dirty_; }
+    // The current slide's content: animations and flat transitions applied, no overlays.
+    Canvas compose();
+    // Native graphics of the last compose() (GPU viewers only; empty during flat transitions).
+    [[nodiscard]] const std::vector<Graphic>& graphics() const noexcept { return graphics_; }
+    // GPU viewers: the current slide as a display list, content animation applied. Flat
+    // transitions are left to the viewer (see Navigation).
+    RichOutput compose_rich(const RichView& view, FontSet& fonts);
+    // GPU viewers: the overlay layer (help box, go-to prompt); empty when nothing is shown.
+    proto::DrawList overlays_rich(const RichView& view, FontSet& fonts) const;
+    // Draws the go-to prompt and help box. Returns false if there is nothing to draw.
+    bool draw_overlays(Canvas& frame) const;
+    [[nodiscard]] bool overlays_visible() const { return help_ || !number_.empty(); }
+
+    // Returns true (once) after a slide change.
+    bool take_navigation(Navigation& out);
+    // Returns true (once) when the viewer asked for a full repaint (r / Ctrl-L, reload, resize).
+    bool take_repaint();
+    [[nodiscard]] bool quit_requested() const noexcept { return quit_; }
+    void request_quit() noexcept { quit_ = true; }
+
+private:
+    void next();
+    void prev();
+    void next_page();
+    void prev_page();
+
+    DeckSource& source_;
+    bool stage_3d_;
+    std::shared_ptr<const Deck> deck_;
+    std::uint64_t generation_ = 0;
+    std::chrono::steady_clock::time_point epoch_;
+
+    int width_ = 80;
+    int height_ = 24;
+    int index_ = 0;
+    int step_ = 0;
+    double slide_start_ = 0.0;
+
+    bool transition_active_ = false;  // a flat (cell-based) transition is blending
+    double transition_end_ = 0.0;     // end of the current transition, flat or 3D
+    TransitionKind transition_kind_ = TransitionKind::None;
+    double transition_start_ = 0.0;
+    double transition_duration_ = 0.0;
+    std::uint32_t seed_ = 0;
+    Canvas transition_from_;
+
+    bool animation_active_ = false;
+    double animation_start_ = 0.0;
+    int animation_base_step_ = -1;  // -1: animate from the empty slide, else from that build step
+
+    Canvas last_frame_;
+    std::vector<Graphic> graphics_;
+    bool dirty_ = true;
+    bool busy_ = true;
+    bool help_ = false;
+    bool quit_ = false;
+    bool repaint_ = false;
+    bool navigated_ = false;
+    Navigation navigation_;
+    std::string number_;
+};
+
+}  // namespace ts

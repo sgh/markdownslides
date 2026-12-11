@@ -1,0 +1,440 @@
+#include "presenter.hpp"
+
+#include "hash.hpp"
+#include "render.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace ts {
+
+namespace {
+
+constexpr int kMinWidth = 20;
+constexpr int kMinHeight = 8;
+constexpr int kMaxWidth = 500;
+constexpr int kMaxHeight = 250;
+
+constexpr std::u32string_view kHelp[] = {
+    U"→ ␣ n l j Enter        next step / slide",
+    U"← p h k Bksp           previous step / slide",
+    U"PgDn / PgUp            next / previous slide, fully built",
+    U"g / Home               first slide",
+    U"G / End                last slide",
+    U"<number> Enter         go to slide",
+    U"o / Tab                overview (GPU viewer)",
+    U"r / Ctrl-L             redraw",
+    U"?                      toggle this help",
+    U"q / Ctrl-C             quit",
+};
+
+}  // namespace
+
+Presenter::Presenter(DeckSource& source, bool stage_3d)
+    : source_(source), stage_3d_(stage_3d), epoch_(std::chrono::steady_clock::now()) {
+    deck_ = source_.current(generation_);
+}
+
+double Presenter::now() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch_).count();
+}
+
+int Presenter::slide_count() const {
+    return static_cast<int>(deck_->slides.size());
+}
+
+void Presenter::start(double delay) {
+    slide_start_ = now();
+    if (slide_count() > 0) {
+        AnimationKind anim = AnimationKind::None;
+        animation_from_name(deck_->slides.front().settings.animation, anim);
+        animation_active_ = anim != AnimationKind::None;
+        animation_start_ = slide_start_ + delay;
+    }
+    dirty_ = true;
+}
+
+void Presenter::slide_size(int index, int& width, int& height) const {
+    width = width_;
+    height = height_;
+    if (!stage_3d_ || index < 0 || index >= slide_count()) {
+        return;
+    }
+    const double scale = deck_->slides[static_cast<std::size_t>(index)].settings.font_size;
+    if (scale != 1.0) {
+        width = std::clamp(static_cast<int>(std::lround(width_ / scale)), 16, kMaxWidth);
+        height = std::clamp(static_cast<int>(std::lround(height_ / scale)), 6, kMaxHeight);
+    }
+}
+
+void Presenter::set_size(int width, int height) {
+    width = std::clamp(width, kMinWidth, kMaxWidth);
+    height = std::clamp(height, kMinHeight, kMaxHeight);
+    if (width == width_ && height == height_) {
+        return;
+    }
+    width_ = width;
+    height_ = height;
+    repaint_ = true;
+    transition_active_ = false;
+    transition_end_ = 0.0;
+    dirty_ = true;
+}
+
+bool Presenter::refresh_deck() {
+    source_.poll();
+    std::uint64_t gen = 0;
+    std::shared_ptr<const Deck> deck = source_.current(gen);
+    if (gen == generation_) {
+        return false;
+    }
+    deck_ = std::move(deck);
+    generation_ = gen;
+    index_ = std::clamp(index_, 0, std::max(0, slide_count() - 1));
+    step_ = slide_count() > 0 ? std::clamp(step_, 0, deck_->slides[static_cast<std::size_t>(index_)].steps) : 0;
+    transition_active_ = false;
+    transition_end_ = 0.0;
+    animation_active_ = false;
+    // The deck changed underneath the viewer: repaint everything instead of sending a diff, so
+    // nothing from the old version can linger on screen.
+    repaint_ = true;
+    dirty_ = true;
+    return true;
+}
+
+void Presenter::go_to(int index, int step, bool backward, bool instant) {
+    if (slide_count() == 0) {
+        return;
+    }
+    index = std::clamp(index, 0, slide_count() - 1);
+    const Slide& target = deck_->slides[static_cast<std::size_t>(index)];
+    step = std::clamp(step, 0, target.steps);
+    const double t = now();
+    AnimationKind anim = AnimationKind::None;
+    animation_from_name(target.settings.animation, anim);
+
+    if (index != index_) {
+        // Navigating while a transition is still running means the viewer is flipping through
+        // quickly: cut straight to the target slide instead of starting another transition.
+        const bool interrupting = t < transition_end_;
+        TransitionKind kind = TransitionKind::None;
+        transition_from_name(target.settings.transition, kind);
+        seed_ = hash32(static_cast<std::uint32_t>(index), static_cast<std::uint32_t>(generation_),
+                       static_cast<std::uint32_t>(t * 1000.0));
+        if (kind == TransitionKind::Random) {
+            kind = random_transition(seed_);
+        }
+        if (!stage_3d_) {
+            kind = flat_transition(kind);
+        }
+        if (backward) {
+            kind = mirrored(kind);
+        }
+        const double duration = target.settings.transition_time;
+        const bool animate = !instant && !interrupting && kind != TransitionKind::None && duration > 0.0;
+        const bool flat = !is_3d_transition(kind);
+        int target_w = 0;
+        int target_h = 0;
+        slide_size(index, target_w, target_h);
+        transition_active_ = !stage_3d_ && animate && flat && last_frame_.width() == target_w && last_frame_.height() == target_h;
+        transition_end_ = animate ? t + duration : 0.0;
+        if (transition_active_) {
+            transition_from_ = last_frame_;
+            transition_kind_ = kind;
+            transition_start_ = t;
+            transition_duration_ = duration;
+        }
+
+        navigation_.from = index_;
+        navigation_.to = index;
+        navigation_.kind = kind;
+        navigation_.backward = backward;
+        navigation_.cut = !animate;
+        navigation_.duration = animate ? duration : 0.0;
+        navigated_ = true;
+
+        index_ = index;
+        step_ = step;
+        slide_start_ = t;
+        animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
+        animation_start_ = t + (animate ? duration : 0.0);
+        animation_base_step_ = -1;
+    } else if (step != step_) {
+        animation_active_ = step > step_ && anim != AnimationKind::None;
+        animation_start_ = t;
+        animation_base_step_ = step_;
+        step_ = step;
+    }
+    dirty_ = true;
+}
+
+void Presenter::next() {
+    if (slide_count() == 0) {
+        return;
+    }
+    if (step_ < deck_->slides[static_cast<std::size_t>(index_)].steps) {
+        go_to(index_, step_ + 1, false);
+    } else if (index_ + 1 < slide_count()) {
+        go_to(index_ + 1, 0, false);
+    }
+}
+
+void Presenter::prev() {
+    if (step_ > 0) {
+        go_to(index_, step_ - 1, true);
+    } else if (index_ > 0) {
+        go_to(index_ - 1, deck_->slides[static_cast<std::size_t>(index_ - 1)].steps, true);
+    }
+}
+
+// PgDn / PgUp always land on a fully built slide: every build step already revealed.
+void Presenter::next_page() {
+    if (slide_count() == 0) {
+        return;
+    }
+    const int target = std::min(index_ + 1, slide_count() - 1);
+    go_to(target, deck_->slides[static_cast<std::size_t>(target)].steps, false, true);
+}
+
+void Presenter::prev_page() {
+    if (slide_count() == 0) {
+        return;
+    }
+    const int target = std::max(index_ - 1, 0);
+    go_to(target, deck_->slides[static_cast<std::size_t>(target)].steps, true, true);
+}
+
+void Presenter::handle_key(const KeyEvent& ev) {
+    if (ev.code == KeyCode::Interrupt) {
+        quit_ = true;
+        return;
+    }
+    if (help_) {
+        help_ = false;  // any key closes the help overlay
+        dirty_ = true;
+        return;
+    }
+    switch (ev.code) {
+        case KeyCode::Right:
+        case KeyCode::Down: next(); return;
+        case KeyCode::PageDown: next_page(); return;
+        case KeyCode::Left:
+        case KeyCode::Up: prev(); return;
+        case KeyCode::PageUp: prev_page(); return;
+        case KeyCode::Home: go_to(0, 0, true); return;
+        case KeyCode::End:
+            if (slide_count() > 0) {
+                go_to(slide_count() - 1, deck_->slides.back().steps, false);
+            }
+            return;
+        case KeyCode::Escape:
+            number_.clear();
+            dirty_ = true;
+            return;
+        case KeyCode::Enter:
+            if (number_.empty()) {
+                next();
+            } else {
+                const int target = std::stoi(number_) - 1;
+                number_.clear();
+                go_to(target, 0, target < index_);
+            }
+            dirty_ = true;
+            return;
+        case KeyCode::Backspace:
+            if (number_.empty()) {
+                prev();
+            } else {
+                number_.pop_back();
+                dirty_ = true;
+            }
+            return;
+        default: break;
+    }
+    if (ev.code != KeyCode::Char) {
+        return;
+    }
+    const char32_t c = ev.ch;
+    if (c >= U'0' && c <= U'9') {
+        if (number_.size() < 4) {
+            number_.push_back(static_cast<char>(c));
+        }
+        dirty_ = true;
+        return;
+    }
+    switch (c) {
+        case U' ':
+        case U'n':
+        case U'l':
+        case U'j': next(); break;
+        case U'p':
+        case U'h':
+        case U'k': prev(); break;
+        case U'g': go_to(0, 0, true); break;
+        case U'G':
+            if (slide_count() > 0) {
+                go_to(slide_count() - 1, deck_->slides.back().steps, false);
+            }
+            break;
+        case U'q':
+        case U'Q': quit_ = true; break;
+        case U'r':
+        case U'\x0c':
+            repaint_ = true;
+            dirty_ = true;
+            break;
+        case U'?':
+            help_ = true;
+            dirty_ = true;
+            break;
+        default: break;
+    }
+}
+
+bool Presenter::draw_overlays(Canvas& frame) const {
+    if (!overlays_visible()) {
+        return false;
+    }
+    const SlideSettings& settings =
+        slide_count() > 0 ? deck_->slides[static_cast<std::size_t>(index_)].settings : deck_->defaults;
+    const Theme th = theme_for(settings);
+    if (!number_.empty()) {
+        Style s = th.accent;
+        s.attr = static_cast<std::uint8_t>(s.attr | kAttrReverse);
+        frame.write(1, frame.height() - 1, utf8_decode(std::format(" go to slide: {}_ ", number_)), s);
+    }
+    if (help_) {
+        int w = 0;
+        for (std::u32string_view l : kHelp) {
+            w = std::max(w, text_width(l));
+        }
+        const int bw = w + 4;
+        const int bh = static_cast<int>(std::size(kHelp)) + 4;
+        const int x = (frame.width() - bw) / 2;
+        const int y = (frame.height() - bh) / 2;
+        frame.fill_rect(x, y, bw, bh, U' ', th.base);
+        frame.draw_box(x, y, bw, bh, th.box_border, BoxStyle::Rounded);
+        frame.write(x + 2, y, U" Keys ", th.box_title);
+        for (std::size_t i = 0; i < std::size(kHelp); ++i) {
+            frame.write(x + 2, y + 2 + static_cast<int>(i), kHelp[i], th.text);
+        }
+    }
+    return true;
+}
+
+RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
+    const double t_now = now();
+    if (slide_count() == 0) {
+        busy_ = false;
+        dirty_ = false;
+        return render_rich(*deck_, 0, view, 0, 0.0, RichAnimation{}, fonts);
+    }
+    const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
+    RichAnimation anim;
+    if (animation_active_) {
+        animation_from_name(slide.settings.animation, anim.kind);
+        anim.elapsed = t_now - animation_start_;
+        anim.speed = slide.settings.animation_speed;
+        anim.base_step = animation_base_step_;
+        anim.seed = seed_;
+        anim.serial = static_cast<std::uint32_t>(std::llround(animation_start_ * 1000.0)) ^
+                      static_cast<std::uint32_t>(animation_base_step_ + 1) * 2654435761u;
+    }
+    RichOutput out = render_rich(*deck_, index_, view, step_, std::max(0.0, t_now - slide_start_), anim, fonts);
+    if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
+        animation_active_ = false;
+    }
+    busy_ = out.live || animation_active_;
+    dirty_ = false;
+    return out;
+}
+
+proto::DrawList Presenter::overlays_rich(const RichView& view, FontSet& fonts) const {
+    const SlideSettings& settings =
+        slide_count() > 0 ? deck_->slides[static_cast<std::size_t>(index_)].settings : deck_->defaults;
+    std::vector<std::u32string_view> help;
+    if (help_) {
+        for (std::u32string_view l : kHelp) {
+            help.push_back(l);
+        }
+    }
+    const std::u32string prompt = number_.empty() ? std::u32string{} : utf8_decode(std::format("go to slide {}_", number_));
+    return render_rich_overlay(settings, view, help, prompt, fonts);
+}
+
+Canvas Presenter::compose() {
+    const double t_now = now();
+    bool busy = false;
+    Canvas frame;
+    if (slide_count() == 0) {
+        frame = render_slide(*deck_, 0, width_, height_, 0, 0.0).frame;
+        graphics_.clear();
+    } else {
+        const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
+        const double t = std::max(0.0, t_now - slide_start_);
+        int w = 0;
+        int h = 0;
+        slide_size(index_, w, h);
+        RenderOutput cur = render_slide(*deck_, index_, w, h, step_, t, stage_3d_);
+        busy = cur.live;
+        frame = std::move(cur.frame);
+        graphics_ = std::move(cur.graphics);
+
+        if (animation_active_) {
+            AnimationKind kind = AnimationKind::None;
+            animation_from_name(slide.settings.animation, kind);
+            const Canvas base = animation_base_step_ < 0
+                                    ? cur.background
+                                    : render_slide(*deck_, index_, w, h, animation_base_step_, t, stage_3d_).frame;
+            Canvas animated;
+            const bool done = apply_animation(kind, frame, base, t_now - animation_start_,
+                                              slide.settings.animation_speed, seed_, animated);
+            if (done) {
+                animation_active_ = false;
+            } else {
+                frame = std::move(animated);
+                busy = true;
+            }
+        }
+        if (transition_active_) {
+            const double p = transition_duration_ > 0.0 ? (t_now - transition_start_) / transition_duration_ : 1.0;
+            if (p >= 1.0 || !transition_from_.same_size(frame)) {
+                transition_active_ = false;
+            } else {
+                Canvas mixed = apply_transition(transition_kind_, transition_from_, frame, p, seed_);
+                // The footer and progress bar are not part of the slide content: show the target
+                // slide's chrome straight away instead of letting it wipe/slide/dissolve along.
+                for (int y = frame.height() - cur.chrome_rows; y < frame.height(); ++y) {
+                    for (int x = 0; x < frame.width(); ++x) {
+                        mixed.at(x, y) = frame.at(x, y);
+                    }
+                }
+                frame = std::move(mixed);
+                busy = true;
+                graphics_.clear();  // pictures appear once the cells have finished blending
+            }
+        }
+    }
+    busy_ = busy;
+    dirty_ = false;
+    last_frame_ = frame;
+    return frame;
+}
+
+bool Presenter::take_navigation(Navigation& out) {
+    if (!navigated_) {
+        return false;
+    }
+    navigated_ = false;
+    out = navigation_;
+    return true;
+}
+
+bool Presenter::take_repaint() {
+    const bool r = repaint_;
+    repaint_ = false;
+    return r;
+}
+
+}  // namespace ts

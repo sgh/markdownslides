@@ -1,0 +1,570 @@
+// telnetslides-view: thin GPU client for the telnetslides backend.
+//
+// It knows nothing about decks or layouts. It reports its window size and zoom, forwards key
+// presses, and draws what the server sends: fonts, display lists, pictures, backgrounds, motion
+// tracks and transitions.
+
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+
+#include "connection.hpp"
+#include "protocol.hpp"
+#include "renderer.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <set>
+#include <print>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+struct Options {
+    std::string host = "localhost";
+    std::string port = "2324";
+    int font_size = 18;  // text zoom: 18 = as designed; scaled by the monitor's content scale
+    bool fullscreen = false;
+    int width = 1280;
+    int height = 800;
+    // Testing aids: send these keys once the first slide is shown, then save a screenshot.
+    std::string keys;
+    std::string screenshot;
+    double shot_after = 1.0;
+    bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
+};
+
+struct App {
+    Options options;
+    GLFWwindow* window = nullptr;
+    tsv::Connection connection;
+    tsv::Renderer renderer;
+    std::set<std::uint16_t> layers;  // layers the server has sent
+    std::map<std::uint16_t, ts::Track> tracks;
+    ts::proto::ViewSize sent_view;
+    bool view_sent = false;
+    double resize_at = -1.0;  // debounce: send Resize at this time
+    double content_scale = 1.0;
+    int font_size = 18;
+    bool redraw = true;
+    bool bye = false;
+    bool got_layer = false;
+    std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
+    // windowed geometry to return to from fullscreen
+    int saved_x = 0;
+    int saved_y = 0;
+    int saved_w = 0;
+    int saved_h = 0;
+
+    [[nodiscard]] double now() const {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - epoch).count();
+    }
+};
+
+void print_usage() {
+    std::println(
+        "usage: telnetslides-view [options] [host [port]]\n"
+        "\n"
+        "GPU viewer for a telnetslides server (default localhost 2324).\n"
+        "\n"
+        "options:\n"
+        "      --font-size N      text zoom, 18 = 100 % (default 18)\n"
+        "      --size WxH         window size (default 1280x800)\n"
+        "  -F, --fullscreen       start full screen (toggle with F11)\n"
+        "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
+        "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
+        "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
+        "      --stats            print frames per second and frame times (vsync off)\n"
+        "  -h, --help             show this help\n"
+        "\n"
+        "keys: as in the terminal, plus o / Tab for the 3D overview, Ctrl +/-/0 to zoom text,\n"
+        "F11 or Alt+Enter for full screen.");
+}
+
+bool parse_args(int argc, char** argv, Options& o) {
+    int positional = 0;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view a = argv[i];
+        const bool has_value = i + 1 < argc;
+        if (a == "-h" || a == "--help") {
+            print_usage();
+            std::exit(0);
+        } else if (a == "--font-size" && has_value) {
+            const std::string_view v = argv[++i];
+            if (std::from_chars(v.data(), v.data() + v.size(), o.font_size).ec != std::errc{} || o.font_size < 6 ||
+                o.font_size > 200) {
+                return false;
+            }
+        } else if (a == "--size" && has_value) {
+            const std::string_view v = argv[++i];
+            const std::size_t x = v.find('x');
+            if (x == std::string_view::npos ||
+                std::from_chars(v.data(), v.data() + x, o.width).ec != std::errc{} ||
+                std::from_chars(v.data() + x + 1, v.data() + v.size(), o.height).ec != std::errc{} || o.width < 200 ||
+                o.height < 150) {
+                return false;
+            }
+        } else if (a == "-F" || a == "--fullscreen") {
+            o.fullscreen = true;
+        } else if (a == "--stats") {
+            o.stats = true;
+        } else if (a == "--keys" && has_value) {
+            o.keys = argv[++i];
+        } else if (a == "--screenshot" && has_value) {
+            o.screenshot = argv[++i];
+        } else if (a == "--after" && has_value) {
+            const std::string_view v = argv[++i];
+            if (std::from_chars(v.data(), v.data() + v.size(), o.shot_after).ec != std::errc{} || o.shot_after < 0.0) {
+                return false;
+            }
+        } else if (!a.empty() && a.front() != '-' && positional < 2) {
+            (positional == 0 ? o.host : o.port) = std::string(a);
+            ++positional;
+        } else {
+            std::println(stderr, "unknown or incomplete option: {}", a);
+            return false;
+        }
+    }
+    return true;
+}
+
+void wake_main_loop() {
+    glfwPostEmptyEvent();
+}
+
+ts::proto::ViewSize current_view(const App& app) {
+    int w = 0;
+    int h = 0;
+    glfwGetFramebufferSize(app.window, &w, &h);
+    ts::proto::ViewSize v;
+    // The zoom travels as the "cell height" (18 = 100 %); the server scales its text by it.
+    v.cell_h = std::max(6, static_cast<int>(app.font_size * app.content_scale + 0.5));
+    v.cell_w = std::max(3, v.cell_h / 2);
+    v.view_w = std::max(1, w);
+    v.view_h = std::max(1, h);
+    v.cols = std::max(1, v.view_w / v.cell_w);
+    v.rows = std::max(1, v.view_h / v.cell_h);
+    return v;
+}
+
+void send_key(App& app, ts::KeyCode code, char32_t ch = 0) {
+    ts::KeyEvent ev;
+    ev.code = code;
+    ev.ch = ch;
+    app.connection.send(ts::proto::key(ev));
+}
+
+bool load_font(App& app) {
+    app.resize_at = app.now();  // new zoom: tell the server right away
+    return true;
+}
+
+void toggle_fullscreen(App& app) {
+    GLFWmonitor* monitor = glfwGetWindowMonitor(app.window);
+    if (monitor != nullptr) {
+        glfwSetWindowMonitor(app.window, nullptr, app.saved_x, app.saved_y, app.saved_w, app.saved_h, 0);
+        return;
+    }
+    glfwGetWindowPos(app.window, &app.saved_x, &app.saved_y);
+    glfwGetWindowSize(app.window, &app.saved_w, &app.saved_h);
+    monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+    glfwSetWindowMonitor(app.window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+}
+
+void on_key(GLFWwindow* window, int key, int /*scancode*/, int action, int mods) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    if (action != GLFW_PRESS && action != GLFW_REPEAT) {
+        return;
+    }
+    const bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
+    const bool alt = (mods & GLFW_MOD_ALT) != 0;
+    if (key == GLFW_KEY_F11 || (alt && key == GLFW_KEY_ENTER)) {
+        toggle_fullscreen(app);
+        return;
+    }
+    if (ctrl) {
+        if (key == GLFW_KEY_EQUAL || key == GLFW_KEY_KP_ADD) {
+            app.font_size = std::min(200, app.font_size + 2);
+            load_font(app);
+        } else if (key == GLFW_KEY_MINUS || key == GLFW_KEY_KP_SUBTRACT) {
+            app.font_size = std::max(6, app.font_size - 2);
+            load_font(app);
+        } else if (key == GLFW_KEY_0) {
+            app.font_size = app.options.font_size;
+            load_font(app);
+        } else if (key == GLFW_KEY_C) {
+            send_key(app, ts::KeyCode::Interrupt);
+        } else if (key == GLFW_KEY_L) {
+            send_key(app, ts::KeyCode::Char, U'\x0c');
+        }
+        return;
+    }
+    switch (key) {
+        case GLFW_KEY_RIGHT: send_key(app, ts::KeyCode::Right); break;
+        case GLFW_KEY_LEFT: send_key(app, ts::KeyCode::Left); break;
+        case GLFW_KEY_UP: send_key(app, ts::KeyCode::Up); break;
+        case GLFW_KEY_DOWN: send_key(app, ts::KeyCode::Down); break;
+        case GLFW_KEY_PAGE_UP: send_key(app, ts::KeyCode::PageUp); break;
+        case GLFW_KEY_PAGE_DOWN: send_key(app, ts::KeyCode::PageDown); break;
+        case GLFW_KEY_HOME: send_key(app, ts::KeyCode::Home); break;
+        case GLFW_KEY_END: send_key(app, ts::KeyCode::End); break;
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER: send_key(app, ts::KeyCode::Enter); break;
+        case GLFW_KEY_BACKSPACE: send_key(app, ts::KeyCode::Backspace); break;
+        case GLFW_KEY_ESCAPE: send_key(app, ts::KeyCode::Escape); break;
+        case GLFW_KEY_TAB: send_key(app, ts::KeyCode::Char, U'\t'); break;
+        default: break;
+    }
+}
+
+void on_char(GLFWwindow* window, unsigned int codepoint) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    send_key(app, ts::KeyCode::Char, static_cast<char32_t>(codepoint));
+}
+
+void on_framebuffer_size(GLFWwindow* window, int /*w*/, int /*h*/) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    app.resize_at = app.now() + 0.12;  // wait for the drag to settle before re-laying out the stage
+    app.redraw = true;
+}
+
+void on_content_scale(GLFWwindow* window, float /*xscale*/, float yscale) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    app.content_scale = std::max(0.5, static_cast<double>(yscale));
+    load_font(app);
+}
+
+void on_refresh(GLFWwindow* window) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    app.redraw = true;
+}
+
+// Applies one server message. Returns false if the connection should be dropped.
+bool apply_message(App& app, const tsv::Message& m) {
+    switch (m.type) {
+        case ts::proto::MsgType::Welcome: {
+            std::string title;
+            if (!ts::proto::parse_welcome(m.payload, title)) {
+                std::println(stderr, "server speaks a different protocol version");
+                return false;
+            }
+            glfwSetWindowTitle(app.window, title.empty() ? "telnetslides" : title.c_str());
+            return true;
+        }
+        case ts::proto::MsgType::Reset:
+            app.layers.clear();
+            app.tracks.clear();
+            app.renderer.clear_layers();
+            return true;
+        case ts::proto::MsgType::Draw: {
+            std::uint16_t id = 0;
+            ts::proto::DrawList list;
+            if (!ts::proto::parse_draw(m.payload, id, list)) {
+                std::println(stderr, "bad display list from server");
+                return false;
+            }
+            app.renderer.set_draw(id, std::move(list), app.now());
+            app.layers.insert(id);
+            if (id != ts::proto::kHudLayer) {
+                app.got_layer = true;
+            }
+            return true;
+        }
+        case ts::proto::MsgType::Font: {
+            std::uint8_t id = 0;
+            std::uint8_t flags = 0;
+            std::string family;
+            int index = 0;
+            std::string bytes;
+            if (!ts::proto::parse_font(m.payload, id, flags, family, index, bytes)) {
+                std::println(stderr, "bad font from server");
+                return false;
+            }
+            if (!app.renderer.fonts().add(id, flags, family, index, std::move(bytes))) {
+                std::println(stderr, "cannot load font {} ({})", static_cast<int>(id), family);
+            }
+            app.renderer.invalidate_layers();
+            return true;
+        }
+        case ts::proto::MsgType::Transition: {
+            ts::proto::TransitionSpec spec;
+            if (!ts::proto::parse_transition(m.payload, spec)) {
+                std::println(stderr, "bad transition from server");
+                return false;
+            }
+            app.renderer.start_transition(spec, app.now());
+            return true;
+        }
+        case ts::proto::MsgType::Layer: return true;  // cell layers are for older viewers
+        case ts::proto::MsgType::Stage: {
+            std::vector<ts::proto::TrackUpdate> updates;
+            if (!ts::proto::parse_stage(m.payload, updates)) {
+                std::println(stderr, "bad stage message from server");
+                return false;
+            }
+            const double t = app.now();
+            for (ts::proto::TrackUpdate& u : updates) {
+                for (ts::Motion& motion : u.motions) {
+                    motion.start += t;
+                }
+                app.tracks[u.id].set(u.motions, t);
+            }
+            return true;
+        }
+        case ts::proto::MsgType::Bitmap: {
+            std::uint32_t id = 0;
+            int w = 0;
+            int h = 0;
+            std::vector<std::uint8_t> rgba;
+            if (!ts::proto::parse_bitmap(m.payload, id, w, h, rgba)) {
+                std::println(stderr, "bad bitmap from server");
+                return false;
+            }
+            app.renderer.set_bitmap(id, w, h, rgba);
+            return true;
+        }
+        case ts::proto::MsgType::Graphics: {
+            std::uint16_t layer = 0;
+            std::vector<ts::proto::GraphicItem> items;
+            if (!ts::proto::parse_graphics(m.payload, layer, items)) {
+                std::println(stderr, "bad graphics from server");
+                return false;
+            }
+            app.renderer.set_graphics(layer, std::move(items));
+            return true;
+        }
+        case ts::proto::MsgType::Backdrop: {
+            std::uint16_t layer = 0;
+            ts::proto::BackdropSpec spec;
+            if (!ts::proto::parse_backdrop(m.payload, layer, spec)) {
+                std::println(stderr, "bad backdrop from server");
+                return false;
+            }
+            app.renderer.set_backdrop(layer, spec);
+            return true;
+        }
+        case ts::proto::MsgType::Bye: app.bye = true; return true;
+        default: return true;  // newer message types are ignored
+    }
+}
+
+bool write_ppm(const std::string& path, int w, int h, const std::vector<std::uint8_t>& rgb) {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) {
+        return false;
+    }
+    out << "P6\n" << w << ' ' << h << "\n255\n";
+    for (int y = h - 1; y >= 0; --y) {  // GL rows are bottom-up
+        out.write(reinterpret_cast<const char*>(rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 3),
+                  static_cast<std::streamsize>(w) * 3);
+    }
+    return static_cast<bool>(out);
+}
+
+int run(App& app) {
+    const Options& o = app.options;
+    if (glfwInit() == GLFW_FALSE) {
+        std::println(stderr, "cannot initialise GLFW");
+        return 1;
+    }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+    glfwWindowHint(GLFW_SAMPLES, 4);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    app.window = glfwCreateWindow(o.width, o.height, "telnetslides", nullptr, nullptr);
+    if (app.window == nullptr) {
+        std::println(stderr, "cannot create an OpenGL 3.3 window");
+        glfwTerminate();
+        return 1;
+    }
+    glfwSetWindowUserPointer(app.window, &app);
+    glfwMakeContextCurrent(app.window);
+    glfwSwapInterval(o.stats ? 0 : 1);
+    float sx = 1.0f;
+    float sy = 1.0f;
+    glfwGetWindowContentScale(app.window, &sx, &sy);
+    app.content_scale = std::max(0.5, static_cast<double>(sy));
+    app.font_size = o.font_size;
+
+    int code = 0;
+    {
+        std::string error;
+        if (!app.renderer.init(error)) {
+            std::println(stderr, "{}", error);
+            code = 1;
+        } else if (!load_font(app)) {
+            code = 1;
+        } else if (!app.connection.open(o.host, o.port, error)) {
+            std::println(stderr, "{}", error);
+            code = 1;
+        }
+    }
+    if (code != 0) {
+        app.renderer.release();
+        glfwDestroyWindow(app.window);
+        glfwTerminate();
+        return code;
+    }
+
+    glfwSetKeyCallback(app.window, on_key);
+    glfwSetCharCallback(app.window, on_char);
+    glfwSetFramebufferSizeCallback(app.window, on_framebuffer_size);
+    glfwSetWindowContentScaleCallback(app.window, on_content_scale);
+    glfwSetWindowRefreshCallback(app.window, on_refresh);
+    if (o.fullscreen) {
+        toggle_fullscreen(app);
+    }
+
+    app.sent_view = current_view(app);
+    app.connection.send(ts::proto::hello(app.sent_view));
+    app.view_sent = true;
+    app.resize_at = -1.0;
+    app.connection.start(wake_main_loop);
+
+    double keys_sent_at = -1.0;
+    double shot_base = -1.0;
+    double stats_since = app.now();
+    int stats_frames = 0;
+    double stats_total = 0.0;
+    double stats_worst = 0.0;
+    std::vector<tsv::Message> inbox;
+    while (glfwWindowShouldClose(app.window) == GLFW_FALSE && !app.bye) {
+        std::string error;
+        inbox.clear();
+        const bool open = app.connection.take(inbox, error);
+        for (const tsv::Message& m : inbox) {
+            if (!apply_message(app, m)) {
+                code = 1;
+                glfwSetWindowShouldClose(app.window, GLFW_TRUE);
+                break;
+            }
+            app.redraw = true;
+        }
+        if (!open) {
+            if (!app.bye) {
+                std::println(stderr, "connection closed{}{}", error.empty() ? "" : ": ", error);
+                code = error.empty() ? 0 : 1;
+            }
+            break;
+        }
+
+        const double t = app.now();
+        if (app.resize_at >= 0.0 && t >= app.resize_at) {
+            app.resize_at = -1.0;
+            const ts::proto::ViewSize v = current_view(app);
+            if (v.cols != app.sent_view.cols || v.rows != app.sent_view.rows || v.cell_w != app.sent_view.cell_w ||
+                v.cell_h != app.sent_view.cell_h || v.view_w != app.sent_view.view_w ||
+                v.view_h != app.sent_view.view_h) {
+                app.sent_view = v;
+                app.connection.send(ts::proto::resize(v));
+            }
+        }
+        if (!o.keys.empty() && keys_sent_at < 0.0 && app.got_layer && t > 0.5) {
+            for (char c : o.keys) {
+                if (c == '\n') {
+                    send_key(app, ts::KeyCode::Enter);
+                } else {
+                    send_key(app, ts::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
+                }
+            }
+            keys_sent_at = t;
+        }
+
+        bool moving = false;
+        for (const auto& [id, track] : app.tracks) {
+            if (track.busy(t)) {
+                moving = true;
+                break;
+            }
+        }
+        if (app.redraw || moving || app.renderer.needs_animation(t)) {
+            int fw = 0;
+            int fh = 0;
+            glfwGetFramebufferSize(app.window, &fw, &fh);
+            std::vector<tsv::LayerInstance> instances;
+            for (const auto& [id, track] : app.tracks) {
+                if (id == ts::proto::kCameraTrack || app.layers.find(id) == app.layers.end()) {
+                    continue;
+                }
+                tsv::LayerInstance inst;
+                inst.id = id;
+                inst.pose = track.at(t);
+                instances.push_back(inst);
+            }
+            ts::Pose camera;
+            const auto cam = app.tracks.find(ts::proto::kCameraTrack);
+            if (cam != app.tracks.end()) {
+                camera = cam->second.at(t);
+            }
+            if (fw > 0 && fh > 0) {
+                app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t);
+                if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && (o.keys.empty() || keys_sent_at >= 0.0)) {
+                    shot_base = t;  // the first slide is in (and the keys were sent)
+                }
+                if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {
+                    std::vector<std::uint8_t> rgb;
+                    app.renderer.read_pixels(fw, fh, rgb);
+                    if (!write_ppm(o.screenshot, fw, fh, rgb)) {
+                        std::println(stderr, "cannot write {}", o.screenshot);
+                        code = 1;
+                    }
+                    break;
+                }
+                if (o.stats) {
+                    app.renderer.finish();  // count the GPU's work in the frame time
+                    const double spent = app.now() - t;
+                    ++stats_frames;
+                    stats_total += spent;
+                    stats_worst = std::max(stats_worst, spent);
+                    if (t - stats_since >= 1.0) {
+                        std::println(stderr, "{:5.0f} fps  frame {:6.2f} ms avg {:6.2f} ms worst",
+                                     stats_frames / (t - stats_since), 1000.0 * stats_total / stats_frames,
+                                     1000.0 * stats_worst);
+                        stats_since = t;
+                        stats_frames = 0;
+                        stats_total = 0.0;
+                        stats_worst = 0.0;
+                    }
+                }
+                glfwSwapBuffers(app.window);
+            }
+            app.redraw = false;
+        }
+
+        if (moving || app.renderer.needs_animation(t) || !o.screenshot.empty()) {
+            glfwPollEvents();  // swap interval paces the loop
+            if (!o.screenshot.empty() && !moving) {
+                glfwWaitEventsTimeout(0.01);
+                app.redraw = true;
+            }
+        } else if (app.resize_at >= 0.0) {
+            glfwWaitEventsTimeout(std::max(0.0, app.resize_at - t));
+        } else {
+            glfwWaitEventsTimeout(0.5);
+        }
+    }
+
+    app.renderer.release();
+    glfwDestroyWindow(app.window);
+    glfwTerminate();
+    return code;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    App app;
+    if (!parse_args(argc, argv, app.options)) {
+        print_usage();
+        return 64;
+    }
+    return run(app);
+}
