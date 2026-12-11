@@ -259,6 +259,7 @@ void GpuSession::send_backdrop(int index) {
     spec.effects = settings.effects;
     spec.fx_intensity = static_cast<float>(settings.effect_intensity);
     spec.fx_speed = static_cast<float>(settings.effect_speed);
+    spec.params = presenter_.effect_params(index);  // as tuned with bound keys
     if (backdrop_for(settings, b)) {
         spec.effect = static_cast<std::uint8_t>(b.effect);
         spec.key = b.key;
@@ -267,9 +268,9 @@ void GpuSession::send_backdrop(int index) {
                 spec.rgb[c][k] = static_cast<std::uint8_t>(std::clamp(b.colors[c][k], 0, 255));
             }
         }
-        spec.speed = static_cast<float>(b.speed);
-        spec.scale = static_cast<float>(b.scale);
-        spec.intensity = static_cast<float>(b.intensity);
+        spec.speed = spec.params[backdrop_slot(0)];
+        spec.scale = spec.params[backdrop_slot(1)];
+        spec.intensity = spec.params[backdrop_slot(2)];
     }
     const auto found = last_backdrop_.find(index);
     if (spec.effect == 0 && spec.effects == 0 && found == last_backdrop_.end()) {
@@ -573,6 +574,10 @@ void GpuSession::run(std::stop_token stop) {
                 send_draw(0, out.list);
             }
             send_overlays();
+        }
+        int tuned = -1;
+        if (presenter_.take_params_changed(tuned)) {
+            send_backdrop(tuned);  // a bound key changed an effect property
         }
         if (!pending_transition_.empty()) {
             send(pending_transition_);

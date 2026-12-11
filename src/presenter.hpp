@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -57,7 +58,7 @@ public:
     [[nodiscard]] int index() const noexcept { return index_; }
 
     // True if the next compose() would differ from the last one (navigation, animation, live content).
-    [[nodiscard]] bool needs_frame() const noexcept { return busy_ || dirty_; }
+    [[nodiscard]] bool needs_frame() const noexcept { return busy_ || dirty_ || toast_until_ > 0.0; }
     // The current slide's content: animations and flat transitions applied, no overlays.
     Canvas compose();
     // Native graphics of the last compose() (GPU viewers only; empty during flat transitions).
@@ -69,7 +70,13 @@ public:
     proto::DrawList overlays_rich(const RichView& view, FontSet& fonts) const;
     // Draws the go-to prompt and help box. Returns false if there is nothing to draw.
     bool draw_overlays(Canvas& frame) const;
-    [[nodiscard]] bool overlays_visible() const { return help_ || !number_.empty(); }
+    [[nodiscard]] bool overlays_visible() const { return help_ || !number_.empty() || toast_until_ > 0.0; }
+
+    // Effect properties of slide `index`: the deck's values, as changed with the slide's bound keys
+    // in this session.
+    [[nodiscard]] EffectParams effect_params(int index) const;
+    // Returns true (once) after a bound key changed a property of slide `index`.
+    bool take_params_changed(int& index);
 
     // Returns true (once) after a slide change.
     bool take_navigation(Navigation& out);
@@ -79,6 +86,11 @@ public:
     void request_quit() noexcept { quit_ = true; }
 
 private:
+    // Applies the current slide's binding for `c`, if it has one.
+    bool apply_binding(char32_t c);
+    // Help lines for the current slide's bound keys.
+    [[nodiscard]] std::vector<std::u32string> binding_help() const;
+
     void next();
     void prev();
     void next_page();
@@ -118,6 +130,10 @@ private:
     bool navigated_ = false;
     Navigation navigation_;
     std::string number_;
+    std::map<int, EffectParams> tuned_;  // slides whose properties were changed with bound keys
+    int params_changed_ = -1;
+    std::u32string toast_;  // "glow.radius 1.50" after a bound key, until toast_until_
+    double toast_until_ = 0.0;
 };
 
 }  // namespace ts

@@ -39,6 +39,7 @@
 // kCameraTrack.
 
 #include "canvas.hpp"
+#include "effect_params.hpp"
 #include "input.hpp"
 #include "stage_math.hpp"
 
@@ -203,6 +204,8 @@ struct BackdropSpec {
     // (1 << n) for ts::content_effect_index() == n + 1.
     std::uint16_t effects = 0;
     float fx_intensity = 1, fx_speed = 1;
+    // Every property of the background and the content effects (layout: effect_params.hpp).
+    EffectParams params{};
 };
 std::string backdrop(std::uint16_t layer, const BackdropSpec& spec);
 bool parse_backdrop(std::string_view payload, std::uint16_t& layer, BackdropSpec& spec);

@@ -204,9 +204,13 @@ void test_display_messages() {
     bd.effect = 2;
     bd.effects = 0x85;
     bd.fx_intensity = 1.5f;
+    for (std::size_t i = 0; i < bd.params.size(); ++i) {
+        bd.params[i] = 0.25f * static_cast<float>(i);
+    }
     ts::proto::BackdropSpec bback;
     check(ts::proto::parse_backdrop(std::string_view(ts::proto::backdrop(9, bd)).substr(5), layer, bback) && layer == 9 &&
-              bback.effect == 2 && bback.effects == 0x85 && bback.fx_intensity == 1.5f,
+              bback.effect == 2 && bback.effects == 0x85 && bback.fx_intensity == 1.5f &&
+              bback.params == bd.params,
           "backdrop round trip");
 }
 

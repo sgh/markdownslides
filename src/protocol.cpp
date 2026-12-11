@@ -605,6 +605,9 @@ std::string backdrop(std::uint16_t layer, const BackdropSpec& spec) {
     w.u16(spec.effects);
     w.f32(spec.fx_intensity);
     w.f32(spec.fx_speed);
+    for (float p : spec.params) {
+        w.f32(p);
+    }
     return message(MsgType::Backdrop, w.data());
 }
 
@@ -624,6 +627,9 @@ bool parse_backdrop(std::string_view payload, std::uint16_t& layer, BackdropSpec
     spec.effects = static_cast<std::uint16_t>(r.u16());
     spec.fx_intensity = static_cast<float>(r.f32());
     spec.fx_speed = static_cast<float>(r.f32());
+    for (float& p : spec.params) {
+        p = static_cast<float>(r.f32());
+    }
     return r.ok() && r.remaining() == 0;
 }
 

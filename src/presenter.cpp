@@ -205,6 +205,91 @@ void Presenter::prev_page() {
     go_to(target, deck_->slides[static_cast<std::size_t>(target)].steps, true, true);
 }
 
+EffectParams Presenter::effect_params(int index) const {
+    const auto found = tuned_.find(index);
+    if (found != tuned_.end()) {
+        return found->second;
+    }
+    if (index < 0 || index >= slide_count()) {
+        return default_effect_params(0);
+    }
+    return deck_->slides[static_cast<std::size_t>(index)].settings.fx_params;
+}
+
+bool Presenter::take_params_changed(int& index) {
+    if (params_changed_ < 0) {
+        return false;
+    }
+    index = params_changed_;
+    params_changed_ = -1;
+    return true;
+}
+
+bool Presenter::apply_binding(char32_t c) {
+    if (slide_count() == 0) {
+        return false;
+    }
+    const SlideSettings& settings = deck_->slides[static_cast<std::size_t>(index_)].settings;
+    const int bidx = settings.backdrop.empty() ? 0 : backdrop_index(settings.backdrop);
+    // Later bindings (the slide's own) win over earlier ones (the deck header's).
+    for (auto it = settings.bindings.rbegin(); it != settings.bindings.rend(); ++it) {
+        const KeyBinding& b = *it;
+        if (b.key != c) {
+            continue;
+        }
+        if (b.ref.backdrop && (bidx == 0 || (b.ref.effect != 0 && b.ref.effect != bidx))) {
+            continue;  // written for another background
+        }
+        const int slot = b.ref.backdrop ? backdrop_slot(b.ref.k) : content_effect_slot(b.ref.effect, b.ref.k);
+        const EffectParam& def = b.ref.backdrop ? backdrop_params(bidx)[b.ref.k] : content_effect_params(b.ref.effect)[b.ref.k];
+        EffectParams params = effect_params(index_);
+        float& v = params[static_cast<std::size_t>(slot)];
+        switch (b.op) {
+            case BindOp::Add: v += b.value; break;
+            case BindOp::Multiply: v *= b.value; break;
+            case BindOp::Set: v = b.value; break;
+            case BindOp::Reset: v = settings.fx_params[static_cast<std::size_t>(slot)]; break;
+        }
+        v = std::clamp(v, def.min, def.max);
+        tuned_[index_] = params;
+        params_changed_ = index_;
+        toast_ = utf8_decode(std::format("{}  {:.2f}", param_label(slot, bidx), v));
+        toast_until_ = now() + 1.5;
+        dirty_ = true;
+        return true;
+    }
+    return false;
+}
+
+std::vector<std::u32string> Presenter::binding_help() const {
+    std::vector<std::u32string> out;
+    if (slide_count() == 0) {
+        return out;
+    }
+    const SlideSettings& settings = deck_->slides[static_cast<std::size_t>(index_)].settings;
+    const int bidx = settings.backdrop.empty() ? 0 : backdrop_index(settings.backdrop);
+    for (const KeyBinding& b : settings.bindings) {
+        if (b.ref.backdrop && (bidx == 0 || (b.ref.effect != 0 && b.ref.effect != bidx))) {
+            continue;
+        }
+        const int slot = b.ref.backdrop ? backdrop_slot(b.ref.k) : content_effect_slot(b.ref.effect, b.ref.k);
+        std::string step;
+        switch (b.op) {
+            case BindOp::Add: step = std::format("{:+g}", b.value); break;
+            case BindOp::Multiply:
+                step = b.value < 1.0f ? std::format("÷{:.3g}", 1.0f / b.value) : std::format("×{:.3g}", b.value);
+                break;
+            case BindOp::Set: step = std::format("= {:g}", b.value); break;
+            case BindOp::Reset: step = "reset"; break;
+        }
+        std::u32string line(1, b.key);
+        line.resize(23, U' ');
+        line += utf8_decode(std::format("{} {}", param_label(slot, bidx), step));
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
 void Presenter::handle_key(const KeyEvent& ev) {
     if (ev.code == KeyCode::Interrupt) {
         quit_ = true;
@@ -213,6 +298,10 @@ void Presenter::handle_key(const KeyEvent& ev) {
     if (help_) {
         help_ = false;  // any key closes the help overlay
         dirty_ = true;
+        return;
+    }
+    // Keys bound on the slide come first: they may reuse any character.
+    if (ev.code == KeyCode::Char && number_.empty() && apply_binding(ev.ch)) {
         return;
     }
     switch (ev.code) {
@@ -325,6 +414,9 @@ bool Presenter::draw_overlays(Canvas& frame) const {
 
 RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     const double t_now = now();
+    if (toast_until_ > 0.0 && t_now >= toast_until_) {
+        toast_until_ = 0.0;  // this frame drops the toast from the overlay
+    }
     if (slide_count() == 0) {
         busy_ = false;
         dirty_ = false;
@@ -354,17 +446,31 @@ proto::DrawList Presenter::overlays_rich(const RichView& view, FontSet& fonts) c
     const SlideSettings& settings =
         slide_count() > 0 ? deck_->slides[static_cast<std::size_t>(index_)].settings : deck_->defaults;
     std::vector<std::u32string_view> help;
+    const std::vector<std::u32string> slide_keys = help_ ? binding_help() : std::vector<std::u32string>{};
     if (help_) {
         for (std::u32string_view l : kHelp) {
             help.push_back(l);
         }
+        if (!slide_keys.empty()) {
+            help.push_back(U"");
+            help.push_back(U"on this slide:");
+            for (const std::u32string& l : slide_keys) {
+                help.push_back(l);
+            }
+        }
     }
-    const std::u32string prompt = number_.empty() ? std::u32string{} : utf8_decode(std::format("go to slide {}_", number_));
+    std::u32string prompt = number_.empty() ? std::u32string{} : utf8_decode(std::format("go to slide {}_", number_));
+    if (prompt.empty() && toast_until_ > now()) {
+        prompt = toast_;
+    }
     return render_rich_overlay(settings, view, help, prompt, fonts);
 }
 
 Canvas Presenter::compose() {
     const double t_now = now();
+    if (toast_until_ > 0.0 && t_now >= toast_until_) {
+        toast_until_ = 0.0;
+    }
     bool busy = false;
     Canvas frame;
     if (slide_count() == 0) {

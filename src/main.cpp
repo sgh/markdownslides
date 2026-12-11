@@ -1,5 +1,6 @@
 #include "deck.hpp"
 #include "deck_source.hpp"
+#include "effect_params.hpp"
 #include "effects.hpp"
 #include "log.hpp"
 #include "render.hpp"
@@ -75,9 +76,10 @@ void print_usage() {
         "themes:      {}\n"
         "layouts:     {}\n"
         "backgrounds: {}\n"
-        "effects:     {}",
+        "effects:     {}\n"
+        "properties:  {}",
         ts::transition_names(), ts::animation_names(), ts::theme_names(), ts::layout_names(), ts::backdrop_names(),
-        ts::content_effect_names());
+        ts::content_effect_names(), ts::effect_param_names());
 }
 
 bool parse_int(std::string_view s, int& out) {

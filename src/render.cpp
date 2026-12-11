@@ -1067,9 +1067,9 @@ bool backdrop_for(const SlideSettings& settings, Backdrop& out) {
     out.colors[0] = resolve_rgb(settings.backdrop_colors[0], base);
     out.colors[1] = resolve_rgb(settings.backdrop_colors[1], resolve_rgb(th.h1.fg, {122, 162, 255}));
     out.colors[2] = resolve_rgb(settings.backdrop_colors[2], resolve_rgb(th.h2.fg, {198, 120, 221}));
-    out.speed = settings.backdrop_speed;
-    out.scale = settings.backdrop_scale;
-    out.intensity = settings.backdrop_intensity;
+    out.speed = settings.fx_params[backdrop_slot(0)];
+    out.scale = settings.fx_params[backdrop_slot(1)];
+    out.intensity = settings.fx_params[backdrop_slot(2)];
     return true;
 }
 

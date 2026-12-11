@@ -111,3 +111,10 @@ set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀�
 add_test(NAME demo_scene_renders
          COMMAND telnetslides --dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.slides)
 set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
+add_test(NAME effects_deck_parses
+         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+set_tests_properties(effects_deck_parses PROPERTIES FAIL_REGULAR_EXPRESSION "warning")
+# Key bindings and effect properties belong to the slide header, never to the slide's text.
+add_test(NAME effects_bindings_stay_in_header
+         COMMAND telnetslides --dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXPRESSION "bind:|glow\\.")

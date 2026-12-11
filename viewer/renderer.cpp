@@ -97,6 +97,10 @@ uniform sampler2D u_content;
 uniform int u_fx;
 uniform float u_fx_intensity;
 uniform float u_fx_speed;
+// Effect properties (layout: src/effect_params.hpp): 0..3 the background's (speed, scale,
+// intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
+// glitch 20, hologram 24, glass 28, outline 32.
+uniform float u_p[36];
 out vec4 o_color;
 
 float hash(vec2 p) {
@@ -131,13 +135,13 @@ vec3 backdrop(vec2 fc) {
     vec3 col = u_c0;
     if (u_effect == 1) {  // gradient: two tints drifting round the slide
         float a = t * 0.15;
-        float k = dot(q, vec2(cos(a), sin(a))) + 0.5 + 0.12 * sin(t * 0.4 + q.y * 2.0);
+        float k = dot(q, vec2(cos(a), sin(a))) + 0.5 + 0.12 * u_p[3] * sin(t * 0.4 + q.y * 2.0);
         col = mix(mix(u_c0, u_c1, 0.45), mix(u_c0, u_c2, 0.45), smoothstep(0.0, 1.0, k));
     } else if (u_effect == 2) {  // aurora: curtains of light
         for (int i = 0; i < 3; ++i) {
             float fi = float(i);
             float x = q.x * 1.2 + fi * 1.7;
-            float centre = 0.12 - fi * 0.09 + 0.10 * sin(x * 1.3 + t * 0.25 + fi) +
+            float centre = 0.12 + u_p[3] - fi * 0.09 + 0.10 * sin(x * 1.3 + t * 0.25 + fi) +
                            0.08 * (fbm(vec2(x * 0.8 + t * 0.05, fi * 3.1)) - 0.5);
             float d = q.y - centre;
             float band = d > 0.0 ? exp(-d * 7.0) : exp(d * 40.0);
@@ -145,15 +149,15 @@ vec3 backdrop(vec2 fc) {
             col += mix(u_c1, u_c2, clamp(fi * 0.5 + 0.25 * sin(t * 0.2 + x), 0.0, 1.0)) * band * rays * 0.5;
         }
     } else if (u_effect == 3) {  // plasma
-        vec2 r = q * 3.0;
+        vec2 r = q * 3.0 * u_p[3];
         float v = sin(r.x + t) + sin(r.y * 1.3 - t * 0.8) + sin((r.x + r.y) * 0.7 + t * 0.6) +
                   sin(length(r - vec2(2.0 * sin(t * 0.3), 2.0 * cos(t * 0.4))) * 1.5);
         col = mix(u_c0, mix(u_c1, u_c2, 0.5 + 0.5 * sin(v * 1.1)), 0.35 + 0.15 * sin(v));
     } else if (u_effect == 4) {  // waves rolling along the bottom
         for (int i = 0; i < 5; ++i) {
             float fi = float(i);
-            float y = -0.05 - fi * 0.075 + 0.04 * sin(q.x * (2.2 + fi * 0.7) + t * (0.5 + fi * 0.15) + fi * 1.3) +
-                      0.02 * sin(q.x * 5.1 - t * 0.9 + fi);
+            float y = -0.05 - fi * 0.075 + 0.04 * u_p[3] * sin(q.x * (2.2 + fi * 0.7) + t * (0.5 + fi * 0.15) + fi * 1.3) +
+                      0.02 * u_p[3] * sin(q.x * 5.1 - t * 0.9 + fi);
             vec3 wc = mix(u_c1, u_c2, fi / 4.0);
             col = mix(col, mix(u_c0, wc, 0.22 + fi * 0.06), smoothstep(0.004, -0.004, q.y - y));
             col += wc * 0.25 * exp(-abs(q.y - y) * 180.0);
@@ -166,7 +170,7 @@ vec3 backdrop(vec2 fc) {
             vec2 uv = q * (14.0 + fl * 10.0) + vec2(t * (0.15 + fl * 0.12), fl * 13.0);
             vec2 id = floor(uv);
             float h = hash(id + fl * 31.0);
-            if (h > 0.82) {
+            if (h > 1.0 - 0.18 * u_p[3]) {
                 vec2 pos = vec2(hash(id + 1.3), hash(id + 7.1)) * 0.7 + 0.15;
                 float d = length(fract(uv) - pos);
                 float tw = 0.6 + 0.4 * sin(t * (1.5 + h * 3.0) + h * 40.0);
@@ -182,7 +186,7 @@ vec3 backdrop(vec2 fc) {
             float h1 = hash(vec2(fi, 1.7));
             float h2 = hash(vec2(fi, 5.3));
             float h3 = hash(vec2(fi, 9.1));
-            float r = (0.03 + 0.09 * h3) / u_scale;
+            float r = (0.03 + 0.09 * h3) * u_p[3] / u_scale;
             float y = fract(h2 + t * (0.015 + 0.03 * h1)) * (1.0 + 4.0 * r) - 0.5 - 2.0 * r;
             float x = (h1 - 0.5) * aspect + 0.05 * sin(t * 0.3 + fi);
             float d = length(p - vec2(x, y));
@@ -190,7 +194,7 @@ vec3 backdrop(vec2 fc) {
             col = mix(col, mix(u_c1, u_c2, h3), a);
         }
     } else if (u_effect == 7) {  // grid: a retro horizon
-        float horizon = -0.02;
+        float horizon = -0.02 + u_p[3];
         float hy = p.y - horizon;
         if (hy < 0.0) {
             float depth = 0.25 / -hy;
@@ -208,7 +212,7 @@ vec3 backdrop(vec2 fc) {
         }
         col += u_c2 * 0.3 * exp(-abs(hy) * 60.0);
     } else if (u_effect == 8) {  // clouds: slowly drifting, folded noise
-        vec2 w = q * 2.2 + vec2(t * 0.04, t * 0.015);
+        vec2 w = q * 2.2 * u_p[3] + vec2(t * 0.04, t * 0.015);
         float f = fbm(w + fbm(w * 0.7 + t * 0.02) * 1.5);
         col = mix(u_c0, u_c1, smoothstep(0.35, 0.95, f) * 0.45);
         col = mix(col, u_c2, smoothstep(0.6, 1.0, f) * 0.35);
@@ -233,18 +237,19 @@ void main() {
     if (fx(3)) {  // ripple: rings travelling out from the centre
         vec2 d = (uv - 0.5) * vec2(aspect, 1.0);
         float r = length(d);
-        cuv += (d / max(r, 1e-4)) * sin(r * 38.0 - t * 3.2) * 0.0035 * I * smoothstep(1.0, 0.1, r) / vec2(aspect, 1.0);
+        cuv += (d / max(r, 1e-4)) * sin(r * 38.0 / u_p[17] - t * 3.2 * u_p[18]) * 0.0035 * u_p[16] * I *
+               smoothstep(u_p[19], 0.1 * u_p[19], r) / vec2(aspect, 1.0);
     }
     if (fx(5)) {  // hologram: a slow horizontal wobble
-        cuv.x += sin(uv.y * 24.0 + t * 2.3) * 0.0015 * I;
+        cuv.x += sin(uv.y * 24.0 + t * 2.3) * 0.0015 * u_p[27] * I;
     }
     vec4 c;
     if (fx(4)) {  // glitch: shifted slices and a colour split
-        float band = floor(uv.y * 26.0);
-        float tick = floor(t * 7.0);
+        float band = floor(uv.y * u_p[23]);
+        float tick = floor(t * 7.0 * u_p[21]);
         float g = step(0.9, hash(vec2(band, tick)));
-        float off = (hash(vec2(band, tick + 3.0)) - 0.5) * 0.07 * g * I;
-        float ca = (0.0015 + 0.005 * g) * I;
+        float off = (hash(vec2(band, tick + 3.0)) - 0.5) * 0.07 * u_p[20] * g * I;
+        float ca = (0.0015 + 0.005 * g) * u_p[22] * I;
         vec4 r = content(cuv + vec2(off + ca, 0.0));
         vec4 gg = content(cuv + vec2(off, 0.0));
         vec4 b = content(cuv + vec2(off - ca, 0.0));
@@ -254,46 +259,55 @@ void main() {
     }
     if (fx(5)) {  // hologram: cyan tint, scanlines, flicker
         float lum = dot(c.rgb, vec3(0.3, 0.59, 0.11)) / max(c.a, 1e-3);
-        c.rgb = mix(c.rgb, vec3(0.35, 0.9, 1.0) * c.a * (0.55 + 0.6 * lum), clamp(0.75 * I, 0.0, 1.0));
-        float scan = 0.72 + 0.28 * sin(fc.y * 1.7 - t * 7.0);
-        float flicker = 0.93 + 0.07 * sin(t * 37.0) * sin(t * 13.0);
+        c.rgb = mix(c.rgb, vec3(0.35, 0.9, 1.0) * c.a * (0.55 + 0.6 * lum), clamp(0.75 * u_p[24] * I, 0.0, 1.0));
+        float sd = clamp(0.28 * u_p[25], 0.0, 1.0);
+        float scan = 1.0 - sd + sd * sin(fc.y * 1.7 - t * 7.0);
+        float flicker = 1.0 - 0.07 * u_p[26] + 0.07 * u_p[26] * sin(t * 37.0) * sin(t * 13.0);
         c *= scan * flicker;
     }
 
     vec3 col = backdrop(fc);
     if (fx(1)) {  // shadow: soft, offset down and to the right
-        float sa = blurred(uv + vec2(-0.004, 0.008) * vec2(1.0 / aspect, 1.0) * 1.5, 3.5).a;
-        col *= 1.0 - 0.6 * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5);
+        float ang = radians(u_p[11]);  // direction the shadow falls, clockwise from +x on screen
+        float dist = 0.0134 * u_p[10];
+        vec2 off = vec2(-cos(ang) * dist / aspect, sin(ang) * dist);
+        float sa = blurred(uv + off, 3.5 + log2(u_p[9])).a;
+        col *= 1.0 - clamp(0.6 * u_p[8] * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5), 0.0, 1.0);
     }
     if (fx(0)) {  // glow: blurred content added as light, gently breathing
-        vec4 g = blurred(uv, 2.5) * 0.5 + blurred(uv, 4.0) * 0.6 + blurred(uv, 5.5) * 0.5;
-        col += g.rgb * 0.9 * I * (0.85 + 0.15 * sin(t * 2.0));
+        float lr = log2(u_p[5]);
+        vec4 g = blurred(uv, 2.5 + lr) * 0.5 + blurred(uv, 4.0 + lr) * 0.6 + blurred(uv, 5.5 + lr) * 0.5;
+        float pulse = 0.15 * u_p[6];
+        col += g.rgb * 0.9 * u_p[4] * I * (1.0 - pulse + pulse * sin(t * 2.0));
     }
     if (fx(6)) {  // glass: content refracts the background, lit along its edges
         float l = 2.0;
         vec2 n = vec2(blurred(uv + vec2(px.x * 3.0, 0.0), l).a - blurred(uv - vec2(px.x * 3.0, 0.0), l).a,
                       blurred(uv + vec2(0.0, px.y * 3.0), l).a - blurred(uv - vec2(0.0, px.y * 3.0), l).a);
-        vec3 refr = backdrop(fc - n * u_size.y * 0.03 * I);
+        vec3 refr = backdrop(fc - n * u_size.y * 0.03 * u_p[28] * I);
         vec3 nn = normalize(vec3(-n * 5.0, 1.0));
         float spec = pow(max(dot(nn, normalize(vec3(-0.5, 0.6, 1.0))), 0.0), 24.0);
         float rim = clamp(length(n) * 3.0, 0.0, 1.0);
-        vec3 glass = refr * 1.45 + vec3(0.16) + spec * 0.8 + rim * 0.35;
-        c.rgb = mix(c.rgb, glass * c.a, clamp(0.75 * I, 0.0, 1.0));
+        vec3 glass = refr * 1.45 + vec3(0.16) + (spec * 0.8 + rim * 0.35) * u_p[29];
+        c.rgb = mix(c.rgb, glass * c.a, clamp(0.75 * u_p[30] * I, 0.0, 1.0));
     }
     if (fx(7)) {  // outline: neon edges in the content's own colours, dimmed fill
-        vec4 b = blurred(uv, 1.6);
+        float lw = log2(u_p[32]);
+        vec4 b = blurred(uv, 1.6 + lw);
         vec3 hue = b.a > 1e-3 ? b.rgb / b.a : vec3(0.0);
         float edge = clamp((b.a - c.a * 0.6) * 2.6, 0.0, 1.0);
-        float flicker = 0.85 + 0.15 * sin(t * 9.0 + sin(t * 23.0));
-        col += hue * edge * 1.6 * I * flicker + blurred(uv, 4.2).rgb * 0.7 * I * flicker;
-        c *= 1.0 - 0.65 * clamp(I, 0.0, 1.0);
+        float fl = 0.15 * u_p[35];
+        float flicker = 1.0 - fl + fl * sin(t * 9.0 + sin(t * 23.0));
+        col += (hue * edge * 1.6 + blurred(uv, 4.2 + lw).rgb * 0.7) * u_p[33] * I * flicker;
+        c *= 1.0 - (1.0 - u_p[34]) * clamp(I, 0.0, 1.0);
     }
     col = c.rgb + col * (1.0 - c.a);
     if (fx(2)) {  // shine: a highlight sweeping across the content every few seconds
-        float x = uv.x * aspect + uv.y * 0.6;
-        float pos = fract(t * 0.22) * (aspect + 1.6) - 0.5;
-        float band = exp(-pow((x - pos) / 0.07, 2.0));
-        col += vec3(1.0) * band * 0.6 * I * c.a;
+        float x = uv.x * aspect + uv.y * u_p[15];
+        float span = aspect + 2.0 * abs(u_p[15]) + 0.4;
+        float pos = fract(t * 0.22 / u_p[14]) * span - 0.5 - max(0.0, -u_p[15]);
+        float band = exp(-pow((x - pos) / (0.07 * u_p[13]), 2.0));
+        col += vec3(1.0) * band * 0.6 * u_p[12] * I * c.a;
     }
     col += (hash(fc) - 0.5) / 255.0;  // dither against banding in gradients and glows
     o_color = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -1183,6 +1197,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1i(loc(p, "u_fx"), bd.effects);
         glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
         glUniform1f(loc(p, "u_fx_speed"), bd.fx_speed);
+        glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(bd.params.size()), bd.params.data());
         glUniform1i(loc(p, "u_content"), 0);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, layer.content_tex);

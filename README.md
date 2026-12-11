@@ -152,7 +152,8 @@ Lines starting with `//` are comments (outside code blocks).
 | `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono` | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
 | `background` | a colour, or an animated background (GPU viewer): `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours; terminals show a still gradient in them | from theme |
-| `effect` | GPU viewer: shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S`; `none` turns them off | none |
+| `effect` | GPU viewer: shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
+| `bind` | `KEY PROPERTY STEP`: a key that changes an effect property while presenting, e.g. `bind: + glow.radius *1.25`. STEP is `+N` `-N` `*N` `/N` `=N` or `reset`. Repeat for more keys; in the deck header it applies to every slide | |
 | `font`, `code-font` | deck header only, GPU viewer: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
 | `valign` | `middle`, `top` | `middle` |
@@ -206,7 +207,37 @@ effect: glass intensity=1.2
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
 of the effects, and they stay still while a flat transition blends the slides behind them.
 
-`examples/effects.slides` shows every effect and background. Content animations
+**Properties.** Each background and effect has properties with a default and a range:
+
+| | Properties (default) |
+|---|---|
+| every background | `speed` (1), `scale` (1), `intensity` (1) |
+| one more of its own | `gradient.drift` (1), `aurora.height` (0), `plasma.detail` (1), `waves.height` (1), `stars.density` (1), `bokeh.size` (1), `grid.horizon` (0), `clouds.detail` (1) |
+| `glow` | `strength` (1), `radius` (1), `pulse` (1) |
+| `shadow` | `strength` (1), `softness` (1), `distance` (1), `angle` (63°, clockwise from →) |
+| `shine` | `strength` (1), `width` (1), `interval` (1), `tilt` (0.6) |
+| `ripple` | `amplitude` (1), `wavelength` (1), `speed` (1), `reach` (1) |
+| `glitch` | `amount` (1), `rate` (1), `split` (1), `slices` (26) |
+| `hologram` | `tint` (1), `scanlines` (1), `flicker` (1), `wobble` (1) |
+| `glass` | `refraction` (1), `light` (1), `opacity` (1) |
+| `outline` | `width` (1), `brightness` (1), `fill` (0.35), `flicker` (1) |
+
+Set them in the deck: `effect: glow glow.radius=2`, `background: aurora height=0.1` (or
+`aurora.height=0.1`). Or bind keys to change them live:
+
+```text
+bind: + glow.radius *1.25
+bind: - glow.radius /1.25
+bind: = glow.radius reset          // back to the deck's value
+bind: s background.speed *1.5      // background.* follows whichever background the slide has
+```
+
+A bound key takes priority over the built-in meaning of that key, on that slide only; `?` lists
+the slide's keys. Changes last for the viewer's session (each viewer tunes its own), are kept
+within the property's range, and are shown briefly at the bottom of the screen.
+`telnetslides --help` lists every property.
+
+`examples/effects.slides` shows every effect and background, with keys bound on each slide. Content animations
 (`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs in the
 GPU viewer.
 
@@ -388,6 +419,7 @@ are logged to stderr; a file that cannot be read leaves the previous version in 
 | `src/session.*` | terminal viewer: telnet I/O around a `Presenter` |
 | `src/gpu_session.*` | GPU viewer: fonts, display lists, stage tracks, transitions, bitmaps and graphics over TSG1 |
 | `src/rich.*` | slide layout for GPU viewers: real fonts in pixels, vector panels, glyph animations |
+| `src/effect_params.*` | properties of backgrounds and effects: names, defaults, ranges |
 | `src/fonts.*` | Fontconfig/FreeType font set: faces, fallbacks for emoji/CJK, metrics |
 | `src/stage.*`, `src/stage_math.hpp` | 3D layouts, camera framing, 3D transitions; vectors, quaternions, motion tracks |
 | `src/protocol.*` | the TSG1 wire format (shared with the viewer) |
