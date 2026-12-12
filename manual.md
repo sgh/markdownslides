@@ -99,7 +99,7 @@ header only. Values are case-insensitive.
 | `valign` | `middle` (`center`), `top` | `middle` | both |
 | `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
 | `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
-| `auto-step` | `true` (1 s apart), seconds (0.1–60), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
+| `auto-step` | `true` (0.5 s apart), seconds (0.1–60; `0` is off), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
 | `font-size` (`text-size`) | *GPU viewer:* text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
 | `font` | *GPU viewer:* font family for text (a Fontconfig name) | `sans-serif` | deck |
 | `code-font` | *GPU viewer:* font family for code, tables of figures and ASCII art | `monospace` | deck |
@@ -396,7 +396,8 @@ slide. `build: true` makes every top-level list item a step of its own.
 
 ```text
 build: true
-auto-step: true        // a step every second
+auto-step: true        // a step every half second
+auto-step: 1           // every second
 auto-step: 2.5         // every 2.5 seconds (0.1–60)
 ```
 

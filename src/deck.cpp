@@ -196,6 +196,9 @@ constexpr std::string_view kSlideKeys[] = {
     "effect",     "effects",         "bind",                "pulse",     "auto-step",
 };
 
+// auto-step: true: seconds between build steps.
+constexpr double kDefaultAutoStep = 0.5;
+
 bool is_slide_key(std::string_view key) {
     for (std::string_view k : kSlideKeys) {
         if (k == key) {
@@ -402,15 +405,19 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         return SettingResult::Applied;
     }
     if (key == "auto-step") {
-        // "auto-step: true" (a step a second), "auto-step: SECONDS", or "false"
-        if (parse_bool_value(value, b)) {
-            s.auto_step = b ? 1.0 : 0.0;
+        // "auto-step: SECONDS" (0: off), "auto-step: true" (half a second), or "false". A number
+        // is read as seconds first: "1" is a second, not "true".
+        if (parse_double_value(value, d)) {
+            if (d != 0.0 && (d < 0.1 || d > 60.0)) {
+                return SettingResult::Invalid;
+            }
+            s.auto_step = d;
             return SettingResult::Applied;
         }
-        if (!parse_double_value(value, d) || d < 0.1 || d > 60.0) {
+        if (!parse_bool_value(value, b)) {
             return SettingResult::Invalid;
         }
-        s.auto_step = d;
+        s.auto_step = b ? kDefaultAutoStep : 0.0;
         return SettingResult::Applied;
     }
     if (key == "background" || key == "bg") {

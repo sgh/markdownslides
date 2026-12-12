@@ -13,6 +13,13 @@ build: true
 - one
 - two
 ---
+auto-step: 1
+build: true
+
+## One second
+- one
+- two
+---
 auto-step: false
 build: true
 
