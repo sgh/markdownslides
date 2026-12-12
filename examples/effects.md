@@ -3,7 +3,7 @@
 //   background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]
 //       gradient aurora plasma waves stars bokeh grid clouds
 //   effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V ...]
-//       glow shadow shine ripple glitch hologram glass outline
+//       glow shadow shine ripple glitch hologram glass outline text-color [COLOUR]
 //   bind: LETTER PROPERTY STEP   STEP: +N or *N; the lowercase letter applies it,
 //                                the capital letter undoes it
 //
@@ -100,7 +100,7 @@ if (signal.lost()) {
 ```
 ---
 background: stars #05080c #1a3a4a #4ad0ff
-effect: hologram
+effect: hologram text-color
 transition: flip
 bind: a hologram.scanlines +0.25
 bind: b hologram.wobble +1
@@ -110,7 +110,7 @@ bind: b hologram.wobble +1
 > Help me, Obi-Wan Kenobi.
 > You're my only hope.
 
-Cyan tint, scanlines, flicker and a gentle wobble.
+Scanlines, flicker and a gentle wobble; `text-color` (cyan by default) tints it.
 ---
 background: plasma speed=0.6
 effect: glass intensity=1.2
@@ -136,6 +136,24 @@ and a little flicker.
 1. {pink}pink{/}
 2. {cyan}cyan{/}
 3. {gold}gold{/}
+---
+background: gradient
+effect: shadow
+transition: wipe-right
+bind: a text-color.amount +0.1
+
+## text-color
+
+Everything on the slide in one colour, keeping its light and dark.
+
+effect: shadow text-color #ffb000
+
+Below this line in amber: an `effect:` line in the body changes the effects
+for what follows it.
+
+effect: shadow hologram text-color #86efac
+
+And from here on a green hologram.
 ---
 background: aurora #05070d #2dd4bf #a855f7 speed=0.7 height=0.05
 effect: glow shine shadow glow.radius=1.3 shine.width=1.5

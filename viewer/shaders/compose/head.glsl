@@ -32,8 +32,9 @@ layout(std140, binding = 0) uniform ComposeBlock {
     float u_crawl_horizon;
     // Effect properties (layout: common/effect_slots.hpp): 0..3 the background's (speed, scale,
     // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
-    // glitch 20, hologram 24, glass 28, outline 32.
-    float u_p[38];
+    // glitch 20, hologram 24, glass 28, outline 32, text-color 36; the background's second own 40,
+    // crawl.speed 41.
+    float u_p[42];
 };
 layout(binding = 2) uniform sampler2D u_content;
 layout(binding = 3) uniform sampler2D u_under;

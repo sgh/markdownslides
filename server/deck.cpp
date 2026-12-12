@@ -276,8 +276,8 @@ bool parse_binding(const std::string& raw, KeyBinding& out) {
 constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "waves", "stars",
                                            "bokeh",    "grid",   "clouds"};
 
-constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine", "ripple",
-                                                "glitch",   "hologram", "glass", "outline"};
+constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",    "glitch",
+                                                "hologram", "glass",  "outline", "text-color"};
 
 constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
 
@@ -384,7 +384,8 @@ SettingResult apply_background(SlideSettings& s, std::string_view value) {
     return SettingResult::Applied;
 }
 
-// "effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V...]", or "none"
+// "effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V...]", or "none". text-color
+// may be followed by its colour: "effect: glow text-color #ffb000".
 SettingResult apply_effects(SlideSettings& s, std::string_view value) {
     double d = 0.0;
     SlideSettings r = s;
@@ -395,6 +396,8 @@ SettingResult apply_effects(SlideSettings& s, std::string_view value) {
     for (std::size_t slot = kParamsPerEffect; slot < static_cast<std::size_t>(kContentSlotsEnd); ++slot) {
         r.fx_params[slot] = fresh[slot];
     }
+    const int text_color = content_effect_index("text-color");
+    bool colour_may_follow = false;  // the previous word was text-color
     std::string_view rest = value;
     while (!rest.empty()) {
         const std::size_t sp = rest.find_first_of(" \t,+");
@@ -403,6 +406,17 @@ SettingResult apply_effects(SlideSettings& s, std::string_view value) {
         if (w.empty() || w == "none") {
             continue;
         }
+        Color colour = kDefaultColor;
+        int rgb[3] = {0, 0, 0};
+        if (colour_may_follow && color_by_name(w, colour) && color_to_rgb(colour, rgb[0], rgb[1], rgb[2])) {
+            for (int k = 0; k < 3; ++k) {
+                r.fx_params[static_cast<std::size_t>(content_effect_slot(text_color, k))] =
+                    static_cast<float>(rgb[k]) / 255.0f;
+            }
+            colour_may_follow = false;
+            continue;
+        }
+        colour_may_follow = false;
         const std::size_t eq = w.find('=');
         if (eq != std::string_view::npos) {
             const std::string_view k = w.substr(0, eq);
@@ -425,6 +439,7 @@ SettingResult apply_effects(SlideSettings& s, std::string_view value) {
             return SettingResult::Invalid;
         }
         r.effects = static_cast<std::uint16_t>(r.effects | (1u << (idx - 1)));
+        colour_may_follow = idx == text_color;
     }
     s = r;
     return SettingResult::Applied;
@@ -794,6 +809,9 @@ private:
     void flush_paragraph();
     Block& add(BlockKind kind);
     void warn(std::size_t line_index, std::string_view message);
+    // A new effect section with the effects of `value` (as the effect: setting); its number (1-based)
+    // in `number`. False, and 0, if `value` is not valid or the slide has 255 already.
+    bool add_effect_section(const std::string& value, int& number);
     bool try_list_item(std::u32string_view raw);
     std::size_t parse_fenced(const std::vector<std::u32string>& lines, std::size_t start);
     void apply_param(Block& block, std::string_view kind, std::u32string_view token, std::size_t line_index);
@@ -821,6 +839,7 @@ private:
     std::vector<char> sections_;   // open sections, innermost last: 'p' pulse, 'c' crawl, 'f' effect
     std::vector<int> fx_stack_;    // open ::: effect sections (their numbers), innermost last
     std::size_t fx_line_ = 0;
+    int body_fx_ = 0;  // the effect section of content outside ::: effect (body effect: lines)
 };
 
 // A bare ::: closes the innermost open ::: pulse or ::: crawl section (false: none is open).
@@ -853,6 +872,22 @@ void BodyParser::apply_params(Block& block, std::string_view kind, std::u32strin
     }
 }
 
+bool BodyParser::add_effect_section(const std::string& value, int& number) {
+    SlideSettings probe = slide_.settings;
+    const bool ok = slide_.effect_sections.size() < 255 &&
+                    apply_setting(probe, "effect", value) == SettingResult::Applied;
+    if (ok) {
+        EffectSection sec;
+        sec.effects = probe.effects;
+        sec.intensity = probe.effect_intensity;
+        sec.speed = probe.effect_speed;
+        sec.params = probe.fx_params;
+        slide_.effect_sections.push_back(sec);
+    }
+    number = ok ? static_cast<int>(slide_.effect_sections.size()) : 0;  // 0: the slide's own effects
+    return ok;
+}
+
 void BodyParser::warn(std::size_t line_index, std::string_view message) {
     warnings_.push_back(std::format("line {}: {}", line_base_ + static_cast<int>(line_index), message));
 }
@@ -866,7 +901,7 @@ Block& BodyParser::add(BlockKind kind) {
     b.step = step_;
     b.pulse = pulse_;
     b.crawl = crawl_;
-    b.fx = fx_stack_.empty() ? 0 : fx_stack_.back();
+    b.fx = fx_stack_.empty() ? body_fx_ : fx_stack_.back();
     return b;
 }
 
@@ -1191,6 +1226,20 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
         if (t.starts_with(U"//")) {
             continue;
         }
+        // "effect: ..." on a line of its own, in the body: the content below it, up to the next
+        // such line or the end of the slide, has these effects instead of the slide's (an effect
+        // section without fences). A line whose value is not a list of effects stays text.
+        std::string key;
+        std::u32string setting;
+        if (!plain_ && split_key_value(raw, key, setting) && (key == "effect" || key == "effects")) {
+            int number = 0;
+            if (add_effect_section(utf8_encode(setting), number)) {
+                flush_paragraph();
+                ctx_ = Ctx::None;
+                body_fx_ = number;
+                continue;
+            }
+        }
         if (t.starts_with(U"```") || (plain_ && t.starts_with(U"~~~"))) {
             flush_paragraph();
             const std::u32string_view fence = t.substr(0, 3);
@@ -1257,20 +1306,11 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             ctx_ = Ctx::None;
             const std::u32string_view header = trim(t.substr(3));
             const std::u32string_view value = trim(header.substr(header.find(U' ')));
-            SlideSettings probe = slide_.settings;
-            if (slide_.effect_sections.size() >= 255 ||
-                apply_setting(probe, "effect", utf8_encode(value)) != SettingResult::Applied) {
+            int number = 0;
+            if (!add_effect_section(utf8_encode(value), number)) {
                 warn(i, std::format("invalid ::: effect section '{}'", utf8_encode(value)));
             }
-            EffectSection sec;
-            sec.effects = probe.effects;
-            sec.intensity = probe.effect_intensity;
-            sec.speed = probe.effect_speed;
-            sec.params = probe.fx_params;
-            if (slide_.effect_sections.size() < 255) {
-                slide_.effect_sections.push_back(sec);
-            }
-            fx_stack_.push_back(static_cast<int>(std::min<std::size_t>(slide_.effect_sections.size(), 255)));
+            fx_stack_.push_back(number);
             fx_line_ = i;
             sections_.push_back('f');
             continue;

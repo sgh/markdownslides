@@ -231,7 +231,7 @@ set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXP
 # Pulse markup ({pulse} spans, ::: pulse sections, the pulse: setting) never shows as text; the
 # slide quotes some of it as inline code on purpose, so only the live markup is checked.
 add_test(NAME effects_pulse_markup_hidden
-         COMMAND render_dump 11 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 12 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
                      FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|mdslides-server --local effects.md[^\n]*:::")
 # <!-- comments --> vanish (inline, whole lines, across lines); code and <!-- pause --> stay.
@@ -260,7 +260,7 @@ set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
 add_test(NAME text_mode_skips_effects
          COMMAND mdslides-server --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "14 slide"
+set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "15 slide"
                      FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
 # A plain Markdown file is a slideshow: a slide per # and ## heading (setext ones included),
 # the first # heading as the deck title.
@@ -287,14 +287,19 @@ set_tests_properties(text_mode_skips_images PROPERTIES PASS_REGULAR_EXPRESSION "
                      FAIL_REGULAR_EXPRESSION "\\[image\\]")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
-         COMMAND render_dump 14 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 15 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_sections_hidden PROPERTIES PASS_REGULAR_EXPRESSION "this list glows.*this one glitches"
                      FAIL_REGULAR_EXPRESSION "::: effect glow|glitch\\.amount")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
-         COMMAND render_dump 12 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 13 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "setting [|] what it does.*speed="
                      FAIL_REGULAR_EXPRESSION "[|] setting|## A NEW|::: crawl speed")
+# An effect: line in a slide's body changes the effects of what follows it: it is not text.
+add_test(NAME effects_body_effect_lines
+         COMMAND render_dump 10 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(effects_body_effect_lines PROPERTIES PASS_REGULAR_EXPRESSION "in amber.*green hologram"
+                     FAIL_REGULAR_EXPRESSION "effect: shadow")
 
 get_property(MDS_ALL_TESTS DIRECTORY PROPERTY TESTS)
 set_tests_properties(${MDS_ALL_TESTS} PROPERTIES ENVIRONMENT "${MDS_TEST_ENV}")

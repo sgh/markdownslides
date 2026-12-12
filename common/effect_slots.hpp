@@ -6,8 +6,8 @@
 //
 //   slots 0..3                  the slide's background: speed, scale, intensity, and one of its own
 //   slots 4 + 4 * (n - 1) + k   content effect n (content_effect_index(), 1-based), property k
-//   slot 36                     the background's second own property (most have none)
-//   slot 37                     crawl.speed: how fast a ::: crawl rises, times its speed=
+//   slot 40                     the background's second own property (most have none)
+//   slot 41                     crawl.speed: how fast a ::: crawl rises, times its speed=
 
 #include <array>
 
@@ -15,7 +15,7 @@ namespace mds {
 
 inline constexpr int kParamsPerEffect = 4;
 inline constexpr int kBackdropCount = 8;
-inline constexpr int kContentEffectCount = 8;
+inline constexpr int kContentEffectCount = 9;
 inline constexpr int kBackdropParamCount = kParamsPerEffect + 1;  // backgrounds have one more
 inline constexpr int kContentSlotsEnd = kParamsPerEffect * (1 + kContentEffectCount);
 inline constexpr int kCrawlSlot = kContentSlotsEnd + 1;

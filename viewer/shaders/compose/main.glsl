@@ -11,6 +11,7 @@ void main() {
     if (fx(3)) cuv += ripple_offset(uv, aspect);
     if (fx(5)) cuv.x += hologram_wobble(uv, t);
     vec4 c = fx(4) ? glitch_sample(uv, cuv) : content(cuv);
+    if (fx(8)) c = text_color_effect(c);
     if (fx(5)) c = hologram_effect(c, fc, t);
 
     vec3 col = backdrop(fc);

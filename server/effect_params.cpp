@@ -45,7 +45,7 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"rate", 1.0f, 0.0f, 10.0f},
      {"split", 1.0f, -10.0f, 10.0f},  // < 0: fringes swap sides
      {"slices", 26.0f, 1.0f, 200.0f}},  // glitch
-    {{"tint", 1.0f, 0.0f, 1.33f},
+    {{},  // (the old tint: the colour is text-color's now)
      {"scanlines", 1.0f, 0.0f, 3.5f},
      {"flicker", 1.0f, 0.0f, 10.0f},
      {"wobble", 1.0f, 0.0f, 20.0f}},  // hologram
@@ -57,6 +57,10 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"brightness", 1.0f, -5.0f, 5.0f},  // < 0: a dark ink outline
      {"fill", 0.55f, 0.0f, 1.0f},
      {"flicker", 1.0f, 0.0f, 6.0f}},  // outline
+    {{"red", 0.35f, 0.0f, 1.0f},  // the colour (written after the name: text-color #59e6ff)
+     {"green", 0.9f, 0.0f, 1.0f},
+     {"blue", 1.0f, 0.0f, 1.0f},
+     {"amount", 1.0f, 0.0f, 1.0f}},  // text-color: how much of the content's colour it replaces
 };
 
 // crawl.speed: a ::: crawl rises at its speed= times this (0 stops it).

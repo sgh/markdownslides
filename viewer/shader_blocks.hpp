@@ -45,7 +45,7 @@ struct Compose {
     float res;
     float crawl_horizon;
     float pad[3];
-    float p[38][4];  // float u_p[38]: one value per 16 bytes
+    float p[42][4];  // float u_p[42]: one value per 16 bytes
 };
 
 // quad.vert, quad/head.glsl
@@ -114,7 +114,7 @@ static_assert(offsetof(Ops, res) == 8);
 static_assert(offsetof(Compose, effect) == 12 && offsetof(Compose, fx_t) == 60);
 static_assert(offsetof(Compose, size) == 64 && offsetof(Compose, glitch_t) == 80);
 static_assert(offsetof(Compose, fx_intensity) == 96 && offsetof(Compose, crawl_horizon) == 112);
-static_assert(offsetof(Compose, p) == 128 && sizeof(Compose) == 736);
+static_assert(offsetof(Compose, p) == 128 && sizeof(Compose) == 800);
 static_assert(offsetof(Quad, px) == 64 && offsetof(Quad, seed) == 84);
 static_assert(offsetof(Sky, up) == 16 && offsetof(Sky, forward) == 32 && offsetof(Sky, tan) == 48);
 static_assert(offsetof(Rect, layer) == 16);

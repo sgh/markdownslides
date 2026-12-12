@@ -331,9 +331,10 @@ effect: none                               // turn off effects from the deck hea
 | `shine` | a highlight sweeps across the content (only the content) every few seconds |
 | `ripple` | rings travel out from the centre and bend the content |
 | `glitch` | slices jump sideways and the colour channels split |
-| `hologram` | cyan tint, scanlines, flicker and a wobble |
+| `hologram` | scanlines, flicker and a wobble (add `text-color` for the classic cyan) |
 | `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
+| `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -342,7 +343,8 @@ effect: none                               // turn off effects from the deck hea
 
 Each effect also has its own properties ([next section](#8-properties-and-key-bindings)).
 
-To give **part of a slide** its own effects, use an [`::: effect` section](#effect-sections).
+To give **part of a slide** its own effects, use an [`::: effect` section](#effect-sections), or
+an `effect:` line in the body: see there.
 
 ---
 
@@ -374,8 +376,7 @@ in `background:`. Values outside the range make the setting invalid.
 | | `rate` | 1 | 0…10 | how often |
 | | `split` | 1 | −10…10 | colour channel split; below 0 the fringes swap sides |
 | | `slices` | 26 | 1…200 | number of slices |
-| `hologram` | `tint` | 1 | 0…1.33 | cyan tint |
-| | `scanlines` | 1 | 0…3.5 | scanline strength |
+| `hologram` | `scanlines` | 1 | 0…3.5 | scanline strength |
 | | `flicker` | 1 | 0…10 | flicker |
 | | `wobble` | 1 | 0…20 | sideways wobble |
 | `glass` | `refraction` | 1 | −10…10 | how much it bends the background; below 0 the other way |
@@ -386,6 +387,8 @@ in `background:`. Values outside the range make the setting invalid.
 | | `brightness` | 1 | −5…5 | brightness; below 0 a dark ink outline |
 | | `fill` | 0.55 | 0…1 | how much of the fill remains |
 | | `flicker` | 1 | 0…6 | neon flicker |
+| `text-color` | `red` `green` `blue` | 0.35 0.9 1 | 0…1 | the colour; usually written after the name: `text-color #ffb000` |
+| | `amount` | 1 | 0…1 | how much of the content's own colour it replaces |
 | `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
@@ -499,6 +502,25 @@ as `effect:`.
 
 Content outside any section keeps the slide's own `effect:`. A section's effects see the slide
 behind it: its shadow falls on it and its glass refracts it.
+
+An `effect:` line of its own **in the body** changes the effects part-way down the slide: the
+content below it, up to the next such line or the end of the slide, has those effects instead of
+the slide's, as if it were wrapped in an `::: effect` section (`effect: none` turns them off).
+The line must start in the first column and name valid effects; otherwise it is ordinary text.
+
+```text
+## Committer of the month
+
+| Month | Winner |
+|---|---|
+| January | Søren |
+
+effect: hologram text-color gold
+
+::: marquee
+🏆 the marquee and everything below shimmer in gold
+:::
+```
 
 ### Crawl sections
 
@@ -808,7 +830,7 @@ animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
-effects       glow shadow shine ripple glitch hologram glass outline
+effects       glow shadow shine ripple glitch hologram glass outline text-color
 sections      ::: pulse   ::: effect …   ::: crawl …
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene
 colours       black red green yellow blue magenta cyan white gray orange pink purple

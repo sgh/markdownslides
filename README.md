@@ -165,7 +165,7 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/markdownslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
 | `background` | a colour, or an animated background: `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours | from theme |
-| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
+| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline` `text-color [COLOUR]`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
 | `bind` | `LETTER PROPERTY STEP`: a letter that changes an effect property while presenting, e.g. `bind: w glow.radius *1.25`. The lowercase letter raises it by STEP (`+N`, or `*N` with N > 1), the capital lowers it by the same step. Repeat for more letters; in the deck header it applies to every slide | |
 | `font`, `code-font` | deck header only: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
@@ -218,9 +218,10 @@ effect: glass intensity=1.2
 | `shine` | a highlight sweeps across the content (only the content) every few seconds |
 | `ripple` | rings travel out from the centre and bend the content |
 | `glitch` | slices jump sideways and the colour channels split |
-| `hologram` | cyan tint, scanlines, flicker and a wobble |
+| `hologram` | scanlines, flicker and a wobble (add `text-color` for the classic cyan) |
 | `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
+| `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
 of the effects, and they stay still while a flat transition blends the slides behind them.
@@ -236,9 +237,10 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `shine` | `strength` (1), `width` (1), `interval` (1), `tilt` (0.6) |
 | `ripple` | `amplitude` (1), `wavelength` (1), `speed` (1), `reach` (1) |
 | `glitch` | `amount` (1), `rate` (1), `split` (1), `slices` (26) |
-| `hologram` | `tint` (1), `scanlines` (1), `flicker` (1), `wobble` (1) |
+| `hologram` | `scanlines` (1), `flicker` (1), `wobble` (1) |
 | `glass` | `refraction` (1), `light` (1), `opacity` (1, how much of the content becomes glass), `tint` (0.12, of the content's own colour) |
 | `outline` | `width` (1), `brightness` (1), `fill` (0.55), `flicker` (1) |
+| `text-color` | `red` (0.35), `green` (0.9), `blue` (1): the colour, 0…1 each, usually written after the name; `amount` (1: how much of the content's colour it replaces) |
 | `crawl` | `speed` (1, 0…10): how fast a `::: crawl` rises, times its `speed=`; 0 stops it. For key bindings: `bind: s crawl.speed *1.5` |
 
 Some properties also take negative values, where the sign means something:
@@ -286,6 +288,23 @@ effects; content outside sections keeps the slide's.
 
 ::: effect glitch glitch.amount=3
 - this one glitches
+:::
+```
+
+Or change the effects part-way down a slide with an `effect:` line of its own in the body: the
+content below it, up to the next such line or the end of the slide, has those effects instead of
+the slide's (`effect: none` for none). The line must start in the first column and name valid
+effects; otherwise it is ordinary text.
+
+```
+| Month | Winner |
+|---|---|
+| January | Søren |
+
+effect: hologram text-color gold
+
+::: marquee
+🏆 the marquee and everything after it shimmer in gold
 :::
 ```
 
