@@ -277,6 +277,32 @@ vec4 blurred(vec2 uv, float lod) {
     return mix(bspline_level(uv, l0), bspline_level(uv, l1), lod - l0);
 }
 
+// The content blurred like blurred(uv, lod), but steady when the content moves: one coarse mip
+// level sampled at a point shifts its weight from texel to texel as text slides across the
+// texel grid, which makes a glow on moving text (a crawl, a marquee) pulse. Here nine samples of
+// a level 1.5 finer (texels about a third the size), the centre and a ring, cover the same width.
+vec4 steady_blurred(vec2 uv, float lod) {
+    float top = u_top_level;
+    float l = clamp(lod + log2(u_res), 0.0, top);
+    float fine = max(l - 2.0, 0.0);
+    // Radius of the outer ring in texture coordinates: about the blur width of level l.
+    vec2 r = 0.9 * exp2(l) / vec2(textureSize(u_content, 0));
+    // The centre, 6 samples at half the radius and 10 on the rim, weighted like a Gaussian.
+    vec4 sum = textureLod(u_content, uv, fine);
+    float total = 1.0;
+    for (int i = 0; i < 6; ++i) {
+        float a = float(i) * 1.047198;
+        sum += textureLod(u_content, uv + vec2(cos(a), sin(a)) * r * 0.5, fine) * 0.72;
+    }
+    total += 6.0 * 0.72;
+    for (int i = 0; i < 10; ++i) {
+        float a = float(i) * 0.628319 + 0.314159;
+        sum += textureLod(u_content, uv + vec2(cos(a), sin(a)) * r, fine) * 0.28;
+    }
+    total += 10.0 * 0.28;
+    return sum / total;
+}
+
 void main() {
     vec2 fc = gl_FragCoord.xy;
     vec2 uv = fc / u_size;
@@ -341,9 +367,9 @@ void main() {
     if (fx(0)) {  // glow: blurred content added as light, gently breathing
         float lr = log2(u_p[5]) + plane_lod;
         // Mostly the wide levels: a halo around text, not a fog in the gaps between letters.
-        vec4 near = blurred(uv, 2.5 + lr);
-        vec4 wide = blurred(uv, 5.5 + lr);
-        vec4 g = near * 0.18 + blurred(uv, 4.0 + lr) * 0.45 + wide * 0.55;
+        vec4 near = steady_blurred(uv, 2.5 + lr);
+        vec4 wide = steady_blurred(uv, 5.5 + lr);
+        vec4 g = near * 0.18 + steady_blurred(uv, 4.0 + lr) * 0.45 + wide * 0.55;
         // Where text is dense the glow adds up: damp it there, so each glyph stays separate (a
         // line's letters close together: the near level) and a block of lines gets a halo at its
         // edges instead of a fog over it (many lines close together: the wide level).
