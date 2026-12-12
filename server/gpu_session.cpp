@@ -145,8 +145,8 @@ void fit(double w, double h, double area_w, double area_h, double& out_w, double
 
 }  // namespace
 
-GpuSession::GpuSession(DeckSource& source, int fd, int fps, const std::atomic<bool>* shutdown)
-    : fd_(fd), fps_(fps), shutdown_(shutdown), presenter_(source) {}
+GpuSession::GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown)
+    : fd_(fd), shutdown_(shutdown), presenter_(source) {}
 
 bool GpuSession::send(std::string_view data) {
     if (closed_) {
@@ -570,8 +570,15 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
         if (color_to_rgb(g.ink, r, gg, b)) {
             ink = Rgba{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(gg), static_cast<std::uint8_t>(b), 255};
         }
-        for (const ElementPose& pose : pose_scene(scene, g.t)) {
-            const SceneElement& e = *pose.element;
+        // The scene starts over each time its slide is entered; the viewer runs its clock.
+        if (index == presenter_.index()) {
+            item.scene_epoch = presenter_.scene_epoch();
+        }
+        item.scene_speed = presenter_.deck().still ? 0.0f : 1.0f;
+        for (const SceneElement& e : scene.elements) {
+            if (e.kind == ShapeKind::Image && !e.image) {
+                continue;
+            }
             proto::ShapeInstance s;
             s.kind = static_cast<std::uint8_t>(e.kind);
             s.color = pack(element_color(e, ink));
@@ -587,7 +594,6 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
             s.count = static_cast<float>(e.count);
             s.spacing = f(e.spacing);
             s.mark = f(e.mark);
-            s.belt_offset = f(e.belt_speed * pose.t);
             s.scale = f(e.scale);
             if (e.kind == ShapeKind::Image && e.image) {
                 // Shown about this large (before any pulse / squash).
@@ -599,22 +605,7 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
             if (s.bitmap != 0) {
                 used.push_back(s.bitmap);
             }
-            s.dx = f(pose.dx);
-            s.dy = f(pose.dy);
-            s.cos_a = f(pose.cos_a);
-            s.sin_a = f(pose.sin_a);
-            s.pivot_x = f(pose.pivot.x);
-            s.pivot_y = f(pose.pivot.y);
-            s.sx = f(pose.sx);
-            s.sy = f(pose.sy);
-            s.anchor_x = f(pose.anchor.x);
-            s.anchor_y = f(pose.anchor.y);
-            s.alpha = f(pose.alpha);
-            s.hue = f(pose.hue);
-            for (int k = 0; k < 4; ++k) {
-                s.clip[k] = f(pose.clip[k]);
-                s.bounds[k] = f(pose.bounds[k]);
-            }
+            s.motion = shape_motion(e);
             for (const Point& p : e.points) {
                 s.points.push_back(f(p.x));
                 s.points.push_back(f(p.y));
@@ -682,7 +673,10 @@ bool GpuSession::send_next_background() {
 }
 
 void GpuSession::run(std::stop_token stop) {
-    const int frame_ms = std::max(5, 1000 / std::max(1, fps_));
+    // Everything that moves is animated by the viewer at the display's rate. The server only looks
+    // this often for news while something it decides is under way (frame animation flips, the end
+    // of a text animation, auto-steps, toasts).
+    constexpr int frame_ms = 16;
     bool backlog = true;  // background slides still to send
     char buf[16384];
     while (!stop.stop_requested() && !presenter_.quit_requested() && !closed_) {

@@ -26,6 +26,7 @@ set(MDS_WARNINGS $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wshado
 add_library(mds_core STATIC
   common/cells.cpp
   common/protocol.cpp
+  common/scene_motion.cpp
 )
 target_include_directories(mds_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/common)
 target_compile_options(mds_core PRIVATE ${MDS_WARNINGS})

@@ -44,6 +44,7 @@
 #include "cells.hpp"
 #include "effect_slots.hpp"
 #include "keys.hpp"
+#include "scene_motion.hpp"
 #include "stage_math.hpp"
 
 #include <cstddef>
@@ -55,7 +56,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 15;
+inline constexpr std::uint16_t kVersion = 16;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -203,15 +204,12 @@ struct ShapeInstance {
     std::uint32_t color2 = 0; // wheel hub, gear hole, belt marks
     float x = 0, y = 0, x2 = 0, y2 = 0, w = 0, h = 0, r = 0, thickness = 0;
     float count = 0;          // spokes / teeth
-    float spacing = 0, mark = 0, belt_offset = 0;  // belt marks (offset = speed * t)
+    float spacing = 0, mark = 0;  // belt marks
     float scale = 1;          // text
     std::uint32_t bitmap = 0; // image / text mask
-    // Pose: rest space -> scene space.
-    float dx = 0, dy = 0, cos_a = 1, sin_a = 0, pivot_x = 0, pivot_y = 0;
-    float sx = 1, sy = 1, anchor_x = 0, anchor_y = 0, alpha = 1, hue = 0;
-    float clip[4] = {0, 0, 0, 0};    // x0 y0 x1 y1, scene space
-    float bounds[4] = {0, 0, 0, 0};  // area the shape can touch, scene space
-    std::vector<float> points;       // poly: x0 y0 x1 y1 ...
+    std::vector<float> points;  // poly: x0 y0 x1 y1 ...
+    // How it moves: the viewer poses it on every frame (mds::pose_motion).
+    ShapeMotion motion;
 };
 
 enum class GraphicKind : std::uint8_t { Image = 1, Scene = 2 };
@@ -226,6 +224,10 @@ struct GraphicItem {
     float scene_w = 0, scene_h = 0;    // Scene
     std::uint32_t background = 0;      // Scene: RGBA, alpha 0 = none
     std::vector<ShapeInstance> shapes;
+    // Scene: its clock starts over at 0 whenever this changes (the slide was entered again), and
+    // runs at this speed (0: a still deck, shown at time 0).
+    std::uint32_t scene_epoch = 0;
+    float scene_speed = 1;
 };
 
 std::string bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba);

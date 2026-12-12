@@ -453,6 +453,8 @@ void Renderer::take_pause_snapshot(Layer& layer) const {
     f.cloud_t = layer.cloud_t;
     f.fx = layer.fx;
     f.crawl_t = layer.crawl_origin >= 0.0 ? layer.crawl_t : 0.0;
+    f.scene_t = layer.scene_t;
+    f.scene_rate = scenes_moving(layer) ? layer.scene_speed * mds::resume_speed(last_draw_time_ - resume_time_) : 0.0;
     f.fx_rates = EffectClock{};
     f.bg_rate = 0.0;
     f.cloud_rate = 0.0;
@@ -478,7 +480,7 @@ void Renderer::settle_paused(Layer& layer) {
         take_pause_snapshot(layer);
         Layer::PauseFrom& f = layer.pause_from;
         f.bg_t = f.cloud_t = f.fx.fx_t = f.fx.glitch_t = f.crawl_t = 0.0;
-        f.bg_rate = f.cloud_rate = 0.0;
+        f.bg_rate = f.cloud_rate = f.scene_rate = 0.0;
         f.fx_rates = EffectClock{};
         f.section_rates.assign(f.section_rates.size(), EffectClock{});
         for (EffectClock& c : f.sections) {
@@ -491,6 +493,7 @@ void Renderer::settle_paused(Layer& layer) {
     bool moving = false;
     layer.bg_t = mds::paused_glide(f.bg_t, since, f.bg_rate, moving);
     layer.cloud_t = mds::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
+    layer.scene_t = mds::paused_glide(f.scene_t, since, f.scene_rate, moving);
     layer.fx = paused_clocks(f.fx, f.fx_rates, since, moving);
     if (layer.crawl_origin >= 0.0) {
         layer.crawl_t = mds::paused_clock(f.crawl_t, since, 0.0, 0.0, moving);
@@ -540,7 +543,8 @@ bool Renderer::animated(const Layer& layer) const {
     const bool backdrop = layer.backdrop.effect != 0 &&
                           (layer.backdrop.speed != 0.0f || layer.backdrop.params[mds::backdrop_slot(4)] != 0.0f);
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
-    return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling || layer.fx_moving;
+    return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling || layer.fx_moving ||
+           scenes_moving(layer);
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
@@ -552,8 +556,12 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     }
     if (paused_) {
         settle_paused(layer);
-    } else if (layer.crawl_origin >= 0.0) {
-        layer.crawl_t += dt * layer.crawl_rate;
+    } else {
+        if (layer.crawl_origin >= 0.0) {
+            layer.crawl_t += dt * layer.crawl_rate;
+        }
+        // After a pause the scenes get up to speed again from where they stopped.
+        layer.scene_t += dt * layer.scene_speed * mds::resume_speed(last_draw_time_ - resume_time_);
     }
     // ::: effect sections: their own clocks, at their own speeds and properties.
     for (std::size_t i = 0; !paused_ && i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
@@ -1581,6 +1589,34 @@ void Renderer::set_graphics(std::uint16_t id, std::vector<mds::proto::GraphicIte
     Layer& layer = layers_[id];
     layer.graphics = std::move(items);
     layer.dirty = true;
+    for (const mds::proto::GraphicItem& g : layer.graphics) {
+        if (g.kind != mds::proto::GraphicKind::Scene) {
+            continue;
+        }
+        layer.scene_speed = g.scene_speed;
+        if (g.scene_epoch != layer.scene_epoch) {
+            // The slide was entered: its scenes start over (standing still there, if paused).
+            layer.scene_epoch = g.scene_epoch;
+            layer.scene_t = 0.0;
+            layer.pause_from.scene_t = 0.0;
+            layer.pause_from.scene_rate = 0.0;
+        }
+        break;
+    }
+}
+
+bool Renderer::scenes_moving(const Layer& layer) {
+    if (layer.scene_speed == 0.0f) {
+        return false;
+    }
+    for (const mds::proto::GraphicItem& g : layer.graphics) {
+        for (const mds::proto::ShapeInstance& s : g.shapes) {
+            if (mds::motion_is_live(s.motion, layer.scene_t)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void Renderer::draw_graphics(const Layer& layer, float width, float height) {
@@ -1652,12 +1688,20 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         pass.map[0] = fx;
         pass.map[1] = fy;
         pass.map[2] = k;
-        for (const mds::proto::ShapeInstance& s : g.shapes) {
+        for (std::size_t si = 0; si < g.shapes.size(); ++si) {
+            const mds::proto::ShapeInstance& s = g.shapes[si];
+            // Where the shape is now, on the layer's scene clock.
+            const mds::MotionPose pose =
+                mds::pose_motion(s.motion, g.scene_w, g.scene_h, layer.scene_t, static_cast<std::uint32_t>(si));
+            float clip[4];
+            for (int c = 0; c < 4; ++c) {
+                clip[c] = static_cast<float>(std::clamp(pose.clip[c], -1e5, 1e5));
+            }
             // Screen area the shape can touch: its bounds, within its clip and the scene frame.
-            const float x0 = std::max({s.bounds[0], s.clip[0], 0.0f});
-            const float y0 = std::max({s.bounds[1], s.clip[1], -overflow});
-            const float x1 = std::min({s.bounds[2], s.clip[2], g.scene_w});
-            const float y1 = std::min({s.bounds[3], s.clip[3], g.scene_h + overflow});
+            const float x0 = std::max({static_cast<float>(pose.bounds[0]), clip[0], 0.0f});
+            const float y0 = std::max({static_cast<float>(pose.bounds[1]), clip[1], -overflow});
+            const float x1 = std::min({static_cast<float>(pose.bounds[2]), clip[2], g.scene_w});
+            const float y1 = std::min({static_cast<float>(pose.bounds[3]), clip[3], g.scene_h + overflow});
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
@@ -1669,17 +1713,21 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             unpack(s.color2, pass.color2);
             const float geo0[4] = {s.x, s.y, s.x2, s.y2};
             const float geo1[4] = {s.w, s.h, s.r, s.thickness};
-            const float geo2[4] = {s.count, s.spacing, s.mark, s.belt_offset};
-            const float pose0[4] = {s.dx, s.dy, s.cos_a, s.sin_a};
-            const float pose1[4] = {s.pivot_x, s.pivot_y, s.sx != 0.0f ? s.sx : 1.0f, s.sy != 0.0f ? s.sy : 1.0f};
-            const float pose2[4] = {s.anchor_x, s.anchor_y, s.alpha, s.hue};
+            const float geo2[4] = {s.count, s.spacing, s.mark, static_cast<float>(pose.belt_offset)};
+            const float pose0[4] = {static_cast<float>(pose.dx), static_cast<float>(pose.dy),
+                                    static_cast<float>(pose.cos_a), static_cast<float>(pose.sin_a)};
+            const float pose1[4] = {static_cast<float>(pose.pivot_x), static_cast<float>(pose.pivot_y),
+                                    pose.sx != 0.0 ? static_cast<float>(pose.sx) : 1.0f,
+                                    pose.sy != 0.0 ? static_cast<float>(pose.sy) : 1.0f};
+            const float pose2[4] = {static_cast<float>(pose.anchor_x), static_cast<float>(pose.anchor_y),
+                                    static_cast<float>(pose.alpha), static_cast<float>(pose.hue)};
             std::copy_n(geo0, 4, pass.geo0);
             std::copy_n(geo1, 4, pass.geo1);
             std::copy_n(geo2, 4, pass.geo2);
             std::copy_n(pose0, 4, pass.pose0);
             std::copy_n(pose1, 4, pass.pose1);
             std::copy_n(pose2, 4, pass.pose2);
-            std::copy_n(s.clip, 4, pass.clip);
+            std::copy_n(clip, 4, pass.clip);
             pass.scale = s.scale > 0.0f ? s.scale : 1.0f;
             pass.points = s.points.data();
             pass.point_count = std::min<int>(64, static_cast<int>(s.points.size() / 2));

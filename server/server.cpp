@@ -46,10 +46,10 @@ std::string describe_peer(const sockaddr_storage& ss) {
     return "unknown";
 }
 
-void client_main(std::stop_token stop, int fd, DeckSource* source, int fps, const std::atomic<bool>* shutdown,
+void client_main(std::stop_token stop, int fd, DeckSource* source, const std::atomic<bool>* shutdown,
                      std::shared_ptr<std::atomic<bool>> finished, std::string peer) {
     {
-        GpuSession session(*source, fd, fps, shutdown);
+        GpuSession session(*source, fd, shutdown);
         session.run(stop);
     }
     ::shutdown(fd, SHUT_RDWR);
@@ -150,7 +150,7 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
 
         ClientSlot& slot = clients.emplace_back();
         slot.finished = std::make_shared<std::atomic<bool>>(false);
-        slot.thread = std::jthread(client_main, fd, &source, options.fps, &shutdown, slot.finished, peer);
+        slot.thread = std::jthread(client_main, fd, &source, &shutdown, slot.finished, peer);
         log_message(std::format("{} connected ({} active)", peer, clients.size()));
     }
 

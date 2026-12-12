@@ -97,6 +97,12 @@ private:
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
         std::vector<mds::proto::GraphicItem> graphics;
+        // ::: scene shapes are posed every frame on this clock (scene seconds). It starts over when
+        // the server's scene epoch changes (the slide was entered), and runs at scene_speed (0 in
+        // a still deck); paused, it glides to a stop like the background.
+        double scene_t = 0.0;
+        std::uint32_t scene_epoch = 0;
+        float scene_speed = 1.0f;
         mds::proto::BackdropSpec backdrop;  // as the server last sent it
         bool backdrop_set = false;         // ... if it has sent one
         // What is drawn: property values glide towards `backdrop` instead of jumping.
@@ -114,6 +120,8 @@ private:
             double bg_t = 0.0;
             double cloud_t = 0.0;
             double crawl_t = 0.0;
+            double scene_t = 0.0;
+            double scene_rate = 0.0;  // the scenes' clock glides to a stop too
             double bg_rate = 0.0;     // the background's clocks glide to a stop
             double cloud_rate = 0.0;
             EffectClock fx;           // the slide's effects, and their rates (cycle_rates)
@@ -185,6 +193,8 @@ private:
     // Pictures and scenes over the content; in an ::: effect pass (draw_group_ >= 0), only those of
     // that section.
     void draw_graphics(const Layer& layer, float width, float height);
+    // True if a ::: scene shape of the layer still moves (at its scene clock's time).
+    [[nodiscard]] static bool scenes_moving(const Layer& layer);
     // Clears `target` (w x h) and draws ops [begin, end) of the layer's list into it. If the glyph
     // atlas fills up, starts it over and draws once more; other layers are drawn again later.
     void draw_content(Layer& layer, TextureId target, int w, int h, std::size_t begin, std::size_t end,

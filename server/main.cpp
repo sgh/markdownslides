@@ -56,7 +56,6 @@ void print_usage() {
         "  -p, --port PORT        port to listen on for viewers (default 2323)\n"
         "  -b, --bind ADDRESS     address to bind (default 0.0.0.0, use :: for IPv6)\n"
         "  -m, --max-clients N    maximum simultaneous viewers (default 64)\n"
-        "  -f, --fps N            animation frame rate (default 30)\n"
         "  -l, --local            preview: serve on this machine only and open the viewer;\n"
         "                         arguments after -- go to the viewer (e.g. -- --fullscreen)\n"
         "  -c, --check            parse the deck, list slides and warnings, then exit\n"
@@ -99,10 +98,6 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.server.bind_address = argv[++i];
         } else if ((a == "-m" || a == "--max-clients") && has_value) {
             if (!mds::parse_number_in(std::string_view(argv[++i]), 1, 100000, o.server.max_clients)) {
-                return false;
-            }
-        } else if ((a == "-f" || a == "--fps") && has_value) {
-            if (!mds::parse_number_in(std::string_view(argv[++i]), 1, 120, o.server.fps)) {
                 return false;
             }
         } else if (a == "-l" || a == "--local") {

@@ -25,7 +25,7 @@ namespace mds {
 // transitions. The viewer only draws what it is sent (see protocol.hpp).
 class GpuSession {
 public:
-    GpuSession(DeckSource& source, int fd, int fps, const std::atomic<bool>* shutdown);
+    GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown);
     void run(std::stop_token stop);
 
 private:
@@ -63,7 +63,6 @@ private:
     bool flush();
 
     int fd_;
-    int fps_;
     const std::atomic<bool>* shutdown_;
     Presenter presenter_;
     StageDirector stage_;

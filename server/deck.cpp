@@ -1087,7 +1087,7 @@ void BodyParser::parse_scene(const std::vector<std::u32string>& lines, std::size
         } else if (key == "height" || key == "h") {
             valid = parse_dimension(value, b.height);
         } else if (!apply_scene_header(key, value, scene, valid)) {
-            warn(start, std::format("unknown parameter '{}' for ::: scene (expected size=, background=, fps=, width=, height=)", key));
+            warn(start, std::format("unknown parameter '{}' for ::: scene (expected size=, background=, width=, height=)", key));
             continue;
         }
         if (!valid) {

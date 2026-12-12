@@ -71,7 +71,6 @@ mdslides-server --export out talk.md -- --size 1920x1080  # every slide as out/s
 | `-p, --port` | port for viewers (default 2323) |
 | `-b, --bind` | bind address (default `0.0.0.0`) |
 | `-m, --max-clients` | simultaneous viewers (default 64) |
-| `-f, --fps` | animation frame rate (default 30) |
 | `-l, --local` | serve on 127.0.0.1 only (a free port) and open `mdslides-view` on it; closing the viewer stops the server. Arguments after `--` go to the viewer |
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
 | `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
@@ -404,11 +403,13 @@ vector image is enlarged to fill the space it is given. Paths are relative to th
 A `::: scene` block is a small vector drawing whose shapes can move continuously:
 conveyor belts, wheels, gears, swinging arms, bouncing balls. Shapes are drawn in order
 (later ones on top), scaled to fit the slide and anti-aliased. The viewer draws them as true
-vector shapes at screen resolution (4×4 supersampled per pixel); the server sends only each
-shape's pose for the current frame.
+vector shapes at screen resolution (4×4 supersampled per pixel), and moves them itself on every
+frame, at the display's refresh rate: the server sends each shape and how it moves once.
+Positions, sizes and speeds are in the scene's own units (`size=WxH`), not screen pixels: the
+drawing scales with the slide, whatever the window's resolution.
 
 ```text
-::: scene size=200x70 fps=20
+::: scene size=200x70
 belt   x1=30 y1=44 x2=170 y2=44 r=12 thickness=3 speed=25 color=#5f5f5f marks=#bcbcbc
 wheel  x=30  y=44 r=10 spokes=6 speed=25 color=silver hub=orange
 wheel  x=170 y=44 r=10 spokes=6 speed=25 color=silver hub=orange
@@ -418,8 +419,8 @@ circle x=20  y=56 r=8 color=red bounce=36 period=1
 ```
 
 **Header:** `size=WxH` is the drawing's coordinate space (default 160x60), `background=`
-fills it (default: transparent, showing the slide), `fps=` sets how often it updates (default
-20; lower it to save bandwidth), and `width=`/`height=` size it on screen like images. By
+fills it (default: transparent, showing the slide), and `width=`/`height=` size it on screen
+like images. By
 default a scene fills the width and the height left over by the rest of the slide. `width=full`
 spans the whole slide, past its margins, edge to edge: shapes moving across it (`move=` with
 `wrap=`) enter and leave at the screen's edges.

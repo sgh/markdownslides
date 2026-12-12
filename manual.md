@@ -662,10 +662,12 @@ individual emoji.
 
 ## 14. Animated scenes
 
-A `::: scene` block is a small vector drawing whose shapes move continuously.
+A `::: scene` block is a small vector drawing whose shapes move continuously, at the display's
+refresh rate. Every position, size and speed is in the scene's own units (`size=WxH`): the drawing
+scales with the slide, so it looks the same at any window size or resolution.
 
 ```text
-::: scene size=200x70 fps=20
+::: scene size=200x70
 belt   x1=30 y1=44 x2=170 y2=44 r=12 thickness=3 speed=25 color=#5f5f5f marks=#bcbcbc
 wheel  x=30  y=44 r=10 spokes=6 speed=25 color=silver hub=orange
 wheel  x=170 y=44 r=10 spokes=6 speed=25 color=silver hub=orange
@@ -680,7 +682,6 @@ circle x=20  y=56 r=8 color=red bounce=36 period=1
 |---|---|---|
 | `size=WxH` | `160x60` | the drawing's coordinate space |
 | `background=` | transparent | a colour filling the drawing |
-| `fps=` | 20 | how often it updates (lower saves bandwidth) |
 | `width=` / `height=` | fill | size on the slide, like images |
 | `width=full` | | edge to edge across the whole slide, past its margins: shapes moving across enter and leave at the screen's edges |
 
@@ -695,7 +696,7 @@ takes `color=` (default: the theme's text colour).
 | `circle` | `x y r` (centre, radius); `thickness=` for a ring |
 | `wheel` | `x y r`, `spokes=5`, `rim=` thickness, `hub=` colour |
 | `gear` | `x y r`, `teeth=12`, `hole=` colour (default: see-through) |
-| `belt` | `x1 y1 x2 y2` pulley centres, `r` pulley radius, `thickness=2`, `speed=` px/s, `marks=` colour, `spacing=8`, `mark=3` |
+| `belt` | `x1 y1 x2 y2` pulley centres, `r` pulley radius, `thickness=2`, `speed=` units/s, `marks=` colour, `spacing=8`, `mark=3` |
 | `line` | `x1 y1 x2 y2`, `thickness=1` |
 | `poly` | `points=x,y;x,y;x,y` |
 | `text` | `x y text="LABEL" scale=1` (block font: letters, digits, punctuation) |
@@ -708,10 +709,10 @@ Any shape, combined freely. Positive rotation is clockwise.
 | Parameter | Effect |
 |---|---|
 | `rotate=` / `spin=` deg/s, `rpm=` | continuous rotation about the shape's centre or `pivot=x,y` |
-| `speed=` (wheel, gear) | rim speed in px/s; matches a belt with the same `speed=` |
+| `speed=` (wheel, gear) | rim speed in units/s; matches a belt with the same `speed=` |
 | `angle=` | fixed starting rotation in degrees |
 | `swing=a,b` | rocks between two angles |
-| `move=vx,vy` | constant velocity in px/s; wraps around the scene, or only within `wrap=from,to` |
+| `move=vx,vy` | constant velocity in units/s; wraps around the scene, or only within `wrap=from,to` |
 | `to=x,y` | travels to a point and back; `mode=bounce` (default), `loop` or `once` |
 | `path=x,y;x,y;…` | like `to=`, along a route |
 | `ease=` | for `to`/`path`: `smooth` (default), `linear`, `in`, `out`, `back`, `elastic`, `bounce` |

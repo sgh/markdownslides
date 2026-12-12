@@ -68,7 +68,6 @@ struct Graphic {
     double w = 0.0;
     double h = 0.0;
     Color ink = kDefaultColor;  // theme text colour (scene shapes without a colour)
-    double t = 0.0;             // seconds since the slide appeared (scene animation clock)
 };
 
 }  // namespace mds

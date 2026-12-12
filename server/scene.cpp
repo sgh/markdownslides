@@ -2,7 +2,6 @@
 
 #include "deck.hpp"
 #include "font.hpp"
-#include "hash.hpp"
 #include "parse.hpp"
 
 #include <algorithm>
@@ -252,16 +251,6 @@ bool apply_element_key(SceneElement& e, const std::string& key, const std::strin
 // ---------------------------------------------------------------------------------------------
 // Rendering
 
-double pmod(double a, double m) {
-    const double r = std::fmod(a, m);
-    return r < 0.0 ? r + m : r;
-}
-
-double smooth(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 struct Box {
     double x0 = 0.0;
     double y0 = 0.0;
@@ -310,222 +299,6 @@ Box rest_bounds(const SceneElement& e) {
             break;
     }
     return b;
-}
-
-bool rotates(const SceneElement& e) {
-    return e.spin != 0.0 || e.swinging || e.angle != 0.0;
-}
-
-double ease_out_bounce(double x) {
-    constexpr double n = 7.5625;
-    constexpr double d = 2.75;
-    if (x < 1.0 / d) {
-        return n * x * x;
-    }
-    if (x < 2.0 / d) {
-        x -= 1.5 / d;
-        return n * x * x + 0.75;
-    }
-    if (x < 2.5 / d) {
-        x -= 2.25 / d;
-        return n * x * x + 0.9375;
-    }
-    x -= 2.625 / d;
-    return n * x * x + 0.984375;
-}
-
-double apply_ease(Ease ease, double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    switch (ease) {
-        case Ease::Auto:
-        case Ease::Smooth: return smooth(x);
-        case Ease::Linear: return x;
-        case Ease::In: return x * x;
-        case Ease::Out: return 1.0 - (1.0 - x) * (1.0 - x);
-        case Ease::Back: {
-            constexpr double c = 1.70158;
-            const double k = x - 1.0;
-            return 1.0 + (c + 1.0) * k * k * k + c * k * k;
-        }
-        case Ease::Elastic:
-            if (x <= 0.0 || x >= 1.0) {
-                return x;
-            }
-            return std::pow(2.0, -10.0 * x) * std::sin((x * 10.0 - 0.75) * 2.0 * kPi / 3.0) + 1.0;
-        case Ease::Bounce: return ease_out_bounce(x);
-    }
-    return x;
-}
-
-// Point at fraction f (0..1, may overshoot slightly with back/elastic easing) along a polyline.
-Point path_point(const std::vector<Point>& path, double f) {
-    double total = 0.0;
-    for (std::size_t i = 1; i < path.size(); ++i) {
-        total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-    }
-    if (total <= 0.0) {
-        return path.front();
-    }
-    if (f <= 0.0 || f >= 1.0) {
-        // Extrapolate along the first / last segment so overshooting eases stay smooth.
-        const std::size_t a = f <= 0.0 ? 0 : path.size() - 2;
-        const Point& p0 = path[a];
-        const Point& p1 = path[a + 1];
-        const double len = std::hypot(p1.x - p0.x, p1.y - p0.y);
-        const double over = (f <= 0.0 ? f : f - 1.0) * total;
-        const Point& base = f <= 0.0 ? p0 : p1;
-        return len > 0.0 ? Point{base.x + (p1.x - p0.x) / len * over, base.y + (p1.y - p0.y) / len * over} : base;
-    }
-    double want = f * total;
-    for (std::size_t i = 1; i < path.size(); ++i) {
-        const double len = std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-        if (want <= len || i + 1 == path.size()) {
-            const double k = len > 0.0 ? want / len : 0.0;
-            return Point{path[i - 1].x + (path[i].x - path[i - 1].x) * k, path[i - 1].y + (path[i].y - path[i - 1].y) * k};
-        }
-        want -= len;
-    }
-    return path.back();
-}
-
-// An element's pose at one moment: scale about an anchor, rotation about a pivot, translation,
-// plus opacity and hue changes.
-struct Placed {
-    const SceneElement* e = nullptr;
-    double dx = 0.0;
-    double dy = 0.0;
-    double c = 1.0;  // cos / sin of the rotation
-    double s = 0.0;
-    Point pivot;
-    double sx = 1.0;  // scale factors and the point they scale about
-    double sy = 1.0;
-    Point anchor;
-    double alpha = 1.0;
-    double hue = 0.0;  // degrees
-    Box bounds;  // world-space bounding box, for culling
-    Box clip;    // world-space area the element may draw in
-    double t = 0.0;
-};
-
-Placed place(const SceneElement& e, const Scene& scene, double t_slide, std::uint32_t index) {
-    Placed p;
-    p.e = &e;
-    const double t = std::max(0.0, t_slide - e.delay) + e.phase;
-    p.t = t;
-    const double cycle = t / e.period;
-    const double wave_angle = 2.0 * kPi * cycle;
-    const Box rest = rest_bounds(e);
-    p.pivot = e.has_pivot ? e.pivot : Point{(rest.x0 + rest.x1) / 2.0, (rest.y0 + rest.y1) / 2.0};
-    p.anchor = p.pivot;
-
-    double theta = e.angle + e.spin * t;
-    if (e.swinging) {
-        const double f = 0.5 - 0.5 * std::cos(wave_angle);
-        theta += e.swing_from + (e.swing_to - e.swing_from) * f;
-    }
-    p.c = std::cos(theta * kDegToRad);
-    p.s = std::sin(theta * kDegToRad);
-
-    if (e.path.size() >= 2) {
-        double f = 0.0;
-        switch (e.mode) {
-            case MoveMode::Loop: f = apply_ease(e.ease == Ease::Auto ? Ease::Linear : e.ease, pmod(cycle, 1.0)); break;
-            case MoveMode::Bounce: {
-                const double k = pmod(cycle, 2.0);
-                f = apply_ease(e.ease, k < 1.0 ? k : 2.0 - k);
-                break;
-            }
-            case MoveMode::Once: f = apply_ease(e.ease, cycle); break;
-        }
-        const Point at = path_point(e.path, f);
-        p.dx += at.x - e.x;
-        p.dy += at.y - e.y;
-    }
-    if (e.jump > 0.0) {
-        // A hop per period: parabolic height, squashed on landing and stretched in flight.
-        const double f = pmod(cycle, 1.0);
-        p.dy -= e.jump * 4.0 * f * (1.0 - f);
-        if (e.squash > 0.0) {
-            constexpr double kContact = 0.12;
-            const double g = std::min(f, 1.0 - f);
-            double k = 0.0;
-            if (g < kContact) {
-                k = e.squash * (1.0 - g / kContact);
-            } else {
-                k = -0.4 * e.squash * std::abs(1.0 - 2.0 * f) * smooth((g - kContact) / kContact);
-            }
-            p.sy = 1.0 - k;
-            p.sx = 1.0 + 0.8 * k;
-            p.anchor = Point{(rest.x0 + rest.x1) / 2.0, rest.y1};  // squash onto the ground
-        }
-    }
-    if (e.pulse > 0.0) {
-        const double k = 1.0 + e.pulse * std::sin(wave_angle);
-        p.sx *= k;
-        p.sy *= k;
-    }
-    if (e.orbit != 0.0) {
-        p.dx += e.orbit * std::cos(wave_angle);
-        p.dy += e.orbit * std::sin(wave_angle);
-    }
-    if (e.wave != 0.0) {
-        p.dy += e.wave * std::sin(wave_angle);
-    }
-    if (e.shake > 0.0) {
-        const std::uint32_t tick = static_cast<std::uint32_t>(t * 30.0);
-        p.dx += e.shake * (2.0 * hash01(index, tick, 1) - 1.0);
-        p.dy += e.shake * (2.0 * hash01(index, tick, 2) - 1.0);
-    }
-    if (e.fading) {
-        p.alpha = e.fade_min + (1.0 - e.fade_min) * (0.5 + 0.5 * std::cos(wave_angle));
-    }
-    p.hue = e.hue * t;
-
-    // Bounds: scaled rest box, then (if rotating) the circle it sweeps around the pivot.
-    Box b{p.anchor.x + (rest.x0 - p.anchor.x) * p.sx, p.anchor.y + (rest.y0 - p.anchor.y) * p.sy,
-          p.anchor.x + (rest.x1 - p.anchor.x) * p.sx, p.anchor.y + (rest.y1 - p.anchor.y) * p.sy};
-    if (rotates(e)) {
-        double rad = 0.0;
-        const double xs[2] = {b.x0, b.x1};
-        const double ys[2] = {b.y0, b.y1};
-        for (double x : xs) {
-            for (double y : ys) {
-                rad = std::max(rad, std::hypot(x - p.pivot.x, y - p.pivot.y));
-            }
-        }
-        b = Box{p.pivot.x - rad, p.pivot.y - rad, p.pivot.x + rad, p.pivot.y + rad};
-    }
-    // Constant velocity wraps around: leaving one edge re-enters at the opposite one. The span is
-    // the scene, or `wrap=from,to` along the motion axis (x when moving horizontally), in which
-    // case the element is clipped to that span so it slides in and out smoothly.
-    p.clip = Box{-kMaxCoordinate, -kMaxCoordinate, kMaxCoordinate, kMaxCoordinate};
-    const bool wrap_x = e.has_wrap && e.vx != 0.0;
-    const bool wrap_y = e.has_wrap && e.vx == 0.0 && e.vy != 0.0;
-    if (e.vx != 0.0) {
-        const double lo = wrap_x ? e.wrap_from : 0.0;
-        const double hi = wrap_x ? e.wrap_to : scene.width;
-        const double ew = b.x1 - b.x0;
-        const double nx = lo - ew + pmod(b.x0 + p.dx - (lo - ew) + e.vx * t, hi - lo + ew);
-        p.dx = nx - b.x0;
-        if (wrap_x) {
-            p.clip.x0 = lo;
-            p.clip.x1 = hi;
-        }
-    }
-    if (e.vy != 0.0) {
-        const double lo = wrap_y ? e.wrap_from : 0.0;
-        const double hi = wrap_y ? e.wrap_to : scene.height;
-        const double eh = b.y1 - b.y0;
-        const double ny = lo - eh + pmod(b.y0 + p.dy - (lo - eh) + e.vy * t, hi - lo + eh);
-        p.dy = ny - b.y0;
-        if (wrap_y) {
-            p.clip.y0 = lo;
-            p.clip.y1 = hi;
-        }
-    }
-    p.bounds = Box{std::max(b.x0 + p.dx, p.clip.x0), std::max(b.y0 + p.dy, p.clip.y0),
-                   std::min(b.x1 + p.dx, p.clip.x1), std::min(b.y1 + p.dy, p.clip.y1)};
-    return p;
 }
 
 // Rotates the hue of a colour by `degrees` (HSV space).
@@ -627,7 +400,7 @@ bool parse_scene_element(std::u32string_view line, SceneElement& e, std::vector<
         e.squash = e.jump > 0.0 ? 0.25 : 0.0;
     }
     if (e.surface_speed != 0.0 && is_round(e.kind)) {
-        // Rim speed in px/s -> degrees per second, so a wheel can match a belt's speed exactly.
+        // Rim speed in units/s -> degrees per second, so a wheel can match a belt's speed exactly.
         e.spin += e.surface_speed / e.r * 180.0 / kPi;
     }
     return true;
@@ -644,14 +417,6 @@ bool apply_scene_header(std::string_view key, std::string_view value, Scene& sce
         if (valid) {
             scene.width = static_cast<int>(w);
             scene.height = static_cast<int>(h);
-        }
-        return true;
-    }
-    if (key == "fps") {
-        double fps = 0.0;
-        valid = parse_coord(value, fps) && fps >= 1.0 && fps <= 60.0;
-        if (valid) {
-            scene.fps = fps;
         }
         return true;
     }
@@ -681,52 +446,47 @@ void finish_scene_images(Scene& scene) {
     }
 }
 
-bool scene_is_live(const Scene& scene, double t) {
-    for (const SceneElement& e : scene.elements) {
-        if (e.spin != 0.0 || e.swinging || e.vx != 0.0 || e.vy != 0.0 || e.jump > 0.0 || e.pulse > 0.0 ||
-            e.orbit != 0.0 || e.wave != 0.0 || e.shake > 0.0 || e.fading || e.hue != 0.0 ||
-            (e.kind == ShapeKind::Belt && e.belt_speed != 0.0 && e.mark > 0.0)) {
-            return true;
-        }
-        if (e.path.size() >= 2 && (e.mode != MoveMode::Once || t + e.phase < e.delay + e.period)) {
-            return true;
-        }
+ShapeMotion shape_motion(const SceneElement& e) {
+    ShapeMotion m;
+    const Box rest = rest_bounds(e);
+    m.rest[0] = rest.x0;
+    m.rest[1] = rest.y0;
+    m.rest[2] = rest.x1;
+    m.rest[3] = rest.y1;
+    m.x = e.x;
+    m.y = e.y;
+    m.has_pivot = e.has_pivot;
+    m.pivot_x = e.pivot.x;
+    m.pivot_y = e.pivot.y;
+    m.angle = e.angle;
+    m.spin = e.spin;
+    m.swinging = e.swinging;
+    m.swing_from = e.swing_from;
+    m.swing_to = e.swing_to;
+    m.vx = e.vx;
+    m.vy = e.vy;
+    m.has_wrap = e.has_wrap;
+    m.wrap_from = e.wrap_from;
+    m.wrap_to = e.wrap_to;
+    for (const Point& point : e.path) {
+        m.path.push_back(MotionPoint{point.x, point.y});
     }
-    return false;
-}
-
-std::vector<ElementPose> pose_scene(const Scene& scene, double t) {
-    std::vector<ElementPose> out;
-    std::uint32_t index = 0;
-    for (const SceneElement& e : scene.elements) {
-        if (e.kind == ShapeKind::Image && !e.image) {
-            continue;
-        }
-        const Placed p = place(e, scene, t, index++);
-        ElementPose pose;
-        pose.element = &e;
-        pose.dx = p.dx;
-        pose.dy = p.dy;
-        pose.cos_a = p.c;
-        pose.sin_a = p.s;
-        pose.pivot = p.pivot;
-        pose.sx = p.sx;
-        pose.sy = p.sy;
-        pose.anchor = p.anchor;
-        pose.alpha = p.alpha;
-        pose.hue = p.hue;
-        pose.clip[0] = p.clip.x0;
-        pose.clip[1] = p.clip.y0;
-        pose.clip[2] = p.clip.x1;
-        pose.clip[3] = p.clip.y1;
-        pose.bounds[0] = p.bounds.x0;
-        pose.bounds[1] = p.bounds.y0;
-        pose.bounds[2] = p.bounds.x1;
-        pose.bounds[3] = p.bounds.y1;
-        pose.t = p.t;
-        out.push_back(pose);
-    }
-    return out;
+    m.mode = e.mode;
+    m.ease = e.ease;
+    m.period = e.period;
+    m.delay = e.delay;
+    m.phase = e.phase;
+    m.jump = e.jump;
+    m.squash = std::max(0.0, e.squash);
+    m.pulse = e.pulse;
+    m.orbit = e.orbit;
+    m.wave = e.wave;
+    m.shake = e.shake;
+    m.fading = e.fading;
+    m.fade_min = e.fade_min;
+    m.hue = e.hue;
+    m.belt_speed = e.kind == ShapeKind::Belt && e.mark > 0.0 ? e.belt_speed : 0.0;
+    return m;
 }
 
 Rgba element_color(const SceneElement& e, Rgba ink) {

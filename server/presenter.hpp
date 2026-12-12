@@ -53,6 +53,7 @@ public:
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
     [[nodiscard]] int slide_count() const;
     [[nodiscard]] int index() const noexcept { return index_; }
+    [[nodiscard]] std::uint32_t scene_epoch() const noexcept { return scene_epoch_; }
 
     // True if the next compose_rich() would differ from the last one (navigation, animation, live
     // content).
@@ -99,14 +100,9 @@ private:
     bool paused_ = false;
     double pause_time_ = 0.0;     // when the pause began (or the slide was entered while paused)
     double pause_slide_t_ = 0.0;  // the slide's time then
-    // Scenes slow down to a stop when paused and pick up speed again on play, so after a pause
-    // they run on a clock of their own (scene_time) rather than the slide's.
-    bool scene_resumed_ = false;    // a pause on this slide has ended
-    double scene_rest_ = 0.0;       // where the scenes stopped
-    double resume_time_ = 0.0;      // when play began again
-    double pause_scene_t_ = 0.0;    // the scenes' time when the pause began ...
-    double pause_scene_rate_ = 1.0; // ... and their speed then
-    [[nodiscard]] double scene_time(double t) const;
+    // Counts slide entries: the viewer starts the slide's scenes over when it changes (it runs
+    // their clock, and slows it to a stop on pause).
+    std::uint32_t scene_epoch_ = 0;
     std::uint64_t generation_ = 0;
     std::chrono::steady_clock::time_point epoch_;
 

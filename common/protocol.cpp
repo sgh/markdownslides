@@ -315,6 +315,50 @@ bool inflate(std::string_view data, std::size_t raw_size, std::string& out) {
            len == raw_size;
 }
 
+template <class IO, class M>
+void motion_fields(IO& io, M& m) {
+    for (auto& v : m.rest) {
+        io.vf(v);
+    }
+    io.vf(m.x);
+    io.vf(m.y);
+    io.v8(m.has_pivot);
+    io.vf(m.pivot_x);
+    io.vf(m.pivot_y);
+    io.vf(m.angle);
+    io.vf(m.spin);
+    io.v8(m.swinging);
+    io.vf(m.swing_from);
+    io.vf(m.swing_to);
+    io.vf(m.vx);
+    io.vf(m.vy);
+    io.v8(m.has_wrap);
+    io.vf(m.wrap_from);
+    io.vf(m.wrap_to);
+    std::uint32_t n = static_cast<std::uint32_t>(std::min<std::size_t>(m.path.size(), 0xFFFF));
+    io.v16(n);
+    io.sized(m.path, n);
+    for (std::uint32_t i = 0; i < n && io.ok(); ++i) {
+        io.vf(m.path[i].x);
+        io.vf(m.path[i].y);
+    }
+    io.v8(m.mode);
+    io.v8(m.ease);
+    io.vf(m.period);
+    io.vf(m.delay);
+    io.vf(m.phase);
+    io.vf(m.jump);
+    io.vf(m.squash);
+    io.vf(m.pulse);
+    io.vf(m.orbit);
+    io.vf(m.wave);
+    io.vf(m.shake);
+    io.v8(m.fading);
+    io.vf(m.fade_min);
+    io.vf(m.hue);
+    io.vf(m.belt_speed);
+}
+
 template <class IO, class S>
 void shape_fields(IO& io, S& s) {
     io.v8(s.kind);
@@ -331,27 +375,9 @@ void shape_fields(IO& io, S& s) {
     io.vf(s.count);
     io.vf(s.spacing);
     io.vf(s.mark);
-    io.vf(s.belt_offset);
     io.vf(s.scale);
     io.v32(s.bitmap);
-    io.vf(s.dx);
-    io.vf(s.dy);
-    io.vf(s.cos_a);
-    io.vf(s.sin_a);
-    io.vf(s.pivot_x);
-    io.vf(s.pivot_y);
-    io.vf(s.sx);
-    io.vf(s.sy);
-    io.vf(s.anchor_x);
-    io.vf(s.anchor_y);
-    io.vf(s.alpha);
-    io.vf(s.hue);
-    for (auto& f : s.clip) {
-        io.vf(f);
-    }
-    for (auto& f : s.bounds) {
-        io.vf(f);
-    }
+    motion_fields(io, s.motion);
     std::uint32_t pairs = static_cast<std::uint32_t>(std::min<std::size_t>(s.points.size() / 2, 0xFFFF));
     io.v16(pairs);
     io.sized(s.points, pairs * 2);
@@ -694,6 +720,8 @@ void graphic_fields(IO& io, G& g) {
     for (std::uint32_t k = 0; k < n && io.ok(); ++k) {
         shape_fields(io, g.shapes[k]);
     }
+    io.v32(g.scene_epoch);
+    io.vf(g.scene_speed);
 }
 
 std::string graphics(std::uint16_t layer, const std::vector<GraphicItem>& items) {

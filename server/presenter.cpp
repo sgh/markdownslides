@@ -128,9 +128,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         slide_start_ = t;
         pause_time_ = t;  // paused: the new slide is at its start already
         pause_slide_t_ = 0.0;
-        pause_scene_t_ = 0.0;  // ... and its scenes stand still there
-        pause_scene_rate_ = 0.0;
-        scene_resumed_ = false;
+        ++scene_epoch_;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
         animation_start_ = t + (animate ? duration : 0.0);
         animation_base_step_ = -1;
@@ -145,33 +143,14 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
     dirty_ = true;
 }
 
-double Presenter::scene_time(double t) const {
-    if (paused_) {
-        bool moving = false;
-        return paused_glide(pause_scene_t_, t - pause_time_, pause_scene_rate_, moving);
-    }
-    if (!scene_resumed_) {
-        return std::max(0.0, t - slide_start_);
-    }
-    // Picking up speed evenly over kPauseGlideTime, then at full speed.
-    const double x = std::max(0.0, t - resume_time_);
-    const double d = kPauseGlideTime;
-    return scene_rest_ + (x < d ? x * x / (2.0 * d) : x - 0.5 * d);
-}
-
 void Presenter::toggle_pause() {
     const double t = now();
     if (!paused_) {
-        pause_scene_t_ = scene_time(t);
-        pause_scene_rate_ = scene_resumed_ ? resume_speed(t - resume_time_) : 1.0;
         paused_ = true;
         pause_time_ = t;
         pause_slide_t_ = std::max(0.0, t - slide_start_);
     } else {
-        // Frame animations are back at their start, scenes stopped where they are: play on.
-        scene_rest_ = scene_time(t);
-        scene_resumed_ = true;
-        resume_time_ = t;
+        // Frame animations are back at their start: play on.
         paused_ = false;
         slide_start_ = t;
         step_shown_at_ = t;  // a pending auto-step counts from now
@@ -456,8 +435,7 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
         slide_t = pause_slide_t_;
         pause_since = t_now - pause_time_;
     }
-    const double scene_t = deck_->still ? 0.0 : scene_time(t_now);
-    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since, scene_t);
+    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since);
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
