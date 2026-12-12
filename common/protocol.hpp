@@ -107,9 +107,17 @@ public:
     void u32(std::uint32_t v);
     void i32(std::int32_t v) { u32(static_cast<std::uint32_t>(v)); }
     void f32(double v);
-    void vec3(Vec3 v);
-    void pose(const Pose& p);
     void bytes(std::string_view b) { out_.append(b); }
+    // Field methods, the same as Reader's: a template in protocol.cpp lists a structure's fields
+    // once, and with a Writer it writes them, with a Reader it reads into them.
+    static constexpr bool kReading = false;
+    template <class T> void v8(const T& v) { u8(static_cast<std::uint32_t>(v)); }
+    template <class T> void v16(const T& v) { u16(static_cast<std::uint32_t>(v)); }
+    template <class T> void v32(const T& v) { u32(static_cast<std::uint32_t>(v)); }
+    template <class T> void vi32(const T& v) { i32(static_cast<std::int32_t>(v)); }
+    template <class T> void vf(const T& v) { f32(static_cast<double>(v)); }
+    template <class V> void sized(const V&, std::uint32_t) {}
+    [[nodiscard]] bool ok() const { return true; }
     [[nodiscard]] const std::string& data() const { return out_; }
     std::string& data() { return out_; }
 
@@ -126,12 +134,25 @@ public:
     std::uint32_t u32();
     std::int32_t i32() { return static_cast<std::int32_t>(u32()); }
     double f32();
-    Vec3 vec3();
-    Pose pose();
     std::string_view rest();
     std::string_view take(std::size_t n);
     [[nodiscard]] bool ok() const { return ok_; }
     [[nodiscard]] std::size_t remaining() const { return data_.size() - pos_; }
+    // Field methods (see Writer).
+    static constexpr bool kReading = true;
+    template <class T> void v8(T& v) { v = static_cast<T>(u8()); }
+    template <class T> void v16(T& v) { v = static_cast<T>(u16()); }
+    template <class T> void v32(T& v) { v = static_cast<T>(u32()); }
+    template <class T> void vi32(T& v) { v = static_cast<T>(i32()); }
+    template <class T> void vf(T& v) { v = static_cast<T>(f32()); }
+    // Gives `v` `n` elements; each takes at least a byte, so more than remain means bad data.
+    template <class V> void sized(V& v, std::uint32_t n) {
+        if (n > remaining()) {
+            ok_ = false;
+            n = 0;
+        }
+        v.resize(n);
+    }
 
 private:
     std::string_view data_;
