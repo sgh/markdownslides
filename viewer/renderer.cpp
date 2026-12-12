@@ -901,7 +901,7 @@ void push_rect_on_plane(std::vector<float>& v, const CrawlPlane& c, float x, flo
 
 namespace {
 
-// A glyph's quad with its transparent border (TextAtlas::kGlyphBorder), so its edges filter
+// A glyph's quad with its transparent border (TextAtlas::kQuadBorder), so its edges filter
 // cleanly when it is scaled or placed between pixels: the corners in layer pixels around the pen
 // position (x, y) at `f` layer pixels per atlas pixel, and the matching atlas coordinates.
 struct GlyphQuad {
@@ -910,7 +910,7 @@ struct GlyphQuad {
 };
 
 GlyphQuad glyph_quad(const TextAtlas::Glyph& g, float x, float y, float f) {
-    const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
+    const float bd = static_cast<float>(TextAtlas::kQuadBorder);
     const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
     GlyphQuad q;
     q.x0 = x + (g.left - bd) * f;

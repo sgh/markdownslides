@@ -34,26 +34,20 @@ vec4 blurred(vec2 uv, float lod) {
 
 // The content blurred like blurred(uv, lod), but steady when the content moves: one coarse mip
 // level sampled at a point shifts its weight from texel to texel as text slides across the
-// texel grid, which makes a glow on moving text (a crawl, a marquee) pulse. Here nine samples of
-// a level 1.5 finer (texels about a third the size), the centre and a ring, cover the same width.
+// texel grid, which makes a glow on moving text (a crawl, a marquee) pulse. Here seven samples of
+// a level finer (texels half the size), the centre and a ring, cover the same width. Each is
+// B-spline filtered (bspline_level): bilinear samples of the box-filtered levels show their texel
+// edges as faint seams and squares around text, which a strong glow makes plain to see.
 vec4 steady_blurred(vec2 uv, float lod) {
     float top = u_top_level;
     float l = clamp(lod + log2(u_res), 0.0, top);
-    float fine = max(l - 2.0, 0.0);
-    // Radius of the outer ring in texture coordinates: about the blur width of level l.
-    vec2 r = 0.9 * exp2(l) / vec2(textureSize(u_content, 0));
-    // The centre, 6 samples at half the radius and 10 on the rim, weighted like a Gaussian.
-    vec4 sum = textureLod(u_content, uv, fine);
-    float total = 1.0;
+    float fine = floor(max(l - 1.0, 0.0));
+    // Radius of the ring in texture coordinates: about the blur width of level l.
+    vec2 r = 0.6 * exp2(l) / vec2(textureSize(u_content, 0));
+    vec4 sum = bspline_level(uv, fine);
     for (int i = 0; i < 6; ++i) {
         float a = float(i) * 1.047198;
-        sum += textureLod(u_content, uv + vec2(cos(a), sin(a)) * r * 0.5, fine) * 0.72;
+        sum += bspline_level(uv + vec2(cos(a), sin(a)) * r, fine);
     }
-    total += 6.0 * 0.72;
-    for (int i = 0; i < 10; ++i) {
-        float a = float(i) * 0.628319 + 0.314159;
-        sum += textureLod(u_content, uv + vec2(cos(a), sin(a)) * r, fine) * 0.28;
-    }
-    total += 10.0 * 0.28;
-    return sum / total;
+    return sum / 7.0;
 }

@@ -47,9 +47,12 @@ private:
 class TextAtlas {
 public:
     static constexpr int kSize = 4096;
-    // Transparent pixels kept around every glyph (Glyph::x/y/w/h are the glyph's own); quads
-    // include them, so filtering at the glyph's edge only ever reads this border.
-    static constexpr int kGlyphBorder = 1;
+    // Transparent pixels kept around every glyph (Glyph::x/y/w/h are the glyph's own). Quads
+    // include kQuadBorder of them, one less: a glyph drawn scaled or between pixels filters up to
+    // half a texel past its quad, and that must still be this border, not what lies beyond it (the
+    // texture is not cleared when the atlas is reset, so it may be part of an old glyph).
+    static constexpr int kGlyphBorder = 2;
+    static constexpr int kQuadBorder = 1;
 
     struct Glyph {
         int x = 0;  // position in the atlas
