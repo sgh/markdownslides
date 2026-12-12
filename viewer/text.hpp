@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu.hpp"
+
 #include <cstdint>
 #include <map>
 #include <string>
@@ -40,7 +42,7 @@ private:
     std::uint32_t generation_ = 1;  // changes whenever fonts change (glyph caches are stale)
 };
 
-// One OpenGL texture of glyph images, packed in shelves. Outline glyphs are stored as white with
+// One texture of glyph images, packed in shelves. Outline glyphs are stored as white with
 // coverage in alpha; colour glyphs (emoji) as premultiplied RGBA.
 class TextAtlas {
 public:
@@ -68,14 +70,17 @@ public:
     // and redraw everything.
     bool glyph(FontStore& fonts, int font, char32_t ch, int px, Glyph& out);
     void reset();
-    void release();  // deletes the texture (needs the GL context)
-    [[nodiscard]] unsigned texture() const noexcept { return tex_; }
+    // The device its texture lives on; set before the first glyph().
+    void attach(GpuDevice& device) noexcept { device_ = &device; }
+    void release();  // deletes the texture (while the device is alive)
+    [[nodiscard]] TextureId texture() const noexcept { return tex_; }
 
 private:
     bool place(int w, int h, int& x, int& y);
     void ensure_texture();
 
-    unsigned tex_ = 0;
+    GpuDevice* device_ = nullptr;
+    TextureId tex_ = 0;
     int shelf_y_ = 0;
     int shelf_h_ = 0;
     int cursor_x_ = 0;

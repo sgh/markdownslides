@@ -2,9 +2,6 @@
 
 #include "protocol.hpp"
 
-#define GL_GLEXT_PROTOTYPES 1
-#include <GL/glcorearb.h>
-
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -106,10 +103,10 @@ TextAtlas::~TextAtlas() {
 }
 
 void TextAtlas::release() {
-    if (tex_ != 0) {
-        glDeleteTextures(1, &tex_);
-        tex_ = 0;
+    if (tex_ != 0 && device_ != nullptr) {
+        device_->destroy_texture(tex_);
     }
+    tex_ = 0;
     reset();
 }
 
@@ -117,13 +114,7 @@ void TextAtlas::ensure_texture() {
     if (tex_ != 0) {
         return;
     }
-    glGenTextures(1, &tex_);
-    glBindTexture(GL_TEXTURE_2D, tex_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    tex_ = device_->create_texture(kSize, kSize, Sampling::Linear, nullptr);
 }
 
 void TextAtlas::reset() {
@@ -264,9 +255,7 @@ bool TextAtlas::glyph(FontStore& fonts, int font, char32_t ch, int px, Glyph& ou
                                          static_cast<std::size_t>(b)) * 4);
         }
         ensure_texture();
-        glBindTexture(GL_TEXTURE_2D, tex_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, bx, by, bw, bh, GL_RGBA, GL_UNSIGNED_BYTE, padded.data());
+        device_->update_texture(tex_, bx, by, bw, bh, padded.data());
         g.x = bx + b;
         g.y = by + b;
         g.w = w;

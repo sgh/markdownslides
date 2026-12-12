@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu.hpp"
 #include "protocol.hpp"
 #include "stage_math.hpp"
 #include "text.hpp"
@@ -26,7 +27,7 @@ struct EffectClock {
     double glitch_t = 0.0;
 };
 
-// Draws the 3D stage with OpenGL 3.3 core.
+// Draws the 3D stage through a GpuDevice (gpu.hpp), whatever its graphics API.
 //
 // Each layer (slide) is rendered into its own texture in two passes:
 //  1. content: the server's display list (rounded rectangles as signed distance fields, glyphs
@@ -43,10 +44,10 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
 
-    bool init(std::string& error);
-    // Deletes every GL object; call while the context is still current (before the window goes).
+    // Draws with `gpu` from now on (an initialised device that outlives the renderer's use of it).
+    void attach(GpuDevice& gpu);
+    // Frees every texture it made; call before the device is released.
     void release();
-    void finish();  // waits for the GPU (for timing)
     // Profiling (--stats): time every layer image the next draw() renders, GPU included.
     void set_profiling(bool on) noexcept { profiling_ = on; }
     // Layer renders of the last draw(), "id: ms" each.
@@ -79,11 +80,6 @@ public:
               double time, bool resizing = false);
     // True while something on screen moves by itself (the caller must keep drawing).
     [[nodiscard]] bool needs_animation(double time) const;
-    // Reads the frame just drawn (RGB, bottom row first).
-    void read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) const;
-    // Draws into an off-screen framebuffer of w x h pixels (multisampled like the window, with
-    // depth) instead of the window, for --export. False if the GL cannot make one.
-    bool set_offscreen(int w, int h, int samples, std::string& error);
 
 private:
     struct Layer {
@@ -131,18 +127,15 @@ private:
         bool fade_pending = false;  // reloading: snapshot when the new display list arrives
         bool fade_ready = false;    // the new display list arrived; snapshot before drawing it
         double fade_start = -1.0;
-        unsigned snap_fbo = 0;
-        unsigned snap_tex = 0;
+        TextureId snap_tex = 0;
         int snap_w = 0;
         int snap_h = 0;
-        unsigned content_fbo = 0;
-        unsigned content_tex = 0;
-        unsigned fbo = 0;
-        unsigned color_tex = 0;
+        // The content (and afterwards the chrome) over transparency, and the finished picture.
+        TextureId content_tex = 0;
+        TextureId color_tex = 0;
         // A second picture, for ::: effect sections: each is composed from the picture so far
         // into the other one (ping-pong), so its effects see what is behind it.
-        unsigned spare_fbo = 0;
-        unsigned spare_tex = 0;
+        TextureId spare_tex = 0;
         // Drawn at this scale (1, 1/2, 1/4 or 1/8): a slide that looks small on screen is drawn
         // at about its size there instead of at full size.
         float res = 1.0f;
@@ -150,7 +143,7 @@ private:
         int tex_h = 0;
     };
     struct Bitmap {
-        unsigned tex = 0;
+        TextureId tex = 0;
         int w = 0;
         int h = 0;
     };
@@ -190,30 +183,18 @@ private:
                    double anim_t, double pulse_t,
                    double crawl_t);
     void draw_graphics(const Layer& layer, float width, float height);
-    // Clears `fbo` (w x h) and draws ops [begin, end) of the layer's list into it. If the glyph
+    // Clears `target` (w x h) and draws ops [begin, end) of the layer's list into it. If the glyph
     // atlas fills up, starts it over and draws once more; other layers are drawn again later.
-    void draw_content(Layer& layer, unsigned fbo, int w, int h, std::size_t begin, std::size_t end, double time,
-                      double crawl_t);
-    // The compose shader's uniforms for one set of content effects.
-    void set_effect_uniforms(unsigned program, const EffectClock& clock, int effects, float intensity,
-                             const mds::EffectParams& params) const;
+    void draw_content(Layer& layer, TextureId target, int w, int h, std::size_t begin, std::size_t end,
+                      double time, double crawl_t);
+    // One set of content effects in a compose pass.
+    void set_effects(ComposePass& pass, const EffectClock& clock, int effects, float intensity,
+                     const mds::EffectParams& params) const;
     void render_layer(Layer& layer, double time, bool overlay);
     // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.
     void advance_effects(Layer& layer, double dt);
 
-    unsigned ops_program_ = 0;
-    unsigned compose_program_ = 0;
-    unsigned quad_program_ = 0;
-    unsigned sky_program_ = 0;
-    unsigned blit_program_ = 0;
-    unsigned picture_program_ = 0;
-    unsigned shape_program_ = 0;
-    unsigned empty_vao_ = 0;
-    unsigned quad_vao_ = 0;
-    unsigned quad_vbo_ = 0;
-    unsigned ops_vao_ = 0;
-    unsigned ops_vbo_ = 0;
-    float max_aniso_ = 1.0f;
+    GpuDevice* gpu_ = nullptr;
     FontStore fonts_;
     TextAtlas atlas_;
     std::map<std::uint32_t, Bitmap> bitmaps_;
@@ -231,15 +212,6 @@ private:
     double glide_rate_ = 1.0;     // ... and its speed then (still picking up after a pause)
     double glide_rest_ = 0.0;     // ... and where it stopped, when the pause ended
     bool profiling_ = false;
-    // set_offscreen: frames go to target_fbo_ (multisampled), read_pixels resolves them into
-    // resolve_fbo_. 0: the window.
-    unsigned target_fbo_ = 0;
-    unsigned target_color_ = 0;
-    unsigned target_depth_ = 0;
-    unsigned resolve_fbo_ = 0;
-    unsigned resolve_color_ = 0;
-    int target_w_ = 0;
-    int target_h_ = 0;
     std::string profile_;
     void timed_render(std::uint16_t id, Layer& layer, double time, bool overlay);
 };

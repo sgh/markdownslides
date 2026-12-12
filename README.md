@@ -506,13 +506,17 @@ else of the server), `server/` is `mdslides-server`, and `viewer/` is `mdslides-
 | `viewer/main.cpp` | window, input, message handling |
 | `viewer/connection.*` | TCP client with a reader thread |
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
-| `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay |
-| `viewer/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
-| `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
+| `viewer/renderer.*` | what to draw: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay; through `gpu.hpp` only |
+| `viewer/gpu.hpp` | the graphics backend interface: textures, render targets and one call per kind of pass, each with a plain struct of parameters |
+| `viewer/gl/gl_device.*` | the OpenGL 3.3 backend: its window hints, programs, buffers, textures and pass state |
+| `viewer/gl/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
+| `viewer/gl/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
 | `tests/` | `protocol_test` (wire format, pause math) and `render_dump` (a slide's laid-out text, for the deck tests in `CMakeLists.txt`) |
 
 The shader files are joined into two fragment shaders when the viewer is built (CMake writes
-`generated/shader_data.cpp`); each defines functions that `main.glsl` calls. A new background or
+`generated/shader_data.cpp`); each defines functions that `main.glsl` calls. Another graphics API (Vulkan,
+Direct3D) would be one more `GpuDevice` beside `viewer/gl/`, with these shaders translated, and a
+line in `viewer/main.cpp` choosing it; the renderer stays as it is. A new background or
 effect also needs its name in `server/deck.cpp`, its properties in `server/effect_params.cpp` and its
 number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `server/effects.*`,
 its number in `common/protocol.hpp` and `server/gpu_session.cpp`, and a line in `quad/main.glsl`.

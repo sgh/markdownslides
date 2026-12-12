@@ -8,6 +8,7 @@
 #include <GLFW/glfw3.h>
 
 #include "connection.hpp"
+#include "gl/gl_device.hpp"
 #include "parse.hpp"
 #include "protocol.hpp"
 #include "renderer.hpp"
@@ -19,6 +20,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <print>
 #include <string>
@@ -52,6 +54,7 @@ struct App {
     Options options;
     GLFWwindow* window = nullptr;
     mdsv::Connection connection;
+    std::unique_ptr<mdsv::GpuDevice> gpu;  // before the renderer, which draws with it
     mdsv::Renderer renderer;
     std::set<std::uint16_t> layers;  // layers the server has sent
     std::map<std::uint16_t, mds::Track> tracks;
@@ -277,7 +280,7 @@ void redraw_now(App& app) {
     int fw = 0;
     int fh = 0;
     if (render_frame(app, app.now(), fw, fh) && app.offscreen_w == 0) {
-        glfwSwapBuffers(app.window);
+        app.gpu->present();
         app.last_frame_at = app.now();
         app.redraw = false;
     }
@@ -568,14 +571,14 @@ bool write_ppm(const std::string& path, int w, int h, const std::vector<std::uin
         return false;
     }
     out << "P6\n" << w << ' ' << h << "\n255\n";
-    for (int y = h - 1; y >= 0; --y) {  // GL rows are bottom-up
+    for (int y = h - 1; y >= 0; --y) {  // read_pixels rows are bottom-up
         out.write(reinterpret_cast<const char*>(rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 3),
                   static_cast<std::streamsize>(w) * 3);
     }
     return static_cast<bool>(out);
 }
 
-// PNG: 8-bit RGB, rows from the bottom-up GL read flipped. zlib does the compression and CRCs.
+// PNG: 8-bit RGB, rows from the bottom-up read_pixels flipped. zlib does the compression and CRCs.
 void put_u32(std::string& out, std::uint32_t v) {
     out.push_back(static_cast<char>((v >> 24) & 0xFF));
     out.push_back(static_cast<char>((v >> 16) & 0xFF));
@@ -595,7 +598,7 @@ bool write_png(const std::string& path, int w, int h, const std::vector<std::uin
     const std::size_t row = static_cast<std::size_t>(w) * 3;
     std::vector<std::uint8_t> raw;
     raw.reserve((row + 1) * static_cast<std::size_t>(h));
-    // Rows bottom-up (OpenGL's order), each with the Up filter (the difference to the row above):
+    // Rows bottom-up (read_pixels order), each with the Up filter (the difference to the row above):
     // with zlib's fastest level, a slide packs about as small as unfiltered at level 6, and many
     // times faster.
     const std::uint8_t* above = nullptr;
@@ -648,25 +651,22 @@ int run(App& app) {
         std::println(stderr, "cannot initialise GLFW");
         return 1;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    glfwWindowHint(GLFW_SAMPLES, 4);
+    mdsv::gl_window_hints();  // the graphics backend: OpenGL (gl/gl_device.hpp)
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     if (!o.export_dir.empty()) {
-        // An export draws off screen: its window only carries the GL context and is never shown.
+        // An export draws off screen: its window only carries the graphics context, never shown.
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     }
     app.window = glfwCreateWindow(o.width, o.height, "markdownslides", nullptr, nullptr);
     if (app.window == nullptr) {
-        std::println(stderr, "cannot create an OpenGL 3.3 window");
+        std::println(stderr, "cannot create a window (OpenGL 3.3)");
         glfwTerminate();
         return 1;
     }
     glfwSetWindowUserPointer(app.window, &app);
-    glfwMakeContextCurrent(app.window);
-    glfwSwapInterval(o.stats ? 0 : 1);
+    app.gpu = mdsv::make_gl_device(app.window);
+    app.gpu->set_vsync(!o.stats);
+    app.renderer.attach(*app.gpu);
     app.renderer.set_profiling(o.stats);
     float sx = 1.0f;
     float sy = 1.0f;
@@ -682,8 +682,8 @@ int run(App& app) {
     int code = 0;
     {
         std::string error;
-        if (!app.renderer.init(error) ||
-            (app.offscreen_w > 0 && !app.renderer.set_offscreen(app.offscreen_w, app.offscreen_h, 4, error))) {
+        if (!app.gpu->init(error) ||
+            (app.offscreen_w > 0 && !app.gpu->set_offscreen(app.offscreen_w, app.offscreen_h, 4, error))) {
             std::println(stderr, "{}", error);
             code = 1;
         } else if (!load_font(app)) {
@@ -694,7 +694,7 @@ int run(App& app) {
         }
     }
     if (code != 0) {
-        app.renderer.release();
+        app.gpu->release();
         glfwDestroyWindow(app.window);
         glfwTerminate();
         return code;
@@ -835,7 +835,7 @@ int run(App& app) {
                 }
                 if (export_now) {
                     std::vector<std::uint8_t> rgb;
-                    app.renderer.read_pixels(fw, fh, rgb);
+                    app.gpu->read_pixels(fw, fh, rgb);
                     const int count = slide_count(app);
                     const std::string file = std::format("{}/slide-{:0{}}.png", o.export_dir, export_index + 1,
                                                          count >= 100 ? 3 : 2);
@@ -855,7 +855,7 @@ int run(App& app) {
                 }
                 if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {
                     std::vector<std::uint8_t> rgb;
-                    app.renderer.read_pixels(fw, fh, rgb);
+                    app.gpu->read_pixels(fw, fh, rgb);
                     if (!write_ppm(o.screenshot, fw, fh, rgb)) {
                         std::println(stderr, "cannot write {}", o.screenshot);
                         code = 1;
@@ -863,7 +863,7 @@ int run(App& app) {
                     break;
                 }
                 if (o.stats) {
-                    app.renderer.finish();  // count the GPU's work in the frame time
+                    app.gpu->finish();  // count the GPU's work in the frame time
                     const double spent = app.now() - t;
                     ++stats_frames;
                     stats_total += spent;
@@ -881,9 +881,7 @@ int run(App& app) {
                         stats_worst = 0.0;
                     }
                 }
-                if (app.offscreen_w == 0) {
-                    glfwSwapBuffers(app.window);
-                }
+                app.gpu->present();
                 app.last_frame_at = app.now();
             }
             app.redraw = false;
@@ -895,7 +893,7 @@ int run(App& app) {
         // An export does not wait for the display either.
         if (!o.stats && (resizing || exporting) == app.vsync) {
             app.vsync = !(resizing || exporting);
-            glfwSwapInterval(app.vsync ? 1 : 0);
+            app.gpu->set_vsync(app.vsync);
         }
 
         if (moving || app.renderer.needs_animation(t) || !o.screenshot.empty() || exporting) {
@@ -917,6 +915,7 @@ int run(App& app) {
 
     app.drawing_allowed = false;
     app.renderer.release();
+    app.gpu->release();
     glfwDestroyWindow(app.window);
     glfwTerminate();
     return code;

@@ -1,7 +1,7 @@
 #pragma once
 
-// The viewer's two big fragment shaders, joined by CMake from viewer/shaders/ (shader_data.cpp):
-// one file per slide background, content effect and flat transition.
+// The OpenGL backend's two big fragment shaders, joined by CMake from viewer/gl/shaders/
+// (shader_data.cpp): one file per slide background, content effect and flat transition.
 namespace mdsv {
 
 // A slide's picture: its background (shaders/compose/backgrounds/) under its content with the

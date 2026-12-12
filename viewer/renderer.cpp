@@ -2,11 +2,6 @@
 
 #include "pause.hpp"
 
-#include "shaders.hpp"
-
-#define GL_GLEXT_PROTOTYPES 1
-#include <GL/glcorearb.h>
-
 #include <algorithm>
 #include <chrono>
 #include <format>
@@ -16,320 +11,6 @@
 namespace mdsv {
 
 namespace {
-
-constexpr GLenum kMaxAnisotropy = 0x84FE;     // GL_TEXTURE_MAX_ANISOTROPY(_EXT)
-constexpr GLenum kMaxMaxAnisotropy = 0x84FF;  // GL_MAX_TEXTURE_MAX_ANISOTROPY(_EXT)
-constexpr std::size_t kOpsFloats = 18;        // floats per display-list vertex
-
-constexpr const char* kFullscreenVs = R"(#version 330 core
-out vec2 v_ndc;
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    v_ndc = p * 2.0 - 1.0;
-    gl_Position = vec4(v_ndc, 0.0, 1.0);
-}
-)";
-
-// Display lists: one quad per rectangle or glyph, in layer pixels (y down). Rectangles are rounded
-// boxes evaluated as signed distance fields (fill and outline, anti-aliased); glyphs come from the
-// text atlas. Output is premultiplied.
-constexpr const char* kOpsVs = R"(#version 330 core
-layout(location = 0) in vec2 a_pos;
-layout(location = 1) in vec2 a_local;
-layout(location = 2) in vec4 a_color;
-layout(location = 3) in vec4 a_color2;
-layout(location = 4) in vec4 a_rect;
-layout(location = 5) in float a_kind;
-layout(location = 6) in float a_w;  // depth: 1 for flat ops, > 1 for crawl glyphs further away
-uniform vec2 u_layer;
-out vec2 v_local;
-out vec4 v_color;
-out vec4 v_color2;
-out vec4 v_rect;
-flat out int v_kind;
-void main() {
-    v_local = a_local;
-    v_color = a_color;
-    v_color2 = a_color2;
-    v_rect = a_rect;
-    v_kind = int(a_kind + 0.5);
-    // Multiplying by w makes the GPU interpolate the glyph perspective-correctly across a
-    // trapezoid (crawl text on its tilted plane); the position on screen is unchanged.
-    gl_Position = vec4(vec2(a_pos.x / u_layer.x * 2.0 - 1.0, 1.0 - a_pos.y / u_layer.y * 2.0) * a_w, 0.0, a_w);
-}
-)";
-
-constexpr const char* kOpsFs = R"(#version 330 core
-uniform sampler2D u_atlas;
-uniform float u_res;  // target pixels per layer pixel (below 1: the slide is drawn at a reduced scale)
-in vec2 v_local;
-in vec4 v_color;
-in vec4 v_color2;
-in vec4 v_rect;
-flat in int v_kind;
-out vec4 o_color;
-void main() {
-    if (v_kind == 0) {
-        vec2 q = abs(v_local) - v_rect.xy + v_rect.z;
-        float d = (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - v_rect.z) * u_res;  // in target pixels
-        vec4 col = vec4(v_color.rgb * v_color.a, v_color.a) * clamp(0.5 - d, 0.0, 1.0);
-        if (v_rect.w > 0.0) {
-            float sd = abs(d + v_rect.w * 0.5 * u_res) - v_rect.w * 0.5 * u_res;
-            vec4 s = vec4(v_color2.rgb * v_color2.a, v_color2.a) * clamp(0.5 - sd, 0.0, 1.0);
-            col = s + col * (1.0 - s.a);
-        }
-        o_color = col;
-    } else if (v_kind == 1) {
-        float a = texture(u_atlas, v_local).a;
-        a = pow(a, 0.85);  // a touch heavier: linear blending makes light-on-dark text look thin
-        o_color = vec4(v_color.rgb * v_color.a, v_color.a) * a;
-    } else {
-        o_color = texture(u_atlas, v_local) * v_color.a;
-    }
-}
-)";
-
-// The slide's final image (kComposeShader, from shaders/compose/): background (theme colour or
-// animated backdrop), then its content with shader effects. The content texture is premultiplied
-// and mipmapped; coarse mip levels serve as blurred copies for glows, shadows and the glass
-// effect's surface normals.
-
-constexpr const char* kQuadVs = R"(#version 330 core
-layout(location = 0) in vec2 a_pos;
-uniform mat4 u_mvp;
-out vec2 v_uv;
-void main() {
-    v_uv = a_pos + 0.5;
-    gl_Position = u_mvp * vec4(a_pos, 0.0, 1.0);
-}
-)";
-
-// A layer on its quad (kQuadShader, from shaders/quad/): during a flat transition the previous
-// slide's texture is blended in with one of shaders/quad/transitions/.
-
-// Space behind the slides: a soft gradient and stars fixed to directions, so they drift past as
-// the camera turns and travels.
-constexpr const char* kSkyFs = R"(#version 330 core
-in vec2 v_ndc;
-uniform vec3 u_right;
-uniform vec3 u_up;
-uniform vec3 u_forward;
-uniform vec2 u_tan;
-out vec4 o_color;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void main() {
-    vec3 d = normalize(u_forward + v_ndc.x * u_tan.x * u_right + v_ndc.y * u_tan.y * u_up);
-    vec3 col = mix(vec3(0.010, 0.012, 0.020), vec3(0.030, 0.040, 0.075), d.y * 0.5 + 0.5);
-    vec2 sph = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 90.0;
-    vec2 cell = floor(sph);
-    vec2 f = fract(sph);
-    float h = hash(cell);
-    if (h > 0.965) {
-        vec2 centre = vec2(hash(cell + 1.3), hash(cell + 7.1)) * 0.6 + 0.2;
-        float glow = smoothstep(0.16, 0.0, length(f - centre));
-        col += vec3(0.75, 0.80, 1.0) * glow * (h - 0.965) / 0.035;
-    }
-    o_color = vec4(col, 1.0);
-}
-)";
-
-constexpr const char* kBlitFs = R"(#version 330 core
-uniform sampler2D u_tex;
-uniform ivec2 u_origin;
-out vec4 o_color;
-void main() {
-    o_color = texelFetch(u_tex, ivec2(gl_FragCoord.xy) - u_origin, 0);
-}
-)";
-
-// Native graphics are drawn over a layer in layer pixels (y down from the top edge).
-constexpr const char* kRectVs = R"(#version 330 core
-layout(location = 0) in vec2 a_pos;
-uniform vec4 u_rect;   // x, y (from the top), width, height in layer pixels
-uniform vec2 u_layer;  // layer size in pixels
-out vec2 v_uv;
-void main() {
-    v_uv = a_pos + 0.5;
-    vec2 p = u_rect.xy + v_uv * u_rect.zw;
-    gl_Position = vec4(p.x / u_layer.x * 2.0 - 1.0, 1.0 - p.y / u_layer.y * 2.0, 0.0, 1.0);
-}
-)";
-
-constexpr const char* kPictureFs = R"(#version 330 core
-uniform sampler2D u_tex;
-uniform vec4 u_fill;    // used when u_solid != 0
-uniform int u_solid;
-in vec2 v_uv;
-out vec4 o_color;
-void main() {
-    o_color = u_solid != 0 ? u_fill : texture(u_tex, v_uv);
-}
-)";
-
-// GPU port of scene.cpp's shade(): each fragment takes 4x4 samples, maps them from scene space
-// back into the shape's rest space with the pose the server computed, and tests the shape.
-constexpr const char* kShapeFs = R"(#version 330 core
-uniform vec2 u_layer;     // layer size in pixels
-uniform vec2 u_res;       // target pixels per layer pixel (below 1 when the slide is drawn small)
-uniform vec3 u_map;       // scene -> layer pixels: origin x, origin y (from top), pixels per unit
-uniform int u_kind;
-uniform vec4 u_color;
-uniform vec4 u_color2;
-uniform vec4 u_geo0;      // x y x2 y2
-uniform vec4 u_geo1;      // w h r thickness
-uniform vec4 u_geo2;      // count spacing mark belt_offset
-uniform float u_scale;
-uniform vec4 u_pose0;     // dx dy cos sin
-uniform vec4 u_pose1;     // pivot.xy sx sy
-uniform vec4 u_pose2;     // anchor.xy alpha hue
-uniform vec4 u_clip;
-uniform int u_npts;
-uniform vec2 u_pts[64];
-uniform sampler2D u_bitmap;
-out vec4 o_color;
-
-const float PI = 3.14159265358979;
-
-float pmod(float a, float m) { return a - m * floor(a / m); }
-
-float seg_dist(vec2 p, vec2 a, vec2 b) {
-    vec2 v = b - a;
-    float l2 = dot(v, v);
-    float k = l2 > 0.0 ? clamp(dot(p - a, v) / l2, 0.0, 1.0) : 0.0;
-    return length(p - (a + k * v));
-}
-
-vec3 shift_hue(vec3 c, float deg) {
-    float mx = max(c.r, max(c.g, c.b));
-    float mn = min(c.r, min(c.g, c.b));
-    float d = mx - mn;
-    if (d <= 0.0) return c;
-    float h;
-    if (mx == c.r) h = 60.0 * pmod((c.g - c.b) / d, 6.0);
-    else if (mx == c.g) h = 60.0 * ((c.b - c.r) / d + 2.0);
-    else h = 60.0 * ((c.r - c.g) / d + 4.0);
-    h = pmod(h + deg, 360.0);
-    float x = d * (1.0 - abs(pmod(h / 60.0, 2.0) - 1.0));
-    int s = int(h / 60.0);
-    vec3 o = s == 0 ? vec3(d, x, 0) : s == 1 ? vec3(x, d, 0) : s == 2 ? vec3(0, d, x)
-           : s == 3 ? vec3(0, x, d) : s == 4 ? vec3(x, 0, d) : vec3(d, 0, x);
-    return o + mn;
-}
-
-vec4 shade(vec2 q) {
-    float ex = u_geo0.x, ey = u_geo0.y, r = u_geo1.z, th = u_geo1.w;
-    vec4 col = u_color;
-    vec4 none = vec4(0.0);
-    if (u_kind == 0) {  // rect
-        if (q.x < ex || q.y < ey || q.x >= ex + u_geo1.x || q.y >= ey + u_geo1.y) return none;
-        if (th > 0.0 && q.x >= ex + th && q.y >= ey + th && q.x < ex + u_geo1.x - th && q.y < ey + u_geo1.y - th) return none;
-        return col;
-    }
-    if (u_kind == 1) {  // circle
-        float d = length(q - u_geo0.xy);
-        if (d > r || (th > 0.0 && d < r - th)) return none;
-        return col;
-    }
-    if (u_kind == 2) {  // wheel
-        float d = length(q - u_geo0.xy);
-        if (d > r) return none;
-        float rim = th > 0.0 ? th : max(1.0, r * 0.18);
-        if (d >= r - rim) return col;
-        if (d <= max(1.0, r * 0.22)) return u_color2;
-        float spokes = u_geo2.x > 0.0 ? u_geo2.x : 5.0;
-        float a = atan(q.y - ey, q.x - ex);
-        float st = 2.0 * PI / spokes;
-        float rel = pmod(a + st / 2.0, st) - st / 2.0;
-        float hw = max(0.6, r * 0.07);
-        return (abs(d * sin(rel)) <= hw && cos(rel) > 0.0) ? col : none;
-    }
-    if (u_kind == 3) {  // gear
-        float d = length(q - u_geo0.xy);
-        float depth = max(1.5, r * 0.2);
-        if (d > r) return none;
-        if (d <= max(1.0, r * 0.25)) return u_color2;
-        if (d <= r - depth) return col;
-        float teeth = u_geo2.x > 0.0 ? u_geo2.x : 12.0;
-        float f = pmod(atan(q.y - ey, q.x - ex) / (2.0 * PI) * teeth, 1.0);
-        float k = (d - (r - depth)) / depth;
-        return abs(f - 0.5) <= 0.30 - 0.10 * k ? col : none;
-    }
-    if (u_kind == 4) {  // belt
-        vec2 l = u_geo0.zw - u_geo0.xy;
-        float len = length(l);
-        vec2 u = len > 0.0 ? l / len : vec2(1.0, 0.0);
-        vec2 p = q - u_geo0.xy;
-        float along = dot(p, u);
-        float across = -p.x * u.y + p.y * u.x;
-        float dist;
-        float s;
-        if (along < 0.0) {
-            dist = length(vec2(along, across));
-            float psi = atan(across, along);
-            if (psi < 0.0) psi += 2.0 * PI;
-            s = 2.0 * len + PI * r + (psi - PI / 2.0) * r;
-        } else if (along > len) {
-            dist = length(vec2(along - len, across));
-            s = len + (atan(across, along - len) + PI / 2.0) * r;
-        } else {
-            dist = abs(across);
-            s = across < 0.0 ? along : len + PI * r + (len - along);
-        }
-        float bt = th > 0.0 ? th : 2.0;
-        if (abs(dist - r) > bt / 2.0) return none;
-        if (u_geo2.z > 0.0 && pmod(s - u_geo2.w, u_geo2.y) < u_geo2.z) return u_color2;
-        return col;
-    }
-    if (u_kind == 5) {  // line
-        float half_w = (th > 0.0 ? th : 1.0) / 2.0;
-        return seg_dist(q, u_geo0.xy, u_geo0.zw) <= half_w ? col : none;
-    }
-    if (u_kind == 6) {  // poly
-        bool inside = false;
-        for (int i = 0, j = u_npts - 1; i < u_npts; j = i++) {
-            vec2 a = u_pts[i];
-            vec2 b = u_pts[j];
-            if ((a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-        }
-        return inside ? col : none;
-    }
-    if (u_kind == 7) {  // text (block-font mask, one texel per font pixel)
-        if (q.x < ex || q.y < ey) return none;
-        ivec2 t = ivec2(floor((q - u_geo0.xy) / u_scale));
-        ivec2 size = textureSize(u_bitmap, 0);
-        if (t.x >= size.x || t.y >= size.y) return none;
-        return texelFetch(u_bitmap, t, 0).a > 0.5 ? col : none;
-    }
-    if (u_kind == 8) {  // image
-        if (q.x < ex || q.y < ey || q.x >= ex + u_geo1.x || q.y >= ey + u_geo1.y) return none;
-        return texture(u_bitmap, (q - u_geo0.xy) / u_geo1.xy);
-    }
-    return none;
-}
-
-void main() {
-    // The target pixel's corner from the top-left, samples inside it, then each into layer
-    // pixels and scene units.
-    vec2 pix = vec2(gl_FragCoord.x, u_layer.y * u_res.y - gl_FragCoord.y) - vec2(0.5);
-    vec4 acc = vec4(0.0);  // premultiplied
-    for (int j = 0; j < 4; ++j) {
-        for (int i = 0; i < 4; ++i) {
-            vec2 w = ((pix + (vec2(i, j) + 0.5) / 4.0) / u_res - u_map.xy) / u_map.z;
-            if (w.x < u_clip.x || w.x >= u_clip.z || w.y < u_clip.y || w.y >= u_clip.w) continue;
-            // Undo the translation, the rotation about the pivot, then the scaling about the anchor.
-            vec2 q0 = w - u_pose0.xy - u_pose1.xy;
-            vec2 ur = vec2(u_pose0.z * q0.x + u_pose0.w * q0.y, -u_pose0.w * q0.x + u_pose0.z * q0.y) + u_pose1.xy;
-            vec2 q = (ur - u_pose2.xy) / u_pose1.zw + u_pose2.xy;
-            vec4 c = shade(q);
-            if (c.a <= 0.0) continue;
-            if (u_pose2.w != 0.0) c.rgb = shift_hue(c.rgb, u_pose2.w);
-            float a = c.a * u_pose2.z;
-            acc += vec4(c.rgb * a, a);
-        }
-    }
-    o_color = acc / 16.0;
-}
-)";
 
 // Column-major 4x4 matrix.
 struct Mat4 {
@@ -529,191 +210,40 @@ Mat4 perspective(double fovy, double aspect, double znear, double zfar, double s
     return r;
 }
 
-unsigned compile(GLenum type, const char* src, std::string& error) {
-    const GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (ok == 0) {
-        char log[4096];
-        glGetShaderInfoLog(s, sizeof log, nullptr, log);
-        error = std::string("shader compile error: ") + log;
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
-unsigned link(const char* vs, const char* fs, std::string& error) {
-    const GLuint v = compile(GL_VERTEX_SHADER, vs, error);
-    const GLuint f = v != 0 ? compile(GL_FRAGMENT_SHADER, fs, error) : 0;
-    if (f == 0) {
-        if (v != 0) {
-            glDeleteShader(v);
-        }
-        return 0;
-    }
-    const GLuint p = glCreateProgram();
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    glLinkProgram(p);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    GLint ok = 0;
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (ok == 0) {
-        char log[4096];
-        glGetProgramInfoLog(p, sizeof log, nullptr, log);
-        error = std::string("shader link error: ") + log;
-        glDeleteProgram(p);
-        return 0;
-    }
-    return p;
-}
-
-GLint loc(unsigned program, const char* name) {
-    return glGetUniformLocation(program, name);
-}
-
 }  // namespace
 
 Renderer::~Renderer() {
     release();
 }
 
-void Renderer::finish() {
-    glFinish();
+void Renderer::attach(GpuDevice& gpu) {
+    gpu_ = &gpu;
+    atlas_.attach(gpu);
 }
 
 void Renderer::release() {
-    if (ops_program_ == 0) {
-        return;  // never initialised, or already released
+    if (gpu_ == nullptr) {
+        return;  // never attached, or already released
     }
     clear_layers();
     atlas_.release();
-    GLuint* programs[] = {&ops_program_, &compose_program_, &quad_program_, &sky_program_,
-                          &blit_program_, &picture_program_, &shape_program_};
-    for (GLuint* p : programs) {
-        if (*p != 0) {
-            glDeleteProgram(*p);
-            *p = 0;
-        }
-    }
-    const GLuint buffers[] = {quad_vbo_, ops_vbo_};
-    glDeleteBuffers(2, buffers);
-    const GLuint vaos[] = {empty_vao_, quad_vao_, ops_vao_};
-    glDeleteVertexArrays(3, vaos);
-    quad_vbo_ = ops_vbo_ = 0;
-    empty_vao_ = quad_vao_ = ops_vao_ = 0;
-    const GLuint fbos[] = {target_fbo_, resolve_fbo_};
-    glDeleteFramebuffers(2, fbos);
-    const GLuint rbs[] = {target_color_, target_depth_, resolve_color_};
-    glDeleteRenderbuffers(3, rbs);
-    target_fbo_ = resolve_fbo_ = target_color_ = target_depth_ = resolve_color_ = 0;
-}
-
-bool Renderer::set_offscreen(int w, int h, int samples, std::string& error) {
-    GLint max_samples = 0;
-    glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
-    samples = std::clamp(samples, 0, std::max(0, static_cast<int>(max_samples)));
-    glGenFramebuffers(1, &target_fbo_);
-    glGenRenderbuffers(1, &target_color_);
-    glGenRenderbuffers(1, &target_depth_);
-    glBindRenderbuffer(GL_RENDERBUFFER, target_color_);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
-    glBindRenderbuffer(GL_RENDERBUFFER, target_depth_);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target_color_);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, target_depth_);
-    const bool target_ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glGenFramebuffers(1, &resolve_fbo_);
-    glGenRenderbuffers(1, &resolve_color_);
-    glBindRenderbuffer(GL_RENDERBUFFER, resolve_color_);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, resolve_fbo_);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolve_color_);
-    const bool resolve_ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
-    if (!target_ok || !resolve_ok) {
-        error = "cannot make an off-screen framebuffer";
-        return false;
-    }
-    target_w_ = w;
-    target_h_ = h;
-    return true;
-}
-
-bool Renderer::init(std::string& error) {
-    ops_program_ = link(kOpsVs, kOpsFs, error);
-    compose_program_ = ops_program_ != 0 ? link(kFullscreenVs, kComposeShader, error) : 0;
-    quad_program_ = compose_program_ != 0 ? link(kQuadVs, kQuadShader, error) : 0;
-    sky_program_ = quad_program_ != 0 ? link(kFullscreenVs, kSkyFs, error) : 0;
-    blit_program_ = sky_program_ != 0 ? link(kFullscreenVs, kBlitFs, error) : 0;
-    picture_program_ = blit_program_ != 0 ? link(kRectVs, kPictureFs, error) : 0;
-    shape_program_ = picture_program_ != 0 ? link(kRectVs, kShapeFs, error) : 0;
-    if (shape_program_ == 0) {
-        return false;
-    }
-
-    glGenVertexArrays(1, &empty_vao_);
-    glGenVertexArrays(1, &quad_vao_);
-    glGenBuffers(1, &quad_vbo_);
-    glBindVertexArray(quad_vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, quad_vbo_);
-    const float quad[] = {-0.5f, -0.5f, 0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
-    glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-
-    // Display-list vertices: pos(2) local(2) color(4) color2(4) rect(4) kind(1) w(1).
-    glGenVertexArrays(1, &ops_vao_);
-    glGenBuffers(1, &ops_vbo_);
-    glBindVertexArray(ops_vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, ops_vbo_);
-    const GLsizei stride = static_cast<GLsizei>(sizeof(float) * kOpsFloats);
-    const int sizes[] = {2, 2, 4, 4, 4, 1, 1};
-    std::size_t offset = 0;
-    for (GLuint i = 0; i < 7; ++i) {
-        glEnableVertexAttribArray(i);
-        glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offset * sizeof(float)));
-        offset += static_cast<std::size_t>(sizes[i]);
-    }
-    glBindVertexArray(0);
-
-    glGetFloatv(kMaxMaxAnisotropy, &max_aniso_);
-    if (glGetError() != GL_NO_ERROR || max_aniso_ < 1.0f) {
-        max_aniso_ = 1.0f;
-    }
-    return true;
+    gpu_ = nullptr;
 }
 
 void Renderer::destroy_layer(Layer& layer) {
-    const GLuint fbos[] = {layer.fbo, layer.content_fbo};
-    glDeleteFramebuffers(2, fbos);
-    const GLuint textures[] = {layer.color_tex, layer.content_tex};
-    glDeleteTextures(2, textures);
-    if (layer.snap_fbo != 0) {
-        glDeleteFramebuffers(1, &layer.snap_fbo);
-        glDeleteTextures(1, &layer.snap_tex);
+    const TextureId textures[] = {layer.color_tex, layer.content_tex, layer.snap_tex, layer.spare_tex};
+    for (TextureId t : textures) {
+        if (t != 0) {
+            gpu_->destroy_texture(t);
+        }
     }
-    if (layer.spare_fbo != 0) {
-        glDeleteFramebuffers(1, &layer.spare_fbo);
-        glDeleteTextures(1, &layer.spare_tex);
-    }
-    layer.spare_fbo = 0;
     layer.spare_tex = 0;
-    layer.snap_fbo = 0;
     layer.snap_tex = 0;
     layer.snap_w = 0;
     layer.snap_h = 0;
     layer.fade_start = -1.0;
-    layer.fbo = 0;
-    layer.content_fbo = 0;
-    layer.color_tex = 0;
     layer.content_tex = 0;
+    layer.color_tex = 0;
     layer.tex_w = 0;
     layer.tex_h = 0;
 }
@@ -725,7 +255,7 @@ void Renderer::clear_layers() {
     layers_.clear();
     transitions_.clear();
     for (const auto& entry : bitmaps_) {
-        glDeleteTextures(1, &entry.second.tex);
+        gpu_->destroy_texture(entry.second.tex);
     }
     bitmaps_.clear();
 }
@@ -759,7 +289,7 @@ void Renderer::forget_bitmaps(const std::vector<std::uint32_t>& ids) {
     for (std::uint32_t id : ids) {
         const auto it = bitmaps_.find(id);
         if (it != bitmaps_.end()) {
-            glDeleteTextures(1, &it->second.tex);
+            gpu_->destroy_texture(it->second.tex);
             bitmaps_.erase(it);
         }
     }
@@ -769,40 +299,17 @@ void Renderer::snapshot(Layer& layer) {
     const int w = layer.tex_w;
     const int h = layer.tex_h;
     if (layer.snap_tex == 0 || layer.snap_w != w || layer.snap_h != h) {
-        if (layer.snap_fbo != 0) {
-            glDeleteFramebuffers(1, &layer.snap_fbo);
-            glDeleteTextures(1, &layer.snap_tex);
+        if (layer.snap_tex != 0) {
+            gpu_->destroy_texture(layer.snap_tex);
         }
-        glGenTextures(1, &layer.snap_tex);
-        glBindTexture(GL_TEXTURE_2D, layer.snap_tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glGenFramebuffers(1, &layer.snap_fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, layer.snap_fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer.snap_tex, 0);
+        layer.snap_tex = gpu_->create_render_texture(w, h, Sampling::Linear);
         layer.snap_w = w;
         layer.snap_h = h;
     }
     // The old picture: the slide image with its footer on top, as the quad shader shows it.
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, layer.fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layer.snap_fbo);
-    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layer.snap_fbo);
-    glViewport(0, 0, w, h);
-    glUseProgram(blit_program_);
-    glUniform1i(loc(blit_program_, "u_tex"), 0);
-    glUniform2i(loc(blit_program_, "u_origin"), 0, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glBindVertexArray(empty_vao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    glDisable(GL_BLEND);
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
+    gpu_->copy_texture(layer.color_tex, layer.snap_tex, w, h);
+    gpu_->set_target(layer.snap_tex, w, h);
+    gpu_->blit(layer.content_tex, 0, 0, w, h);
 }
 
 // Content effects whose look changes over time (glass and shadow only follow the background).
@@ -858,23 +365,9 @@ void Renderer::start_transition(const mds::proto::TransitionSpec& spec, double n
 }
 
 void Renderer::ensure_spare(Layer& layer) {
-    if (layer.spare_fbo != 0) {
-        return;
+    if (layer.spare_tex == 0) {
+        layer.spare_tex = gpu_->create_render_texture(layer.tex_w, layer.tex_h, Sampling::Anisotropic);
     }
-    glGenTextures(1, &layer.spare_tex);
-    glBindTexture(GL_TEXTURE_2D, layer.spare_tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, layer.tex_w, layer.tex_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    if (max_aniso_ > 1.0f) {
-        glTexParameterf(GL_TEXTURE_2D, kMaxAnisotropy, std::min(max_aniso_, 16.0f));
-    }
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glGenFramebuffers(1, &layer.spare_fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, layer.spare_fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer.spare_tex, 0);
 }
 
 namespace {
@@ -1154,26 +647,8 @@ void Renderer::ensure_targets(Layer& layer, int w, int h, bool mipmaps) {
         return;
     }
     destroy_layer(layer);
-    unsigned* texs[2] = {&layer.content_tex, &layer.color_tex};
-    unsigned* fbos[2] = {&layer.content_fbo, &layer.fbo};
-    for (int i = 0; i < 2; ++i) {
-        glGenTextures(1, texs[i]);
-        glBindTexture(GL_TEXTURE_2D, *texs[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        if (i == 1 && mipmaps && max_aniso_ > 1.0f) {
-            glTexParameterf(GL_TEXTURE_2D, kMaxAnisotropy, std::min(max_aniso_, 16.0f));
-        }
-        if (mipmaps) {
-            glGenerateMipmap(GL_TEXTURE_2D);
-        }
-        glGenFramebuffers(1, fbos[i]);
-        glBindFramebuffer(GL_FRAMEBUFFER, *fbos[i]);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texs[i], 0);
-    }
+    layer.content_tex = gpu_->create_render_texture(w, h, mipmaps ? Sampling::Mipmapped : Sampling::Linear);
+    layer.color_tex = gpu_->create_render_texture(w, h, mipmaps ? Sampling::Anisotropic : Sampling::Linear);
     layer.tex_w = w;
     layer.tex_h = h;
 }
@@ -1500,7 +975,7 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
                          float height, double anim_t, double pulse_t, double crawl_t) {
     std::vector<float> v;
     end = std::min(end, list.ops.size());
-    v.reserve((end > begin ? end - begin : 0) * 6 * kOpsFloats * 4);
+    v.reserve((end > begin ? end - begin : 0) * 6 * kOpVertexFloats * 4);
     const float none[4] = {0, 0, 0, 0};
     const float margin = 1.5f / render_scale_;  // anti-aliasing room for rects, in layer pixels
     // Pulse groups: each swells around the centre of its bounds, all on one beat.
@@ -1659,22 +1134,14 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
                       th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
     }
-    if (v.empty()) {
-        return true;
-    }
-    glUseProgram(ops_program_);
-    glUniform2f(loc(ops_program_, "u_layer"), width, height);
-    glUniform1f(loc(ops_program_, "u_res"), render_scale_);
-    glUniform1i(loc(ops_program_, "u_atlas"), 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, atlas_.texture());
-    glBindVertexArray(ops_vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, ops_vbo_);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size() / kOpsFloats));
-    glBindVertexArray(0);
+    OpsPass pass;
+    pass.vertices = v.data();
+    pass.vertex_count = v.size() / kOpVertexFloats;
+    pass.atlas = atlas_.texture();
+    pass.layer_w = width;
+    pass.layer_h = height;
+    pass.res = render_scale_;
+    gpu_->draw_ops(pass);
     return true;
 }
 
@@ -1683,22 +1150,20 @@ void Renderer::timed_render(std::uint16_t id, Layer& layer, double time, bool ov
         render_layer(layer, time, overlay);
         return;
     }
-    glFinish();
+    gpu_->finish();
     const auto start = std::chrono::steady_clock::now();
     const std::size_t ops = layer.list.ops.size();
     render_layer(layer, time, overlay);
-    glFinish();
+    gpu_->finish();
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     profile_ += std::format("{}{}: {:.1f} ms ({} ops, x{:g})", profile_.empty() ? "" : ", ", id, ms, ops, layer.res);
 }
 
-void Renderer::draw_content(Layer& layer, unsigned fbo, int w, int h, std::size_t begin, std::size_t end,
+void Renderer::draw_content(Layer& layer, TextureId target, int w, int h, std::size_t begin, std::size_t end,
                             double time, double crawl_t) {
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glViewport(0, 0, w, h);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    gpu_->set_target(target, w, h);
     for (int attempt = 0; attempt < 2; ++attempt) {
-        glClear(GL_COLOR_BUFFER_BIT);
+        gpu_->clear(0.0f, 0.0f, 0.0f, 0.0f);
         if (draw_list(layer.list, begin, end, layer.list.width, layer.list.height, time - layer.anim_origin, time,
                       crawl_t)) {
             return;
@@ -1708,26 +1173,16 @@ void Renderer::draw_content(Layer& layer, unsigned fbo, int w, int h, std::size_
     }
 }
 
-void Renderer::set_effect_uniforms(unsigned program, const EffectClock& clock, int effects, float intensity,
-                                   const mds::EffectParams& params) const {
-    glUniform1f(loc(program, "u_fx_t"), static_cast<float>(clock.fx_t));
-    glUniform1f(loc(program, "u_ripple_t"), static_cast<float>(clock.ripple_t));
-    glUniform1f(loc(program, "u_shine_t"), static_cast<float>(clock.shine_t));
-    glUniform1f(loc(program, "u_glitch_t"), static_cast<float>(clock.glitch_t));
-    glUniform1i(loc(program, "u_fx"), effects);
-    glUniform1f(loc(program, "u_fx_intensity"), intensity);
-    const mds::EffectParams shown = paused_params(params);
-    glUniform1fv(loc(program, "u_p"), static_cast<GLsizei>(shown.size()), shown.data());
+void Renderer::set_effects(ComposePass& pass, const EffectClock& clock, int effects, float intensity,
+                           const mds::EffectParams& params) const {
+    pass.fx_t = static_cast<float>(clock.fx_t);
+    pass.ripple_t = static_cast<float>(clock.ripple_t);
+    pass.shine_t = static_cast<float>(clock.shine_t);
+    pass.glitch_t = static_cast<float>(clock.glitch_t);
+    pass.effects = effects;
+    pass.fx_intensity = intensity;
+    pass.params = paused_params(params);
 }
-
-namespace {
-
-void generate_mipmaps(GLuint texture) {
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glGenerateMipmap(GL_TEXTURE_2D);
-}
-
-}  // namespace
 
 void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     // The layer's own size (what its ops are laid out in), and the target's: smaller when the
@@ -1742,8 +1197,6 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         return;
     }
     ensure_targets(layer, w, h, !overlay);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
 
     // 1. Content over transparency (the overlay layer is drawn straight into its final texture).
     const std::size_t n_ops = layer.list.ops.size();
@@ -1751,48 +1204,39 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     const bool sections = !overlay && !layer.list.fx_groups.empty();
     const double crawl_t = layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t;
     draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
-    draw_content(layer, overlay ? layer.fbo : layer.content_fbo, w, h, 0, chrome, time, crawl_t);
+    draw_content(layer, overlay ? layer.color_tex : layer.content_tex, w, h, 0, chrome, time, crawl_t);
     draw_graphics(layer, lw, lh);
-    glDisable(GL_BLEND);
 
     if (!overlay) {
-        generate_mipmaps(layer.content_tex);
+        gpu_->generate_mipmaps(layer.content_tex);
 
         // 2. Background and effects.
-        glBindFramebuffer(GL_FRAMEBUFFER, layer.fbo);
-        glViewport(0, 0, w, h);
-        const GLuint p = compose_program_;
         const mds::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
-        glUseProgram(p);
+        ComposePass pass;
+        pass.content = layer.content_tex;
         float clear[4];
         unpack(layer.list.clear, clear);
-        glUniform2f(loc(p, "u_size"), static_cast<float>(w), static_cast<float>(h));
-        glUniform3f(loc(p, "u_clear"), clear[0], clear[1], clear[2]);
-        glUniform1i(loc(p, "u_effect"), bd.effect);
-        const char* names[3] = {"u_c0", "u_c1", "u_c2"};
+        std::copy_n(clear, 3, pass.clear);
+        pass.backdrop = bd.effect;
         for (int i = 0; i < 3; ++i) {
-            glUniform3f(loc(p, names[i]), bd.rgb[i][0] / 255.0f, bd.rgb[i][1] / 255.0f, bd.rgb[i][2] / 255.0f);
+            for (int c = 0; c < 3; ++c) {
+                pass.colors[i][c] = bd.rgb[i][c] / 255.0f;
+            }
         }
-        glUniform1f(loc(p, "u_bg_t"), static_cast<float>(layer.bg_t));
-        glUniform1f(loc(p, "u_cloud_t"), static_cast<float>(layer.cloud_t));
-        glUniform1f(loc(p, "u_crawl_horizon"), layer.crawling ? kCrawlHorizon : -1.0f);
-        glUniform1f(loc(p, "u_scale"), bd.params[1]);
-        glUniform1f(loc(p, "u_intensity"), bd.params[2]);
-        set_effect_uniforms(p, layer.fx, bd.effects, bd.fx_intensity, bd.params);
-        glUniform1i(loc(p, "u_content"), 0);
-        glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
-        glUniform1f(loc(p, "u_res"), render_scale_);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-        glBindVertexArray(empty_vao_);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        pass.bg_t = static_cast<float>(layer.bg_t);
+        pass.cloud_t = static_cast<float>(layer.cloud_t);
+        pass.crawl_horizon = layer.crawling ? kCrawlHorizon : -1.0f;
+        pass.scale = bd.params[1];
+        pass.intensity = bd.params[2];
+        pass.res = render_scale_;
+        set_effects(pass, layer.fx, bd.effects, bd.fx_intensity, bd.params);
+        gpu_->set_target(layer.color_tex, w, h);
+        gpu_->compose(pass);
 
         // 2b. Each ::: effect section: its content alone, with its own effects, over the picture
         // so far (which is its background: shadows fall on it, glass refracts it).
         if (sections) {
             ensure_spare(layer);
-            glUniform1i(loc(p, "u_under_mode"), 1);
-            glUniform1i(loc(p, "u_under"), 1);
             for (std::size_t g = 0; g < layer.list.fx_groups.size(); ++g) {
                 const mds::proto::FxGroup& fg = layer.list.fx_groups[g];
                 bool used = false;
@@ -1803,36 +1247,25 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                     continue;
                 }
                 draw_group_ = static_cast<int>(g + 1);
-                draw_content(layer, layer.content_fbo, w, h, 0, chrome, time, crawl_t);
-                glDisable(GL_BLEND);
-                generate_mipmaps(layer.content_tex);
+                draw_content(layer, layer.content_tex, w, h, 0, chrome, time, crawl_t);
+                gpu_->generate_mipmaps(layer.content_tex);
                 // Compose into the spare picture, then make it the picture.
-                glBindFramebuffer(GL_FRAMEBUFFER, layer.spare_fbo);
-                glViewport(0, 0, w, h);
-                glUseProgram(p);
-                set_effect_uniforms(p, g < layer.fx_clocks.size() ? layer.fx_clocks[g] : EffectClock{}, fg.effects,
-                                    fg.intensity, fg.params);
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, layer.color_tex);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-                glBindVertexArray(empty_vao_);
-                glDrawArrays(GL_TRIANGLES, 0, 3);
-                std::swap(layer.fbo, layer.spare_fbo);
+                set_effects(pass, g < layer.fx_clocks.size() ? layer.fx_clocks[g] : EffectClock{}, fg.effects,
+                            fg.intensity, fg.params);
+                pass.under = layer.color_tex;
+                gpu_->set_target(layer.spare_tex, w, h);
+                gpu_->compose(pass);
                 std::swap(layer.color_tex, layer.spare_tex);
             }
-            glUniform1i(loc(p, "u_under_mode"), 0);
             draw_group_ = -1;
         }
-        generate_mipmaps(layer.color_tex);
+        gpu_->generate_mipmaps(layer.color_tex);
 
         // 3. Chrome (footer, progress bar) goes into the content texture, which is free again. The
         // quad shader puts it on top, so neither effects nor flat transitions ever touch it.
-        draw_content(layer, layer.content_fbo, w, h, chrome, n_ops, time, -1.0);
-        glDisable(GL_BLEND);
-        generate_mipmaps(layer.content_tex);
+        draw_content(layer, layer.content_tex, w, h, chrome, n_ops, time, -1.0);
+        gpu_->generate_mipmaps(layer.content_tex);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
     render_scale_ = 1.0f;
     layer.dirty = false;
 }
@@ -1985,8 +1418,7 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
     }
 
     // 2. The stage.
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
-    glViewport(0, 0, fb_w, fb_h);
+    gpu_->set_target(kFrameTarget, fb_w, fb_h);
     // Until a slide can be shown (the viewer has just started, or is waiting for its first slide),
     // the window is a plain dark grey like the default slide background: the space behind the
     // slides only belongs around slides.
@@ -1996,8 +1428,7 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
         any_slide = any_slide || (inst.id != hud_id && it != layers_.end() && it->second.color_tex != 0);
     }
     if (!any_slide) {
-        glClearColor(19.0f / 255.0f, 20.0f / 255.0f, 26.0f / 255.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gpu_->clear(19.0f / 255.0f, 20.0f / 255.0f, 26.0f / 255.0f, 1.0f);
         return;
     }
     if (resizing) {
@@ -2026,27 +1457,26 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
             }
         }
         instances = std::move(kept);
-        glClearColor(colour[0], colour[1], colour[2], 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gpu_->clear(colour[0], colour[1], colour[2], 1.0f);
     } else {
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        gpu_->clear(0.0f, 0.0f, 0.0f, 1.0f);
     }
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glUseProgram(sky_program_);
     const mds::Vec3 right = mds::rotate(camera.rotation, {1, 0, 0});
     const mds::Vec3 up = mds::rotate(camera.rotation, {0, 1, 0});
     const mds::Vec3 forward = mds::rotate(camera.rotation, {0, 0, -1});
-    glUniform3f(loc(sky_program_, "u_right"), static_cast<float>(right.x), static_cast<float>(right.y), static_cast<float>(right.z));
-    glUniform3f(loc(sky_program_, "u_up"), static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z));
-    glUniform3f(loc(sky_program_, "u_forward"), static_cast<float>(forward.x), static_cast<float>(forward.y),
-                static_cast<float>(forward.z));
-    glUniform2f(loc(sky_program_, "u_tan"), static_cast<float>(tan_half * aspect), static_cast<float>(tan_half));
-    glBindVertexArray(empty_vao_);
     if (!resizing) {
-        glDrawArrays(GL_TRIANGLES, 0, 3);  // the space behind the slides
+        SkyPass sky;  // the space behind the slides
+        const mds::Vec3* axes[3] = {&right, &up, &forward};
+        float* out[3] = {sky.right, sky.up, sky.forward};
+        for (int a = 0; a < 3; ++a) {
+            out[a][0] = static_cast<float>(axes[a]->x);
+            out[a][1] = static_cast<float>(axes[a]->y);
+            out[a][2] = static_cast<float>(axes[a]->z);
+        }
+        sky.tan_half[0] = static_cast<float>(tan_half * aspect);
+        sky.tan_half[1] = static_cast<float>(tan_half);
+        gpu_->draw_sky(sky);
     }
 
     // Back to front, so fading slides blend over whatever is behind them.
@@ -2057,111 +1487,70 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
     std::sort(order.begin(), order.end());
     std::reverse(order.begin(), order.end());
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
-    glFrontFace(GL_CCW);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    const GLuint qp = quad_program_;
-    glUseProgram(qp);
-    glUniform1i(loc(qp, "u_tex"), 0);
-    glUniform1i(loc(qp, "u_from"), 1);
-    glUniform1i(loc(qp, "u_chrome"), 2);
-    glBindVertexArray(quad_vao_);
     for (const auto& [distance, index] : order) {
         const LayerInstance& inst = instances[index];
         const auto it = layers_.find(inst.id);
         if (it == layers_.end() || it->second.color_tex == 0 || inst.pose.opacity <= 0.001) {
             continue;
         }
+        LayerQuadPass quad;
         const Mat4 mvp = mul(view_proj, model_matrix(inst.pose));
-        glUniformMatrix4fv(loc(qp, "u_mvp"), 1, GL_FALSE, mvp.m);
-        glUniform1f(loc(qp, "u_opacity"), static_cast<float>(std::min(1.0, inst.pose.opacity)));
-        int trans = 0;
-        unsigned reverse_from = 0;  // reversed transition: the picture it starts from goes on top
+        std::copy_n(mvp.m, 16, quad.mvp);
+        quad.opacity = static_cast<float>(std::min(1.0, inst.pose.opacity));
+        quad.picture = it->second.color_tex;
+        quad.chrome = it->second.content_tex;
+        quad.picture_px[0] = static_cast<float>(it->second.tex_w);
+        quad.picture_px[1] = static_cast<float>(it->second.tex_h);
         const auto tr = transitions_.find(inst.id);
         if (tr != transitions_.end()) {
             const double p = (time - tr->second.start) / std::max(0.01f, tr->second.spec.duration);
             const auto from = layers_.find(tr->second.spec.from);
             if (p < 1.0 && from != layers_.end() && from->second.color_tex != 0) {
-                trans = static_cast<int>(tr->second.spec.kind);
-                glUniform1f(loc(qp, "u_seed"), static_cast<float>(tr->second.spec.seed % 1000u));
+                quad.transition = static_cast<int>(tr->second.spec.kind);
+                quad.seed = static_cast<float>(tr->second.spec.seed % 1000u);
                 if (tr->second.spec.reverse) {
-                    // Backwards: the forward transition from this slide to the one being left,
-                    // its progress running down from 1 to 0.
-                    glUniform1f(loc(qp, "u_p"), static_cast<float>(std::clamp(1.0 - p, 0.0, 1.0)));
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_2D, it->second.color_tex);
-                    reverse_from = from->second.color_tex;
+                    // Backwards: the forward transition from this slide to the one being left, its
+                    // progress running down from 1 to 0; the picture it starts from goes on top.
+                    quad.progress = static_cast<float>(std::clamp(1.0 - p, 0.0, 1.0));
+                    quad.from = it->second.color_tex;
+                    quad.picture = from->second.color_tex;
                 } else {
-                    glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_2D, from->second.color_tex);
+                    quad.progress = static_cast<float>(std::max(0.0, p));
+                    quad.from = from->second.color_tex;
                 }
             }
         }
-        if (trans == 0 && it->second.fade_start >= 0.0) {
+        if (quad.transition == 0 && it->second.fade_start >= 0.0) {
             // Reload: the old picture fades out over the new one.
             const double p = (time - it->second.fade_start) / std::max(0.01f, reload_fade_);
             if (p < 1.0 && it->second.snap_tex != 0) {
-                trans = static_cast<int>(mds::proto::FlatTransition::Fade);
-                glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, it->second.snap_tex);
+                quad.transition = static_cast<int>(mds::proto::FlatTransition::Fade);
+                quad.progress = static_cast<float>(std::max(0.0, p));
+                quad.from = it->second.snap_tex;
             } else {
                 it->second.fade_start = -1.0;
             }
         }
-        glUniform1i(loc(qp, "u_trans"), trans);
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, it->second.content_tex);
-        glUniform2f(loc(qp, "u_px"), static_cast<float>(it->second.tex_w), static_cast<float>(it->second.tex_h));
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, reverse_from != 0 ? reverse_from : it->second.color_tex);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        gpu_->draw_layer_quad(quad);
     }
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_DEPTH_TEST);
 
     // 3. Overlay (help, go-to prompt): screen space, pixel exact, premultiplied.
     const auto hud = layers_.find(hud_id);
     if (hud != layers_.end() && hud->second.color_tex != 0) {
         const int hw = hud->second.tex_w;
         const int hh = hud->second.tex_h;
-        const int ox = (fb_w - hw + 1) / 2;
-        const int oy = (fb_h - hh + 1) / 2;
-        glViewport(ox, oy, hw, hh);
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(blit_program_);
-        glUniform1i(loc(blit_program_, "u_tex"), 0);
-        glUniform2i(loc(blit_program_, "u_origin"), ox, oy);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, hud->second.color_tex);
-        glBindVertexArray(empty_vao_);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        glViewport(0, 0, fb_w, fb_h);
+        gpu_->blit(hud->second.color_tex, (fb_w - hw + 1) / 2, (fb_h - hh + 1) / 2, hw, hh);
     }
-    glDisable(GL_BLEND);
-    glBindVertexArray(0);
 }
 
 void Renderer::set_bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba) {
     Bitmap& b = bitmaps_[id];
-    if (b.tex == 0) {
-        glGenTextures(1, &b.tex);
+    if (b.tex != 0) {
+        gpu_->destroy_texture(b.tex);
     }
+    b.tex = gpu_->create_texture(width, height, Sampling::Mipmapped, rgba.data());
     b.w = width;
     b.h = height;
-    glBindTexture(GL_TEXTURE_2D, b.tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glGenerateMipmap(GL_TEXTURE_2D);
     // Only layers showing this bitmap change (bitmaps normally arrive before their layers).
     for (auto& entry : layers_) {
         bool uses = false;
@@ -2191,12 +1580,6 @@ void Renderer::set_graphics(std::uint16_t id, std::vector<mds::proto::GraphicIte
 }
 
 void Renderer::draw_graphics(const Layer& layer, float width, float height) {
-    if (layer.graphics.empty()) {
-        return;
-    }
-    glEnable(GL_BLEND);
-    glBindVertexArray(quad_vao_);
-    glActiveTexture(GL_TEXTURE0);
     for (const mds::proto::GraphicItem& g : layer.graphics) {
         // The area in layer pixels, and the picture fitted into it with its own proportions.
         const float ax = g.x * 1.0f;
@@ -2205,8 +1588,8 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         const float ah = g.h * 1.0f;
         float pw = 0.0f;
         float ph = 0.0f;
+        const auto bm = bitmaps_.find(g.bitmap);
         if (g.kind == mds::proto::GraphicKind::Image) {
-            const auto bm = bitmaps_.find(g.bitmap);
             if (bm == bitmaps_.end()) {
                 continue;
             }
@@ -2225,45 +1608,40 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         const float fx = ax + (aw - fw) * 0.5f;
         const float fy = ay + (ah - fh) * 0.5f;
 
+        PicturePass picture;
+        picture.layer_w = width;
+        picture.layer_h = height;
+        picture.rect[0] = fx;
+        picture.rect[1] = fy;
+        picture.rect[2] = fw;
+        picture.rect[3] = fh;
         if (g.kind == mds::proto::GraphicKind::Image) {
-            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            glUseProgram(picture_program_);
-            glUniform2f(loc(picture_program_, "u_layer"), width, height);
-            glUniform4f(loc(picture_program_, "u_rect"), fx, fy, fw, fh);
-            glUniform1i(loc(picture_program_, "u_tex"), 0);
-            glUniform1i(loc(picture_program_, "u_solid"), 0);
-            glBindTexture(GL_TEXTURE_2D, bitmaps_[g.bitmap].tex);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            picture.texture = bm->second.tex;
+            gpu_->draw_picture(picture);
             continue;
         }
-
         if ((g.background >> 24) != 0) {
-            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            glUseProgram(picture_program_);
-            glUniform2f(loc(picture_program_, "u_layer"), width, height);
-            glUniform4f(loc(picture_program_, "u_rect"), fx, fy, fw, fh);
-            glUniform1i(loc(picture_program_, "u_solid"), 1);
-            glUniform4f(loc(picture_program_, "u_fill"), static_cast<float>(g.background & 0xFF) / 255.0f,
-                        static_cast<float>((g.background >> 8) & 0xFF) / 255.0f,
-                        static_cast<float>((g.background >> 16) & 0xFF) / 255.0f, 1.0f);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            picture.solid = true;
+            unpack(g.background | 0xFF000000u, picture.fill);
+            gpu_->draw_picture(picture);
         }
         // Shapes: premultiplied output, clipped to the scene's frame. A scene without a background
         // has no visible frame, and a cut along an invisible line looks wrong: there shapes may
         // reach past its top and bottom (a ball bouncing above the drawing), by up to half its
         // height. The sides stay clipped: shapes that wrap around leave and return there.
         const float overflow = (g.background >> 24) != 0 ? 0.0f : 0.5f * g.scene_h;
-        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(shape_program_);
-        const GLuint p = shape_program_;
         // The target's size against the layer's, per axis (render_layer rounds it to pixels).
         const float res_x = std::round(width * render_scale_) / width;
         const float res_y = std::round(height * render_scale_) / height;
         const float margin = 1.0f / std::min(res_x, res_y);  // one target pixel, in layer pixels
-        glUniform2f(loc(p, "u_layer"), width, height);
-        glUniform2f(loc(p, "u_res"), res_x, res_y);
-        glUniform3f(loc(p, "u_map"), fx, fy, k);
-        glUniform1i(loc(p, "u_bitmap"), 0);
+        ShapePass pass;
+        pass.layer_w = width;
+        pass.layer_h = height;
+        pass.res[0] = res_x;
+        pass.res[1] = res_y;
+        pass.map[0] = fx;
+        pass.map[1] = fy;
+        pass.map[2] = k;
         for (const mds::proto::ShapeInstance& s : g.shapes) {
             // Screen area the shape can touch: its bounds, within its clip and the scene frame.
             const float x0 = std::max({s.bounds[0], s.clip[0], 0.0f});
@@ -2273,53 +1651,33 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
-            glUniform4f(loc(p, "u_rect"), fx + x0 * k - margin, fy + y0 * k - margin, (x1 - x0) * k + 2.0f * margin,
-                        (y1 - y0) * k + 2.0f * margin);
-            glUniform1i(loc(p, "u_kind"), s.kind);
-            glUniform4f(loc(p, "u_color"), static_cast<float>(s.color & 0xFF) / 255.0f,
-                        static_cast<float>((s.color >> 8) & 0xFF) / 255.0f,
-                        static_cast<float>((s.color >> 16) & 0xFF) / 255.0f, static_cast<float>(s.color >> 24) / 255.0f);
-            glUniform4f(loc(p, "u_color2"), static_cast<float>(s.color2 & 0xFF) / 255.0f,
-                        static_cast<float>((s.color2 >> 8) & 0xFF) / 255.0f,
-                        static_cast<float>((s.color2 >> 16) & 0xFF) / 255.0f, static_cast<float>(s.color2 >> 24) / 255.0f);
-            glUniform4f(loc(p, "u_geo0"), s.x, s.y, s.x2, s.y2);
-            glUniform4f(loc(p, "u_geo1"), s.w, s.h, s.r, s.thickness);
-            glUniform4f(loc(p, "u_geo2"), s.count, s.spacing, s.mark, s.belt_offset);
-            glUniform1f(loc(p, "u_scale"), s.scale > 0.0f ? s.scale : 1.0f);
-            glUniform4f(loc(p, "u_pose0"), s.dx, s.dy, s.cos_a, s.sin_a);
-            glUniform4f(loc(p, "u_pose1"), s.pivot_x, s.pivot_y, s.sx != 0.0f ? s.sx : 1.0f, s.sy != 0.0f ? s.sy : 1.0f);
-            glUniform4f(loc(p, "u_pose2"), s.anchor_x, s.anchor_y, s.alpha, s.hue);
-            glUniform4f(loc(p, "u_clip"), s.clip[0], s.clip[1], s.clip[2], s.clip[3]);
-            const int n = std::min<int>(64, static_cast<int>(s.points.size() / 2));
-            glUniform1i(loc(p, "u_npts"), n);
-            if (n > 0) {
-                glUniform2fv(loc(p, "u_pts"), n, s.points.data());
-            }
-            const auto bm = bitmaps_.find(s.bitmap);
-            glBindTexture(GL_TEXTURE_2D, bm != bitmaps_.end() ? bm->second.tex : 0);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            const float rect[4] = {fx + x0 * k - margin, fy + y0 * k - margin, (x1 - x0) * k + 2.0f * margin,
+                                   (y1 - y0) * k + 2.0f * margin};
+            std::copy_n(rect, 4, pass.rect);
+            pass.kind = s.kind;
+            unpack(s.color, pass.color);
+            unpack(s.color2, pass.color2);
+            const float geo0[4] = {s.x, s.y, s.x2, s.y2};
+            const float geo1[4] = {s.w, s.h, s.r, s.thickness};
+            const float geo2[4] = {s.count, s.spacing, s.mark, s.belt_offset};
+            const float pose0[4] = {s.dx, s.dy, s.cos_a, s.sin_a};
+            const float pose1[4] = {s.pivot_x, s.pivot_y, s.sx != 0.0f ? s.sx : 1.0f, s.sy != 0.0f ? s.sy : 1.0f};
+            const float pose2[4] = {s.anchor_x, s.anchor_y, s.alpha, s.hue};
+            std::copy_n(geo0, 4, pass.geo0);
+            std::copy_n(geo1, 4, pass.geo1);
+            std::copy_n(geo2, 4, pass.geo2);
+            std::copy_n(pose0, 4, pass.pose0);
+            std::copy_n(pose1, 4, pass.pose1);
+            std::copy_n(pose2, 4, pass.pose2);
+            std::copy_n(s.clip, 4, pass.clip);
+            pass.scale = s.scale > 0.0f ? s.scale : 1.0f;
+            pass.points = s.points.data();
+            pass.point_count = std::min<int>(64, static_cast<int>(s.points.size() / 2));
+            const auto sb = bitmaps_.find(s.bitmap);
+            pass.bitmap = sb != bitmaps_.end() ? sb->second.tex : 0;
+            gpu_->draw_shape(pass);
         }
     }
-    glDisable(GL_BLEND);
-    glBindVertexArray(0);
-}
-
-void Renderer::read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) const {
-    rgb.resize(static_cast<std::size_t>(fb_w) * static_cast<std::size_t>(fb_h) * 3);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    if (target_fbo_ == 0) {
-        glReadBuffer(GL_BACK);
-        glReadPixels(0, 0, fb_w, fb_h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-        return;
-    }
-    // Off screen: resolve the multisampled frame, then read that.
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, target_fbo_);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fbo_);
-    glBlitFramebuffer(0, 0, target_w_, target_h_, 0, 0, target_w_, target_h_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, resolve_fbo_);
-    glReadBuffer(GL_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, fb_w, fb_h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
 }  // namespace mdsv
