@@ -516,7 +516,15 @@ takes the same path.
 | `viewer/main.cpp` | window, input, message handling |
 | `viewer/connection.*` | TCP client with a reader thread |
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
-| `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, backgrounds and effects, transitions, 3D quads, sky, overlay |
+| `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay |
+| `viewer/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
+| `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `src/stage.*`) |
+
+The shader files are joined into two fragment shaders when the viewer is built (CMake writes
+`generated/shader_data.cpp`); each defines functions that `main.glsl` calls. A new background or
+effect also needs its name in `src/deck.cpp`, its properties in `src/effect_params.cpp` and its
+number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `src/effects.*`,
+its number in `src/protocol.hpp` and `src/gpu_session.cpp`, and a line in `quad/main.glsl`.
 
 `examples/stage3d.md` shows the 3D stage, and `examples/graphics.md` shows type
 styles, font sizes, SVG, scenes and bitmaps.
