@@ -888,9 +888,17 @@ void Renderer::set_paused(bool paused, double time) {
     if (paused == paused_) {
         return;
     }
+    if (paused) {
+        marquee_at_ = marquee_clock(time);
+        marquee_rate_ = paused_before_ ? ts::resume_speed(time - resume_time_) : 1.0;
+    } else {
+        bool moving = false;
+        marquee_rest_ = ts::paused_glide(marquee_at_, time - pause_time_, marquee_rate_, moving);
+        paused_before_ = true;
+    }
     paused_ = paused;
     if (!paused) {
-        // Every clock is at the start of a cycle or at 0: run on from there.
+        // Every clock is at the start of a cycle, at 0 or where it stopped: run on from there.
         pulse_origin_ = time;
         resume_time_ = time;
         for (auto& entry : layers_) {
@@ -916,12 +924,6 @@ void Renderer::set_paused(bool paused, double time) {
         if (l.has_list && l.pulsing) {
             pause_horizon_ = std::max(
                 pause_horizon_, ts::pause_duration(pulse_at, std::max(0.1, static_cast<double>(l.list.pulse_period)), 1.0));
-        }
-        for (const ts::proto::Marquee& m : l.list.marquees) {
-            if (m.speed > 0.0f) {
-                pause_horizon_ = std::max(pause_horizon_,
-                                          ts::pause_duration(pulse_at, static_cast<double>(m.period / m.speed), 1.0));
-            }
         }
     }
 }
@@ -977,7 +979,7 @@ void Renderer::settle_paused(Layer& layer) {
     layer.bg_t = ts::paused_glide(f.bg_t, since, f.bg_rate, moving);
     layer.cloud_t = ts::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
     layer.fx_t = ts::paused_clock(f.fx_t, since, 0.0, 0.0, moving);
-    layer.glitch_t = ts::paused_clock(f.glitch_t, since, 0.0, 0.0, moving);
+    layer.glitch_t = f.glitch_t;  // held: the glitch fades out instead (paused_params)
     layer.ripple_t = ts::paused_clock(f.ripple_t, since, kRipplePeriod, f.ripple_rate, moving);
     layer.shine_t = ts::paused_clock(f.shine_t, since, kShinePeriod, f.shine_rate, moving);
     if (layer.crawl_origin >= 0.0) {
@@ -987,7 +989,7 @@ void Renderer::settle_paused(Layer& layer) {
         Layer::FxClock& c = layer.fx_clocks[i];
         const Layer::FxClock& a = f.sections[i];
         c.fx_t = ts::paused_clock(a.fx_t, since, 0.0, 0.0, moving);
-        c.glitch_t = ts::paused_clock(a.glitch_t, since, 0.0, 0.0, moving);
+        c.glitch_t = a.glitch_t;
         c.ripple_t = ts::paused_clock(a.ripple_t, since, kRipplePeriod, f.section_rates[i].ripple_t, moving);
         c.shine_t = ts::paused_clock(a.shine_t, since, kShinePeriod, f.section_rates[i].shine_t, moving);
     }
@@ -1003,9 +1005,25 @@ ts::EffectParams Renderer::paused_params(const ts::EffectParams& params) const {
     const double since = last_draw_time_ - (paused_ ? pause_time_ : resume_time_);
     const double u = std::clamp(since / ts::kPauseRewindTime, 0.0, 1.0);
     const double eased = u * u * (3.0 - 2.0 * u);
+    const float k = static_cast<float>(paused_ ? 1.0 - eased : eased);
     ts::EffectParams out = params;
-    out[static_cast<std::size_t>(ts::content_effect_slot(4, 0))] *= static_cast<float>(paused_ ? 1.0 - eased : eased);
+    out[static_cast<std::size_t>(ts::content_effect_slot(4, 0))] *= k;  // ripple.amplitude
+    out[static_cast<std::size_t>(ts::content_effect_slot(5, 0))] *= k;  // glitch.amount
     return out;
+}
+
+double Renderer::marquee_clock(double time) const {
+    if (paused_) {
+        bool moving = false;
+        return ts::paused_glide(marquee_at_, time - pause_time_, marquee_rate_, moving);
+    }
+    if (!paused_before_) {
+        return time;
+    }
+    // Picking up speed evenly over kPauseGlideTime, then at full speed.
+    const double x = std::max(0.0, time - resume_time_);
+    const double d = ts::kPauseGlideTime;
+    return marquee_rest_ + (x < d ? x * x / (2.0 * d) : x - 0.5 * d);
 }
 
 double Renderer::pulse_clock(double time, double period) const {
@@ -1530,9 +1548,8 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         if (src.marquee != 0 && src.marquee <= list.marquees.size()) {
             // Marquees scroll left, a whole period at a time, on the viewer's clock.
             const ts::proto::Marquee& m = list.marquees[src.marquee - 1];
-            const double cycle = m.speed > 0.0f ? static_cast<double>(m.period / m.speed) : 0.0;
-            st.dx -= static_cast<float>(std::fmod(pulse_clock(pulse_t, cycle) * static_cast<double>(m.speed) + 1e-6,
-                                                  static_cast<double>(m.period)));
+            st.dx -= static_cast<float>(
+                std::fmod(marquee_clock(pulse_t) * static_cast<double>(m.speed), static_cast<double>(m.period)));
         }
         if (src.pulse != 0 && 4 * src.pulse <= bounds.size()) {
             const std::size_t g = 4 * (src.pulse - 1);

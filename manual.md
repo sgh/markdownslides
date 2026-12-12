@@ -790,12 +790,13 @@ uses it too.
 
 **Pause.** `p` brings every animation to rest, smoothly, and holds it there until `p` again:
 
-- what repeats runs on to the end of its cycle and stops at its start: pulse beats, marquees,
-  shine sweeps, looping frame animations;
-- the background slows down and stops where it is (and picks up speed again on play);
-- a ripple fades out: paused, there is no ripple;
-- what has no cycle eases back to its start: the other effects' motion, glitch, a crawl, scenes,
-  frame animations that play once.
+- what repeats runs on to the end of its cycle and stops at its start: pulse beats, shine
+  sweeps, looping frame animations;
+- the background and marquees slow down and stop where they are (and pick up speed again on
+  play);
+- ripple and glitch fade out: paused, there is no ripple and no glitch;
+- what has no cycle eases back to its start: the other effects' motion, a crawl, scenes, frame
+  animations that play once.
 
 While paused, changing slides cuts (no transition or text animation) and auto-steps wait. On play
 everything runs on from where it rests.

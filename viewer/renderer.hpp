@@ -173,8 +173,11 @@ private:
     // The clock of pulse beats and marquees, `time` being the viewer's; when paused, on its way to
     // the start of a cycle `period` long.
     [[nodiscard]] double pulse_clock(double time, double period) const;
-    // Ripple paused is no ripple: its amplitude fades out when the pause begins and back in when
-    // it ends. `params` as sent; the copy to give the shader.
+    // The marquees' clock (seconds of scrolling): paused, it slows down and stops where it is;
+    // playing again, it gets up to speed from there.
+    [[nodiscard]] double marquee_clock(double time) const;
+    // Paused is no ripple and no glitch: their strength fades out when the pause begins and back
+    // in when it ends. `params` as sent; the copy to give the shader.
     [[nodiscard]] ts::EffectParams paused_params(const ts::EffectParams& params) const;
     void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
@@ -225,6 +228,10 @@ private:
     double pause_horizon_ = 0.0;  // seconds after that until every clock has arrived
     double pulse_origin_ = 0.0;   // viewer time at which the pulse clock reads 0
     double resume_time_ = -1e9;   // viewer time the last pause ended
+    bool paused_before_ = false;  // marquee_clock: a pause has ended (else it reads `time`)
+    double marquee_at_ = 0.0;     // marquee_clock when the pause began ...
+    double marquee_rate_ = 1.0;   // ... and its speed then (still picking up after a pause)
+    double marquee_rest_ = 0.0;   // ... and where it stopped, when the pause ended
     bool profiling_ = false;
     // set_offscreen: frames go to target_fbo_ (multisampled), read_pixels resolves them into
     // resolve_fbo_. 0: the window.
