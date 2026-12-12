@@ -641,14 +641,14 @@ bool track_fence(std::u32string_view t, bool plain, char32_t& fence) {
     return false;
 }
 
-// "::: fill [weight]": a one-line block (no closing ":::").
+// "::: vfill [weight]": a one-line block (no closing ":::").
 bool is_fill_line(std::u32string_view t) {
     if (!t.starts_with(U":::")) {
         return false;
     }
     const std::u32string_view header = trim(t.substr(3));
     const std::string kind = narrow_lower(header.substr(0, header.find(U' ')));
-    return kind == "fill" || kind == "vfill";
+    return kind == "vfill";
 }
 
 // Split on "---" lines, ignoring separators inside ``` fences and ::: blocks. In plain Markdown
@@ -1327,7 +1327,7 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             sections_.push_back('f');
             continue;
         }
-        // "::: fill [weight]": empty space taking a share of the height the slide's content leaves
+        // "::: vfill [weight]": empty space taking a share of the height the slide's content leaves
         // over (all of it, if it is the only one). It needs no closing ":::" (one right after it
         // is taken as its own).
         if (is_fill_line(t)) {
@@ -1343,7 +1343,7 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
                     if (parse_number(value, weight) && weight >= 0.0 && weight <= 1000.0) {
                         b.fill = weight;
                     } else {
-                        warn(i, std::format("invalid ::: fill weight '{}' (expected a number, like ::: fill 2)", value));
+                        warn(i, std::format("invalid ::: vfill weight '{}' (expected a number, like ::: vfill 2)", value));
                     }
                 }
                 if (i + 1 < lines.size() && trim(lines[i + 1]) == U":::") {

@@ -602,29 +602,28 @@ The lines are joined into one line of text that scrolls across the screen. `::: 
 | `speed=` | 8 | characters per second, above 0, up to 500 |
 | `color=` | accent | a colour |
 
-### Fill
+### Vertical fill
 
 ```text
 ::: marquee
 At the top of the slide
 :::
-::: fill
+::: vfill
 ```
 
 Empty space that takes the height the slide's content leaves over. It is a single line: it needs
 no closing `:::` (one right after it is taken as its own). With fills on a slide, the content
 starts at the top (`valign` no longer centres it) and the fills share the spare height by weight:
-`::: fill 2` takes twice the share of `::: fill`. A fill also replaces the gap on each side of it.
+`::: vfill 2` takes twice the share of `::: vfill`. A fill also replaces the gap on each side of it.
 
 | Placement | Result |
 |---|---|
 | after everything | the content at the top |
 | before everything | the content at the bottom |
-| `::: fill 1`, content, `::: fill 3` | the content a quarter of the way down |
+| `::: vfill 1`, content, `::: vfill 3` | the content a quarter of the way down |
 | between two blocks | the first at the top, the second at the bottom |
 
 Automatically sized pictures and scenes take the spare height first; fills share what is left.
-`::: vfill` is the same.
 
 ### Box
 
@@ -858,7 +857,7 @@ layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
 effects       glow shadow shine ripple glitch hologram glass outline text-color
 sections      ::: pulse   ::: effect …   ::: crawl …
-blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: fill
+blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: vfill
 colours       black red green yellow blue magenta cyan white gray orange pink purple
               lime teal brown gold silver   #rrggbb   #N (0–255)
 ```

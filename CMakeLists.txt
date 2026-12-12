@@ -222,19 +222,19 @@ set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "\\[i
 add_test(NAME demo_scene_renders
          COMMAND render_dump 10 --at 1.5 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "\\[scene\\]")
-# ::: fill needs no closing ":::" (one right after it is its own): the deck still has its three
-# slides, a fill never shows as text, and the third slide's text stays on it.
-add_test(NAME fill_deck_parses
-         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/fill.md)
-set_tests_properties(fill_deck_parses PROPERTIES PASS_REGULAR_EXPRESSION "^3 slide"
+# ::: vfill needs no closing ":::" (one right after it is its own): the deck still has its three
+# slides, a vfill never shows as text, and the third slide's text stays on it.
+add_test(NAME vfill_deck_parses
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/vfill.md)
+set_tests_properties(vfill_deck_parses PROPERTIES PASS_REGULAR_EXPRESSION "^3 slide"
                      FAIL_REGULAR_EXPRESSION "warning")
-add_test(NAME fill_not_shown
-         COMMAND render_dump 2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fill.md)
-set_tests_properties(fill_not_shown PROPERTIES PASS_REGULAR_EXPRESSION "AT THE BOTTOM"
+add_test(NAME vfill_not_shown
+         COMMAND render_dump 2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vfill.md)
+set_tests_properties(vfill_not_shown PROPERTIES PASS_REGULAR_EXPRESSION "AT THE BOTTOM"
                      FAIL_REGULAR_EXPRESSION "fill|:::")
-add_test(NAME fill_closed_by_itself
-         COMMAND render_dump 3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fill.md)
-set_tests_properties(fill_closed_by_itself PROPERTIES PASS_REGULAR_EXPRESSION "In between"
+add_test(NAME vfill_closed_by_itself
+         COMMAND render_dump 3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vfill.md)
+set_tests_properties(vfill_closed_by_itself PROPERTIES PASS_REGULAR_EXPRESSION "In between"
                      FAIL_REGULAR_EXPRESSION "fill|:::")
 add_test(NAME effects_deck_parses
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

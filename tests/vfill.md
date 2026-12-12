@@ -1,17 +1,17 @@
-// ::: fill: empty space taking a share of the slide's spare height (tests/CMake: fill_*).
+// ::: vfill: empty space taking a share of the slide's spare height (tests/CMake: vfill_*).
 
 ## Marquee at the top
 
 ::: marquee
 AT THE TOP
 :::
-::: fill
+::: vfill
 
 ---
 
 ## Marquee at the bottom
 
-::: fill
+::: vfill
 ::: marquee
 AT THE BOTTOM
 :::
@@ -20,7 +20,7 @@ AT THE BOTTOM
 
 ## A quarter down
 
-::: fill 1
+::: vfill 1
 :::
 In between.
-::: fill 3
+::: vfill 3

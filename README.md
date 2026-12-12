@@ -352,8 +352,8 @@ Fenced `:::` blocks:
 Text that scrolls across the full width of the screen
 :::
 
-::: fill 2                    empty space sharing the slide's spare height by weight (one
-                              line, no closing :::): fill after the content puts it at the
+::: vfill 2                   empty space sharing the slide's spare height by weight (one
+                              line, no closing :::): vfill after the content puts it at the
                               top, before it at the bottom
 
 ::: box Optional title        a framed callout; blank lines separate paragraphs

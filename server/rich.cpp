@@ -315,7 +315,7 @@ struct Piece {
     std::vector<PPic> pics;
     bool centred = false;     // always centred (headings, rules, pictures) unless align: left
     bool full_width = false;  // spans the whole slide (marquee)
-    double fill = 0.0;        // ::: fill: its weight (no content; takes a share of the spare height)
+    double fill = 0.0;        // ::: vfill: its weight (no content; takes a share of the spare height)
     bool list = false;
     int step = 0;             // build step of the piece's first block
 };
@@ -1438,7 +1438,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         scale *= std::max(0.55, area_h / total * 0.98);  // too tall: shrink everything and retry
     }
 
-    // Stack the pieces, centred vertically unless valign: top. ::: fill pieces share the spare
+    // Stack the pieces, centred vertically unless valign: top. ::: vfill pieces share the spare
     // height instead (by weight), and the content starts at the top.
     const double cw = W - 2.0 * margin_x;
     const double spare = std::max(0.0, area_h - total);

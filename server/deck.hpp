@@ -37,7 +37,7 @@ enum class BlockKind {
     Animation,
     Marquee,
     Crawl,  // starts a ::: crawl section: holds its settings; the content follows as blocks
-    Fill,   // ::: fill [weight]: a share of the slide's spare height
+    Fill,   // ::: vfill [weight]: a share of the slide's spare height
     Box,
     Image,
     Scene,
@@ -69,7 +69,7 @@ struct Block {
     Dimension width;
     Dimension height;
     bool full_width = false;  // ::: scene width=full: edge to edge across the slide, past the margins
-    double fill = 1.0;        // ::: fill: its weight among the slide's fills
+    double fill = 1.0;        // ::: vfill: its weight among the slide's fills
     int source_line = 0;
     int pulse = 0;  // inside a `::: pulse` section: the section's number on the slide, 0 = none
     bool crawl = false;  // inside the slide's `::: crawl` section
