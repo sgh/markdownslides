@@ -37,6 +37,8 @@ struct Options {
     std::string screenshot;
     double shot_after = 1.0;
     double keys_delay = 0.5;  // seconds after start before --keys are sent
+    int resize_w = 0;         // --resize: resize the window to this when the keys are sent (testing)
+    int resize_h = 0;
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
 };
 
@@ -53,6 +55,7 @@ struct App {
     // stretched to the window, so the space behind the slides never shows around them.
     int layout_w = 0;
     int layout_h = 0;
+    bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     bool relayout_pending = false;
     bool view_sent = false;
     double resize_at = -1.0;  // debounce: send Resize at this time
@@ -85,6 +88,7 @@ void print_usage() {
         "  -F, --fullscreen       start full screen (toggle with F11)\n"
         "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
         "      --keys-delay S     wait S seconds before sending --keys (default 0.5; testing)\n"
+        "      --resize WxH       resize the window when the keys are sent (testing)\n"
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
@@ -124,6 +128,15 @@ bool parse_args(int argc, char** argv, Options& o) {
         } else if (a == "--keys-delay" && has_value) {
             const std::string_view v = argv[++i];
             if (std::from_chars(v.data(), v.data() + v.size(), o.keys_delay).ec != std::errc{} || o.keys_delay < 0.0) {
+                return false;
+            }
+        } else if (a == "--resize" && has_value) {
+            const std::string_view v = argv[++i];
+            const std::size_t x = v.find('x');
+            if (x == std::string_view::npos ||
+                std::from_chars(v.data(), v.data() + x, o.resize_w).ec != std::errc{} ||
+                std::from_chars(v.data() + x + 1, v.data() + v.size(), o.resize_h).ec != std::errc{} ||
+                o.resize_w < 100 || o.resize_h < 100) {
                 return false;
             }
         } else if (a == "--keys" && has_value) {
@@ -174,7 +187,53 @@ void send_key(App& app, ts::KeyCode code, char32_t ch = 0) {
 
 bool load_font(App& app) {
     app.resize_at = app.now();  // new zoom: tell the server right away
+    app.redraw = true;
     return true;
+}
+
+// Draws the stage as it is at time t into the back buffer (the caller swaps). Returns false if
+// the window has no area (minimised).
+bool render_frame(App& app, double t, int& fw, int& fh) {
+    fw = 0;
+    fh = 0;
+    glfwGetFramebufferSize(app.window, &fw, &fh);
+    if (fw <= 0 || fh <= 0) {
+        return false;
+    }
+    std::vector<tsv::LayerInstance> instances;
+    for (const auto& [id, track] : app.tracks) {
+        if (id == ts::proto::kCameraTrack || app.layers.find(id) == app.layers.end()) {
+            continue;
+        }
+        tsv::LayerInstance inst;
+        inst.id = id;
+        inst.pose = track.at(t);
+        instances.push_back(inst);
+    }
+    ts::Pose camera;
+    const auto cam = app.tracks.find(ts::proto::kCameraTrack);
+    if (cam != app.tracks.end()) {
+        camera = cam->second.at(t);
+    }
+    const double layout_aspect =
+        app.layout_w > 0 && app.layout_h > 0 ? static_cast<double>(app.layout_w) / app.layout_h : 0.0;
+    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, layout_aspect);
+    return true;
+}
+
+// While the window is being resized some platforms run their own event loop until the drag ends,
+// and ours would not draw at all: draw straight from the size and refresh callbacks instead, so
+// the picture follows the window (the old layout stretched until the server's new one arrives).
+void redraw_now(App& app) {
+    if (!app.drawing_allowed) {
+        app.redraw = true;
+        return;
+    }
+    int fw = 0;
+    int fh = 0;
+    if (render_frame(app, app.now(), fw, fh)) {
+        glfwSwapBuffers(app.window);
+    }
 }
 
 void toggle_fullscreen(App& app) {
@@ -244,7 +303,7 @@ void on_char(GLFWwindow* window, unsigned int codepoint) {
 void on_framebuffer_size(GLFWwindow* window, int /*w*/, int /*h*/) {
     App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
     app.resize_at = app.now() + 0.12;  // wait for the drag to settle before re-laying out the stage
-    app.redraw = true;
+    redraw_now(app);
 }
 
 void on_content_scale(GLFWwindow* window, float /*xscale*/, float yscale) {
@@ -255,7 +314,7 @@ void on_content_scale(GLFWwindow* window, float /*xscale*/, float yscale) {
 
 void on_refresh(GLFWwindow* window) {
     App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
-    app.redraw = true;
+    redraw_now(app);
 }
 
 // Applies one server message. Returns false if the connection should be dropped.
@@ -481,6 +540,7 @@ int run(App& app) {
     app.view_sent = true;
     app.resize_at = -1.0;
     app.connection.start(wake_main_loop);
+    app.drawing_allowed = true;
 
     double keys_sent_at = -1.0;
     double shot_base = -1.0;
@@ -544,7 +604,10 @@ int run(App& app) {
                 app.connection.send(ts::proto::resize(v));
             }
         }
-        if (!o.keys.empty() && keys_sent_at < 0.0 && app.got_layer && t > o.keys_delay) {
+        if ((!o.keys.empty() || o.resize_w > 0) && keys_sent_at < 0.0 && app.got_layer && t > o.keys_delay) {
+            if (o.resize_w > 0) {
+                glfwSetWindowSize(app.window, o.resize_w, o.resize_h);
+            }
             for (char c : o.keys) {
                 if (c == '\n') {
                     send_key(app, ts::KeyCode::Enter);
@@ -565,27 +628,8 @@ int run(App& app) {
         if (app.redraw || moving || app.renderer.needs_animation(t)) {
             int fw = 0;
             int fh = 0;
-            glfwGetFramebufferSize(app.window, &fw, &fh);
-            std::vector<tsv::LayerInstance> instances;
-            for (const auto& [id, track] : app.tracks) {
-                if (id == ts::proto::kCameraTrack || app.layers.find(id) == app.layers.end()) {
-                    continue;
-                }
-                tsv::LayerInstance inst;
-                inst.id = id;
-                inst.pose = track.at(t);
-                instances.push_back(inst);
-            }
-            ts::Pose camera;
-            const auto cam = app.tracks.find(ts::proto::kCameraTrack);
-            if (cam != app.tracks.end()) {
-                camera = cam->second.at(t);
-            }
-            if (fw > 0 && fh > 0) {
-                const double layout_aspect =
-                    app.layout_w > 0 && app.layout_h > 0 ? static_cast<double>(app.layout_w) / app.layout_h : 0.0;
-                app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, layout_aspect);
-                if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && (o.keys.empty() || keys_sent_at >= 0.0)) {
+            if (render_frame(app, t, fw, fh)) {
+                if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
                 }
                 if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {
@@ -634,6 +678,7 @@ int run(App& app) {
         }
     }
 
+    app.drawing_allowed = false;
     app.renderer.release();
     glfwDestroyWindow(app.window);
     glfwTerminate();
