@@ -182,7 +182,7 @@ vec3 backdrop(vec2 fc) {
             col += wc * 0.25 * exp(-abs(q.y - y) * 180.0);
         }
     } else if (u_effect == 5) {  // stars drifting in front of faint nebulae
-        float ct = u_cloud_t;  // the nebulae drift at their own speed (stars.clouds)
+        float ct = u_cloud_t * 2.5;  // the nebulae drift at their own speed (stars.clouds)
         col += (u_c2 - u_c0) * 0.18 * smoothstep(0.3, 0.9, fbm(q * 1.5 + vec2(ct * 0.04, 0.0)));
         col += (u_c1 - u_c0) * 0.12 * smoothstep(0.4, 1.0, fbm(q * 2.3 - vec2(0.0, ct * 0.03) + 5.0));
         for (int l = 0; l < 3; ++l) {
@@ -231,9 +231,10 @@ vec3 backdrop(vec2 fc) {
             col = mix(col, mix(u_c2, u_c1, clamp(hy / 0.34, 0.0, 1.0)), sm * 0.85);
         }
         col += u_c2 * 0.3 * exp(-abs(hy) * 60.0);
-    } else if (u_effect == 8) {  // clouds: slowly drifting, folded noise
-        vec2 w = q * 2.2 * u_p[3] + vec2(t * 0.04, t * 0.015);
-        float f = fbm(w + fbm(w * 0.7 + t * 0.02) * 1.5);
+    } else if (u_effect == 8) {  // clouds: drifting, folded noise
+        float ct = t * 2.5;
+        vec2 w = q * 2.2 * u_p[3] + vec2(ct * 0.04, ct * 0.015);
+        float f = fbm(w + fbm(w * 0.7 + ct * 0.02) * 1.5);
         col = mix(u_c0, u_c1, smoothstep(0.35, 0.95, f) * 0.45);
         col = mix(col, u_c2, smoothstep(0.6, 1.0, f) * 0.35);
     }
