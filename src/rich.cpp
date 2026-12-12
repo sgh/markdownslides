@@ -1189,18 +1189,26 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
         m.alpha_from = 0.0f;
         switch (a.kind) {
             case AnimationKind::Typewriter: {
-                // Appears with the first glyph at or below its top edge.
-                double at = n / kTypeRate;
+                // Appears with the first glyph typed inside it (a code pill with its first letter,
+                // a panel with its first line); a shape with no text in it (a bullet, a rule)
+                // with the first glyph at or below its top edge.
+                double inside = -1.0;
+                double below = n / kTypeRate;
                 int j = 0;
                 for (const FinalOp& g : ops) {
                     if (g.animated && g.op.kind == proto::OpKind::Text) {
+                        const double gx = g.op.x + (g.op.xs.empty() ? 0.0 : g.op.xs.front()) + 0.5;
+                        if (inside < 0.0 && gx >= f.op.x && gx <= f.op.x + f.op.w && g.op.y >= f.op.y &&
+                            g.op.y <= f.op.y + f.op.h) {
+                            inside = j / kTypeRate;
+                        }
                         if (g.op.y >= f.op.y) {
-                            at = std::min(at, j / kTypeRate);
+                            below = std::min(below, j / kTypeRate);
                         }
                         ++j;
                     }
                 }
-                m.delay = static_cast<float>(at);
+                m.delay = static_cast<float>(inside >= 0.0 ? inside : below);
                 break;
             }
             case AnimationKind::Lines:
