@@ -91,6 +91,7 @@ mdslides-view talk.example.org --fullscreen --font-size 22
 | `-F, --fullscreen` | start full screen |
 | `--keys`, `--keys-delay S`, `--then KEYS`, `--resize WxH`, `--screenshot FILE`, `--after S` | scripted testing: send keys and/or resize the window (after S seconds; `--then` sends more keys S seconds later), save a PPM screenshot, exit |
 | `--stats` | print frames per second and frame times each second, with a breakdown of slow frames (turns vsync off) |
+| `--timing` | at vsync, print a line for every frame that is not smooth (shown late, or moved unevenly) with what it cost and what arrived, and a summary every 5 seconds |
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
 deck (the arrow keys move the selection to the neighbouring slide on screen, its number and

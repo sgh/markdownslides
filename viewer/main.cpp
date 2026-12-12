@@ -47,6 +47,7 @@ struct Options {
     int resize_w = 0;         // --resize: resize the window to this when the keys are sent (testing)
     int resize_h = 0;
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
+    bool timing = false; // at vsync: report every frame that is not smooth, and a summary
     std::string export_dir;  // --export: save every slide, fully built, as DIR/slide-NN.png, then exit
 };
 
@@ -119,6 +120,7 @@ void print_usage() {
         "                         drawn off screen at --size (no window), with a server started\n"
         "                         with --still so nothing moves\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
+        "      --timing           at vsync, report every frame that is not smooth (and why)\n"
         "  -h, --help             show this help\n"
         "\n"
         "keys: ? shows them on screen; o / Tab for the 3D overview, Ctrl +/-/0 to zoom text,\n"
@@ -145,6 +147,8 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.fullscreen = true;
         } else if (a == "--stats") {
             o.stats = true;
+        } else if (a == "--timing") {
+            o.timing = true;
         } else if (a == "--keys-delay" && has_value) {
             if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, o.keys_delay)) {
                 return false;
@@ -680,7 +684,7 @@ int run(App& app) {
     app.gpu = mdsv::make_gl_device(app.window);
     app.gpu->set_vsync(!o.stats);
     app.renderer.attach(*app.gpu);
-    app.renderer.set_profiling(o.stats);
+    app.renderer.set_profiling(o.stats || o.timing);
     float sx = 1.0f;
     float sy = 1.0f;
     glfwGetWindowContentScale(app.window, &sx, &sy);
@@ -740,6 +744,11 @@ int run(App& app) {
     int export_frames = 0;          // frames drawn since then with nothing left to arrive
 
     double shot_base = -1.0;
+    // --timing: frames since the last summary, and how many of them were not smooth.
+    double timing_since = app.now();
+    int timing_frames = 0;
+    int timing_rough = 0;
+    std::size_t timing_messages = 0;  // messages applied since the last frame
     double stats_since = app.now();
     int stats_frames = 0;
     double stats_total = 0.0;
@@ -768,6 +777,7 @@ int run(App& app) {
         if (ready == 0 && !batch.empty() && (app.now() - batch_since > 0.25 || !open)) {
             ready = batch.size();
         }
+        timing_messages += ready;
         for (std::size_t i = 0; i < ready; ++i) {
             if (!apply_message(app, batch[i])) {
                 code = 1;
@@ -859,8 +869,10 @@ int run(App& app) {
                 }
                 draw_t = std::clamp(next, std::max(app.frame_t, t - app.frame_period), t + app.frame_period);
             }
+            const double previous_draw_t = app.frame_t;
             if (render_frame(app, draw_t, fw, fh)) {
                 app.frame_t = draw_t;
+                const double built = app.now();
                 if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0) &&
                     (o.then_keys.empty() || then_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
@@ -919,6 +931,35 @@ int run(App& app) {
                 const double interval = swapped - app.last_frame_at;
                 if (paced && app.frame_paced && interval > 0.003 && interval < 1.3 * app.frame_period) {
                     app.frame_period += (interval - app.frame_period) * 0.05;
+                }
+                if (o.timing) {
+                    // Smooth: shown one refresh after the last frame, and drawn for a moment one
+                    // refresh after the last one's. Anything else is reported with what it cost.
+                    ++timing_frames;
+                    const double step = draw_t - previous_draw_t;
+                    const double period = app.frame_period;
+                    if (app.frame_paced && (interval > 1.4 * period || std::abs(step - period) > 0.25 * period)) {
+                        ++timing_rough;
+                        std::println(stderr,
+                                     "{:9.3f}  not smooth: shown {:.1f} ms after the last frame, moved {:.1f} ms "
+                                     "(refresh {:.2f} ms); waited {:.1f} ms before drawing, built in {:.1f} ms, "
+                                     "{} message(s) in; {}",
+                                     swapped, 1000.0 * interval, 1000.0 * step, 1000.0 * period,
+                                     1000.0 * (t - app.last_frame_at), 1000.0 * (built - t), timing_messages,
+                                     app.renderer.profile());
+                    } else if (!paced && app.frame_paced) {
+                        ++timing_rough;
+                        std::println(stderr, "{:9.3f}  not smooth: no frame for {:.1f} ms (the loop was busy or idle)",
+                                     swapped, 1000.0 * (t - app.last_frame_at));
+                    }
+                    if (swapped - timing_since >= 5.0) {
+                        std::println(stderr, "{:9.3f}  {} frames in {:.1f} s, {} not smooth, refresh {:.2f} ms", swapped,
+                                     timing_frames, swapped - timing_since, timing_rough, 1000.0 * period);
+                        timing_since = swapped;
+                        timing_frames = 0;
+                        timing_rough = 0;
+                    }
+                    timing_messages = 0;
                 }
                 app.frame_paced = paced;
                 app.last_frame_at = swapped;
