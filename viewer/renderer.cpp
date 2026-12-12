@@ -111,6 +111,9 @@ uniform float u_fx_intensity;
 // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
 // glitch 20, hologram 24, glass 28, outline 32.
 uniform float u_p[37];
+// A ::: effect section's pass: the background is the slide's picture so far, not its backdrop.
+uniform int u_under_mode;
+uniform sampler2D u_under;
 out vec4 o_color;
 
 float hash(vec2 p) {
@@ -136,6 +139,9 @@ float fbm(vec2 p) {
 }
 
 vec3 backdrop(vec2 fc) {
+    if (u_under_mode == 1) {
+        return texture(u_under, clamp(fc / u_size, vec2(0.0), vec2(1.0))).rgb;
+    }
     if (u_effect == 0) {
         return u_clear;
     }
@@ -1007,6 +1013,12 @@ void Renderer::destroy_layer(Layer& layer) {
         glDeleteFramebuffers(1, &layer.snap_fbo);
         glDeleteTextures(1, &layer.snap_tex);
     }
+    if (layer.spare_fbo != 0) {
+        glDeleteFramebuffers(1, &layer.spare_fbo);
+        glDeleteTextures(1, &layer.spare_tex);
+    }
+    layer.spare_fbo = 0;
+    layer.spare_tex = 0;
     layer.snap_fbo = 0;
     layer.snap_tex = 0;
     layer.snap_w = 0;
@@ -1107,6 +1119,9 @@ void Renderer::snapshot(Layer& layer) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// Content effects whose look changes over time (glass and shadow only follow the background).
+constexpr std::uint16_t kMovingEffects = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
+
 void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) {
     Layer& layer = layers_[id];
     if (layer.fade_pending) {
@@ -1123,9 +1138,15 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
     const bool had_crawl = layer.crawling;
     layer.crawling = false;
     layer.scrolling = false;
+    layer.fx_moving = false;
+    layer.fx_clocks.resize(layer.list.fx_groups.size());
     for (const ts::proto::DrawOp& op : layer.list.ops) {
         layer.crawling = layer.crawling || (op.crawl && layer.list.crawl_speed > 0.0f);
         layer.scrolling = layer.scrolling || op.marquee != 0;
+        if (op.fx_group != 0 && op.fx_group <= layer.list.fx_groups.size()) {
+            const ts::proto::FxGroup& g = layer.list.fx_groups[op.fx_group - 1u];
+            layer.fx_moving = layer.fx_moving || ((g.effects & kMovingEffects) != 0 && g.speed != 0.0f);
+        }
         layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
             const ts::proto::OpAnim& a = op.anim;
@@ -1150,17 +1171,46 @@ void Renderer::start_transition(const ts::proto::TransitionSpec& spec, double no
     transitions_[spec.to] = Transition{spec, now};
 }
 
+void Renderer::ensure_spare(Layer& layer) {
+    if (layer.spare_fbo != 0) {
+        return;
+    }
+    glGenTextures(1, &layer.spare_tex);
+    glBindTexture(GL_TEXTURE_2D, layer.spare_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, layer.tex_w, layer.tex_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (max_aniso_ > 1.0f) {
+        glTexParameterf(GL_TEXTURE_2D, kMaxAnisotropy, std::min(max_aniso_, 16.0f));
+    }
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glGenFramebuffers(1, &layer.spare_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, layer.spare_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer.spare_tex, 0);
+}
+
 bool Renderer::animated(const Layer& layer) {
-    // Effects whose look changes over time (glass and shadow only follow the backdrop).
-    constexpr std::uint16_t kMoving = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
+    constexpr std::uint16_t kMoving = kMovingEffects;
     // Speeds below zero run backwards: only 0 stands still.
     const bool backdrop = layer.backdrop.effect != 0 &&
                           (layer.backdrop.speed != 0.0f || layer.backdrop.params[ts::backdrop_slot(4)] != 0.0f);
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
-    return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling;
+    return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling || layer.fx_moving;
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
+    // ::: effect sections: their own clocks, at their own speeds and properties.
+    for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
+        const ts::proto::FxGroup& g = layer.list.fx_groups[i];
+        Layer::FxClock& c = layer.fx_clocks[i];
+        const double fx = dt * g.speed;
+        c.fx_t += fx;
+        c.ripple_t += fx * g.params[ts::content_effect_slot(4, 2)];
+        c.shine_t += fx / std::max(0.01f, g.params[ts::content_effect_slot(3, 2)]);
+        c.glitch_t += fx * g.params[ts::content_effect_slot(5, 1)];
+    }
     const ts::proto::BackdropSpec& target = layer.backdrop;
     ts::proto::BackdropSpec& s = layer.shown;
     if (target.effect == 0 && target.effects == 0) {
@@ -1609,6 +1659,9 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     }
     for (std::size_t k = begin; k < end; ++k) {
         const ts::proto::DrawOp& src = list.ops[k];
+        if (draw_group_ >= 0 && src.fx_group != draw_group_) {
+            continue;  // another ::: effect section's (drawn in its own pass)
+        }
         OpState st;
         if (src.animated) {
             op_state(src.anim, anim_t, st);
@@ -1760,6 +1813,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     glClear(GL_COLOR_BUFFER_BIT);
     const std::size_t n_ops = layer.list.ops.size();
     const std::size_t chrome = overlay ? n_ops : std::min<std::size_t>(layer.list.chrome_from, n_ops);
+    const bool sections = !overlay && !layer.list.fx_groups.empty();
+    draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
                       time, layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
@@ -1808,6 +1863,60 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glBindTexture(GL_TEXTURE_2D, layer.content_tex);
         glBindVertexArray(empty_vao_);
         glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        // 2b. Each ::: effect section: its content alone, with its own effects, over the picture
+        // so far (which is its background: shadows fall on it, glass refracts it).
+        if (sections) {
+            ensure_spare(layer);
+            glUniform1i(loc(p, "u_under_mode"), 1);
+            glUniform1i(loc(p, "u_under"), 1);
+            for (std::size_t g = 0; g < layer.list.fx_groups.size(); ++g) {
+                const ts::proto::FxGroup& fg = layer.list.fx_groups[g];
+                bool used = false;
+                for (const ts::proto::DrawOp& op : layer.list.ops) {
+                    used = used || op.fx_group == g + 1;
+                }
+                if (!used) {
+                    continue;
+                }
+                glBindFramebuffer(GL_FRAMEBUFFER, layer.content_fbo);
+                glViewport(0, 0, w, h);
+                glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                draw_group_ = static_cast<int>(g + 1);
+                if (!draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h),
+                               time - layer.anim_origin, time,
+                               layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
+                    atlas_.reset();
+                    invalidate_layers();  // drawn again (whole) on the next pass
+                }
+                glDisable(GL_BLEND);
+                glBindTexture(GL_TEXTURE_2D, layer.content_tex);
+                glGenerateMipmap(GL_TEXTURE_2D);
+                // Compose into the spare picture, then make it the picture.
+                glBindFramebuffer(GL_FRAMEBUFFER, layer.spare_fbo);
+                glViewport(0, 0, w, h);
+                glUseProgram(p);
+                const Layer::FxClock clock = g < layer.fx_clocks.size() ? layer.fx_clocks[g] : Layer::FxClock{};
+                glUniform1f(loc(p, "u_fx_t"), static_cast<float>(clock.fx_t));
+                glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(clock.ripple_t));
+                glUniform1f(loc(p, "u_shine_t"), static_cast<float>(clock.shine_t));
+                glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(clock.glitch_t));
+                glUniform1i(loc(p, "u_fx"), fg.effects);
+                glUniform1f(loc(p, "u_fx_intensity"), fg.intensity);
+                glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(fg.params.size()), fg.params.data());
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, layer.color_tex);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, layer.content_tex);
+                glBindVertexArray(empty_vao_);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                std::swap(layer.fbo, layer.spare_fbo);
+                std::swap(layer.color_tex, layer.spare_tex);
+            }
+            glUniform1i(loc(p, "u_under_mode"), 0);
+            draw_group_ = -1;
+        }
         glBindTexture(GL_TEXTURE_2D, layer.color_tex);
         glGenerateMipmap(GL_TEXTURE_2D);
 

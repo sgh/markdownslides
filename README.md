@@ -266,6 +266,23 @@ to the new value instead of jumping, and a changed speed only alters how fast th
 then on. The new value is shown briefly at the bottom of the screen.
 `telnetslides --help` lists every property.
 
+Effects can also apply to part of a slide: wrap any content (lists, paragraphs, code, tables) in
+an `::: effect` section, which takes the same words as `effect:`. Each section gets its own
+effects; content outside sections keeps the slide's.
+
+```
+::: effect glow glow.strength=2
+- this list glows
+:::
+
+::: effect glitch glitch.amount=3
+- this one glitches
+:::
+```
+
+A section's effects see the slide behind it: its shadow falls on it and its glass refracts it.
+Key bindings tune the slide's own effects, not a section's.
+
 `examples/effects.md` shows every effect and background: on each slide `a`/`A` and `b`/`B`
 tune two of the effect's properties, and `v`/`V` the background's speed. Content animations
 (`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs in the
@@ -288,6 +305,7 @@ GPU viewer.
 | `![caption](path.png)` | image (see below) |
 | `::: scene` … `:::` | animated vector drawing (see below) |
 | `::: pulse` … `:::` | ordinary blocks inside (text, lists, quotes, code) pulse together as one section |
+| `::: effect NAME…` … `:::` | GPU viewer: the content inside gets shader effects of its own (see Shader effects) |
 | `::: crawl` … `:::` | an opening crawl: ordinary content (headings, paragraphs, lists, tables, code) rises from the bottom edge into the distance on a tilted plane (see below) |
 
 Fenced `:::` blocks:

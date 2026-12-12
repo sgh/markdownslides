@@ -422,12 +422,26 @@ std::string draw(std::uint16_t layer, const DrawList& list) {
         body.f32(list.marquees[i].speed);
         body.f32(list.marquees[i].period);
     }
+    body.u8(static_cast<std::uint32_t>(std::min<std::size_t>(list.fx_groups.size(), 255)));
+    for (std::size_t i = 0; i < list.fx_groups.size() && i < 255; ++i) {
+        const FxGroup& g = list.fx_groups[i];
+        body.u16(g.effects);
+        body.f32(g.intensity);
+        body.f32(g.speed);
+        for (float p : g.params) {
+            body.f32(p);
+        }
+    }
     body.u32(static_cast<std::uint32_t>(list.ops.size()));
     for (const DrawOp& op : list.ops) {
         // Flags in the kind byte: 0x80 a timeline follows, 0x40 a u16 pulse group follows,
-        // 0x20 the op is part of the crawl, 0x10 a u8 marquee index follows.
+        // 0x20 the op is part of the crawl, 0x10 a u8 marquee index follows, 0x08 a u8 effect
+        // section follows.
         body.u8(static_cast<std::uint32_t>(op.kind) | (op.animated ? 0x80u : 0u) | (op.pulse != 0 ? 0x40u : 0u) |
-                (op.crawl ? 0x20u : 0u) | (op.marquee != 0 ? 0x10u : 0u));
+                (op.crawl ? 0x20u : 0u) | (op.marquee != 0 ? 0x10u : 0u) | (op.fx_group != 0 ? 0x08u : 0u));
+        if (op.fx_group != 0) {
+            body.u8(op.fx_group);
+        }
         if (op.marquee != 0) {
             body.u8(op.marquee);
         }
@@ -508,6 +522,17 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
         }
         list.marquees.push_back(m);
     }
+    const std::uint32_t groups = r.u8();
+    for (std::uint32_t i = 0; i < groups && r.ok(); ++i) {
+        FxGroup g;
+        g.effects = static_cast<std::uint16_t>(r.u16());
+        g.intensity = static_cast<float>(r.f32());
+        g.speed = static_cast<float>(r.f32());
+        for (float& p : g.params) {
+            p = static_cast<float>(r.f32());
+        }
+        list.fx_groups.push_back(g);
+    }
     const std::uint32_t n = r.u32();
     if (!r.ok() || n > r.remaining()) {
         return false;
@@ -517,7 +542,13 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
         DrawOp op;
         std::uint32_t kind = r.u8();
         const bool animated = (kind & 0x80u) != 0;
-        // In the order they were written: marquee index, then pulse group.
+        // In the order they were written: effect section, marquee index, then pulse group.
+        if ((kind & 0x08u) != 0) {
+            op.fx_group = static_cast<std::uint8_t>(r.u8());
+            if (op.fx_group == 0 || op.fx_group > list.fx_groups.size()) {
+                return false;
+            }
+        }
         if ((kind & 0x10u) != 0) {
             op.marquee = static_cast<std::uint8_t>(r.u8());
             if (op.marquee == 0 || op.marquee > list.marquees.size()) {
@@ -528,7 +559,7 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
             op.pulse = r.u16();
         }
         op.crawl = (kind & 0x20u) != 0;
-        kind &= 0x0Fu;
+        kind &= 0x07u;
         if (animated) {
             op.animated = true;
             float* fields[10] = {&op.anim.delay,      &op.anim.duration, &op.anim.dx,          &op.anim.dy,

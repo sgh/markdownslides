@@ -69,6 +69,7 @@ struct Block {
     int source_line = 0;
     int pulse = 0;  // inside a `::: pulse` section: the section's number on the slide, 0 = none
     bool crawl = false;  // inside the slide's `::: crawl` section
+    int fx = 0;          // inside a `::: effect` section: Slide::effect_sections[fx - 1], 0 = none
     // Scene blocks (`width`/`height` above set the on-screen size). Only modified while the deck
     // is being loaded; shared read-only afterwards.
     std::shared_ptr<Scene> scene;
@@ -131,8 +132,18 @@ struct SlideSettings {
     std::array<double, 3> rotation{};
 };
 
+// A `::: effect NAME... [intensity=] [speed=] [NAME.PROPERTY=]` section: content effects that
+// apply to what is inside it only.
+struct EffectSection {
+    std::uint16_t effects = 0;  // as SlideSettings::effects
+    double intensity = 1.0;
+    double speed = 1.0;
+    EffectParams params{};
+};
+
 struct Slide {
     SlideSettings settings;
+    std::vector<EffectSection> effect_sections;
     std::vector<Block> blocks;
     int steps = 0;  // highest build step used by the slide
     std::u32string title;

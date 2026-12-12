@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 8;
+inline constexpr std::uint16_t kVersion = 9;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -264,6 +264,16 @@ struct DrawOp {
     std::uint32_t pulse = 0;
     bool crawl = false;  // part of the list's crawl (positions are in the flat column)
     std::uint8_t marquee = 0;  // part of DrawList::marquees[marquee - 1] (0 = none)
+    std::uint8_t fx_group = 0;  // inside DrawList::fx_groups[fx_group - 1] (0 = none: the slide's effects)
+};
+
+// A `::: effect` section: content effects of its own, applied to its ops only (layered over the
+// rest of the slide in order).
+struct FxGroup {
+    std::uint16_t effects = 0;  // as BackdropSpec::effects
+    float intensity = 1;
+    float speed = 1;
+    EffectParams params{};      // the content effects' slots are used
 };
 
 // A marquee: ops that scroll left at `speed` layer pixels per second, repeating every `period`
@@ -295,6 +305,7 @@ struct DrawList {
     float crawl_tilt = 60.0f;
     bool crawl_loop = false;
     std::vector<Marquee> marquees;
+    std::vector<FxGroup> fx_groups;
 };
 
 std::string draw(std::uint16_t layer, const DrawList& list);

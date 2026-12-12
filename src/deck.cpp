@@ -676,7 +676,9 @@ private:
     bool crawl_ = false;           // inside the ::: crawl section
     bool crawled_ = false;         // the slide has had one
     std::size_t crawl_line_ = 0;
-    std::vector<char> sections_;   // open sections, innermost last: 'p' pulse, 'c' crawl
+    std::vector<char> sections_;   // open sections, innermost last: 'p' pulse, 'c' crawl, 'f' effect
+    std::vector<int> fx_stack_;    // open ::: effect sections (their numbers), innermost last
+    std::size_t fx_line_ = 0;
 };
 
 // A bare ::: closes the innermost open ::: pulse or ::: crawl section (false: none is open).
@@ -686,6 +688,8 @@ bool BodyParser::close_section() {
     }
     if (sections_.back() == 'p') {
         pulse_ = 0;
+    } else if (sections_.back() == 'f') {
+        fx_stack_.pop_back();
     } else {
         crawl_ = false;
     }
@@ -717,6 +721,7 @@ Block& BodyParser::add(BlockKind kind) {
     b.step = step_;
     b.pulse = pulse_;
     b.crawl = crawl_;
+    b.fx = fx_stack_.empty() ? 0 : fx_stack_.back();
     return b;
 }
 
@@ -1083,6 +1088,32 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             sections_.push_back('c');
             continue;
         }
+        // "::: effect glow [glitch ...] [intensity=] [speed=] [glow.radius=]" ... ":::" gives the
+        // content inside it effects of its own (the same words as the effect: setting).
+        if (t.starts_with(U":::") && (narrow_lower(trim(t.substr(3)).substr(0, 7)) == "effect " ||
+                                      narrow_lower(trim(t.substr(3)).substr(0, 8)) == "effects ")) {
+            flush_paragraph();
+            ctx_ = Ctx::None;
+            const std::u32string_view header = trim(t.substr(3));
+            const std::u32string_view value = trim(header.substr(header.find(U' ')));
+            SlideSettings probe = slide_.settings;
+            if (slide_.effect_sections.size() >= 255 ||
+                apply_setting(probe, "effect", utf8_encode(value)) != SettingResult::Applied) {
+                warn(i, std::format("invalid ::: effect section '{}'", utf8_encode(value)));
+            }
+            EffectSection sec;
+            sec.effects = probe.effects;
+            sec.intensity = probe.effect_intensity;
+            sec.speed = probe.effect_speed;
+            sec.params = probe.fx_params;
+            if (slide_.effect_sections.size() < 255) {
+                slide_.effect_sections.push_back(sec);
+            }
+            fx_stack_.push_back(static_cast<int>(std::min<std::size_t>(slide_.effect_sections.size(), 255)));
+            fx_line_ = i;
+            sections_.push_back('f');
+            continue;
+        }
         if (t == U":::" && !sections_.empty()) {
             flush_paragraph();  // the section's last paragraph is still inside it
             ctx_ = Ctx::None;
@@ -1182,6 +1213,9 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
     }
     if (crawl_) {
         warn(crawl_line_, "unterminated ::: crawl section (it runs to the end of the slide)");
+    }
+    if (!fx_stack_.empty()) {
+        warn(fx_line_, "unterminated ::: effect section (it runs to the end of the slide)");
     }
 }
 

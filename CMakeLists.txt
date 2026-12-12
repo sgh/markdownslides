@@ -129,6 +129,11 @@ add_test(NAME markdown_comments
          COMMAND telnetslides --dump 1 --size 70x22 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
 set_tests_properties(markdown_comments PROPERTIES PASS_REGULAR_EXPRESSION "Visible text\\..*kept in a fence"
                      FAIL_REGULAR_EXPRESSION "hidden|multi-line|not a heading|in the header")
+# ::: effect sections hold ordinary content; their markup does not show.
+add_test(NAME effects_sections_hidden
+         COMMAND telnetslides --dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(effects_sections_hidden PROPERTIES PASS_REGULAR_EXPRESSION "this list glows.*this one glitches"
+                     FAIL_REGULAR_EXPRESSION "::: effect glow|glitch\\.amount")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
          COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

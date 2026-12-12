@@ -524,6 +524,7 @@ void RichLayout::add(const Block& b) {
     for (std::size_t pi = first_piece; pi < pieces_.size(); ++pi) {
         std::vector<POp>& ops = pieces_[pi].ops;
         for (std::size_t k = pi == first_piece ? first_op : 0; k < ops.size(); ++k) {
+            ops[k].op.fx_group = static_cast<std::uint8_t>(b.fx);  // its ::: effect section, if any
             std::uint32_t& g = ops[k].op.pulse;
             if (b.pulse != 0) {
                 g = (1u << 24) | static_cast<std::uint32_t>(b.pulse);
@@ -1447,6 +1448,14 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
             f.op.pulse = static_cast<std::uint32_t>(gi + 1);
         }
         out.list.ops.push_back(std::move(f.op));
+    }
+    for (const EffectSection& sec : slide.effect_sections) {
+        proto::FxGroup g;
+        g.effects = sec.effects;
+        g.intensity = static_cast<float>(sec.intensity);
+        g.speed = static_cast<float>(sec.speed);
+        g.params = sec.params;
+        out.list.fx_groups.push_back(g);
     }
     out.list.pulse_period = static_cast<float>(st.pulse_period);
     out.list.pulse_amount = static_cast<float>(st.pulse_amount);

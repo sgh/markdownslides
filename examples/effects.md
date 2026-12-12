@@ -205,3 +205,20 @@ animation: typewriter
 - *flat transitions* run on the GPU: wipes, slides, dissolve, iris, blinds, matrix
 - content animations move every glyph: `typewriter` `lines` `scramble` `rain` `slide-in` `glow`
 - PageUp / PageDown jump straight to a slide
+---
+background: aurora
+transition: dissolve
+
+## Effects for parts of a slide
+
+::: effect glow glow.strength=1.6
+- this list glows
+- and only this list
+:::
+
+Text outside a section keeps the slide's own effects (none here).
+
+::: effect glitch glitch.amount=3 glitch.rate=3
+- this one glitches
+- `::: effect NAME...` around any content
+:::

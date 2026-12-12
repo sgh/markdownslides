@@ -78,6 +78,15 @@ private:
         bool pulsing = false;       // the list has pulse groups: redraw while it can be seen
         bool crawling = false;      // the list has a crawl: it moves while it can be seen
         bool scrolling = false;     // the list has marquees: they move while it can be seen
+        bool fx_moving = false;     // a ::: effect section of it has effects that move
+        // Clocks of the list's ::: effect sections (as fx_t ... glitch_t for the slide's effects).
+        struct FxClock {
+            double fx_t = 0.0;
+            double ripple_t = 0.0;
+            double shine_t = 0.0;
+            double glitch_t = 0.0;
+        };
+        std::vector<FxClock> fx_clocks;
         double crawl_origin = -1.0; // viewer time the crawl started (it restarts when back in view)
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
@@ -107,6 +116,10 @@ private:
         unsigned content_tex = 0;
         unsigned fbo = 0;
         unsigned color_tex = 0;
+        // A second picture, for ::: effect sections: each is composed from the picture so far
+        // into the other one (ping-pong), so its effects see what is behind it.
+        unsigned spare_fbo = 0;
+        unsigned spare_tex = 0;
         int tex_w = 0;
         int tex_h = 0;
     };
@@ -133,6 +146,9 @@ private:
                        float top, float risen, float k, float far, float horizon);
     // pulse_t: the clock of pulse groups (they beat forever, so any steady clock will do).
     // crawl_t: seconds since the crawl started (negative: not yet; it waits below the edge).
+    // Which ops draw_list draws: those of this ::: effect section (0: outside any), or all (-1).
+    int draw_group_ = -1;
+    void ensure_spare(Layer& layer);
     bool draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
                    double anim_t, double pulse_t,
                    double crawl_t);
