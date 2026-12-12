@@ -348,7 +348,7 @@ in `background:`. Values outside the range make the setting invalid.
 |---|---|---|---|---|
 | `glow` | `strength` | 0.6 | −5…5 | brightness of the glow; below 0 a dark halo |
 | | `radius` | 1 | 0.25…4 | how far it spreads |
-| | `pulse` | 1 | 0…5 | how much it breathes |
+| | `pulse` | 1 | 0…5 | how much it breathes (not on a slide with a running crawl) |
 | `shadow` | `strength` | 1 | −3…3 | darkness; below 0 a soft light patch |
 | | `softness` | 1 | 0.2…4 | blur of the shadow |
 | | `distance` | 0.5 | 0…10 | offset from the content |

@@ -116,6 +116,9 @@ uniform float u_p[38];
 uniform int u_under_mode;
 uniform float u_top_level;  // the content texture's smallest mip level
 uniform float u_res;        // target pixels per layer pixel (below 1: drawn at a reduced scale)
+// A crawl on the slide: where its plane's horizon is (fraction of the height from the top), so
+// glows and shadows shrink into the distance with its text; below 0: no crawl.
+uniform float u_crawl_horizon;
 uniform sampler2D u_under;
 out vec4 o_color;
 
@@ -318,24 +321,36 @@ void main() {
     }
 
     vec3 col = backdrop(fc);
+    // On a crawl's plane the text shrinks towards the horizon: its glow and shadow shrink with it
+    // (the plane's scale at this height; 1 = as laid out flat, up to 2 near the bottom edge).
+    float plane = 1.0;
+    if (u_crawl_horizon >= 0.0) {
+        plane = clamp(((1.0 - uv.y) - u_crawl_horizon) / (1.0 - u_crawl_horizon), 0.05, 2.0);
+    }
+    float plane_lod = log2(plane);
     if (fx(1)) {  // shadow: soft, offset down and to the right
         float ang = radians(u_p[11]);  // direction the shadow falls, clockwise from +x on screen
-        float dist = 0.0134 * u_p[10];
+        float dist = 0.0134 * u_p[10] * plane;
         vec2 off = vec2(-cos(ang) * dist / aspect, sin(ang) * dist);
-        float sa = blurred(uv + off, 3.5 + log2(u_p[9])).a;
-        float sk = 0.6 * u_p[8] * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5);
+        // A fine blur level: a soft edge close to the strokes, not a smudge around the words.
+        float sa = blurred(uv + off, 3.0 + log2(u_p[9]) + plane_lod).a;
+        float sk = 0.38 * u_p[8] * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5);
         if (sk >= 0.0) col *= 1.0 - clamp(sk, 0.0, 1.0);
         else col += (vec3(1.0) - col) * clamp(-sk, 0.0, 1.0) * 0.7;  // strength < 0: cast light
     }
     if (fx(0)) {  // glow: blurred content added as light, gently breathing
-        float lr = log2(u_p[5]);
+        float lr = log2(u_p[5]) + plane_lod;
         // Mostly the wide levels: a halo around text, not a fog in the gaps between letters.
         vec4 near = blurred(uv, 2.5 + lr);
-        vec4 g = near * 0.18 + blurred(uv, 4.0 + lr) * 0.45 + blurred(uv, 5.5 + lr) * 0.55;
-        // Where text is dense (a line's letters close together) the glow adds up: damp it there,
-        // so each glyph stays separate and the halo is strongest around the text's edges.
-        g /= 1.0 + 2.0 * near.a;
-        float pulse = 0.15 * u_p[6];
+        vec4 wide = blurred(uv, 5.5 + lr);
+        vec4 g = near * 0.18 + blurred(uv, 4.0 + lr) * 0.45 + wide * 0.55;
+        // Where text is dense the glow adds up: damp it there, so each glyph stays separate (a
+        // line's letters close together: the near level) and a block of lines gets a halo at its
+        // edges instead of a fog over it (many lines close together: the wide level).
+        g /= 1.0 + 2.0 * near.a + 3.0 * wide.a;
+        // Gently breathing, except on a crawl: its text is moving already, and a glow that swells
+        // on top of that looks like flicker.
+        float pulse = u_crawl_horizon >= 0.0 ? 0.0 : 0.15 * u_p[6];
         float gk = 0.9 * u_p[4] * I * (1.0 - pulse + pulse * sin(t * 2.0));
         if (gk >= 0.0) col += g.rgb * gk;
         else col *= 1.0 - clamp(-gk * g.a * 0.6, 0.0, 0.95);  // strength < 0: a dark halo
@@ -1665,6 +1680,11 @@ namespace {
 // slide. A point of the column at layer height y has risen d = risen - (y - top) past the bottom
 // edge; there its depth is z = 1 + k d (z < 1: still below the edge), and it shows at
 // x' = cx + (x - cx) / z, y' = horizon + (height - horizon) / z.
+}  // namespace
+// Where the crawl's plane meets the horizon: a fraction of the slide's height from the top.
+constexpr float kCrawlHorizon = 0.08f;
+namespace {
+
 struct CrawlPlane {
     float cx = 0.0f;
     float height = 0.0f;
@@ -1843,7 +1863,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     }
     const float crawl_k = 2.0f * std::sin(std::clamp(list.crawl_tilt, 10.0f, 80.0f) * 0.0174533f) / std::max(1.0f, height);
     const float crawl_far = 0.12f;  // scale at which the text has faded out
-    const float crawl_horizon = 0.08f * height;
+    const float crawl_horizon = kCrawlHorizon * height;
     float crawl_risen = static_cast<float>(std::max(0.0, crawl_t) * list.crawl_speed);
     if (list.crawl_loop && crawl_bottom > crawl_top) {
         const float total = crawl_bottom - crawl_top + (1.0f / crawl_far - 1.0f) / crawl_k + 0.1f * height;
@@ -2051,6 +2071,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         }
         glUniform1f(loc(p, "u_bg_t"), static_cast<float>(layer.bg_t));
         glUniform1f(loc(p, "u_cloud_t"), static_cast<float>(layer.cloud_t));
+        glUniform1f(loc(p, "u_crawl_horizon"), layer.crawling ? kCrawlHorizon : -1.0f);
         glUniform1f(loc(p, "u_fx_t"), static_cast<float>(layer.fx_t));
         glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(layer.ripple_t));
         glUniform1f(loc(p, "u_shine_t"), static_cast<float>(layer.shine_t));
