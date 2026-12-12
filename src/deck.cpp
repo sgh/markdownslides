@@ -1931,6 +1931,35 @@ std::u32string escape_inline(std::u32string_view line) {
     return out;
 }
 
+// Plain text (slide_plain_text) as paragraphs: lines without a blank between them (a list, code)
+// form one paragraph.
+void append_text_paragraphs(const std::u32string& text, std::vector<Block>& blocks) {
+    std::u32string paragraph;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t nl = text.find(U'\n', start);
+        const std::u32string_view line =
+            std::u32string_view(text).substr(start, nl == std::u32string::npos ? std::u32string::npos : nl - start);
+        if (!line.empty()) {
+            if (!paragraph.empty()) {
+                paragraph.push_back(U'\n');
+            }
+            paragraph += escape_inline(line);
+        }
+        if ((line.empty() || nl == std::u32string::npos) && !paragraph.empty()) {
+            Block b;
+            b.kind = BlockKind::Paragraph;
+            b.text = paragraph;
+            blocks.push_back(std::move(b));
+            paragraph.clear();
+        }
+        if (nl == std::u32string::npos) {
+            break;
+        }
+        start = nl + 1;
+    }
+}
+
 }  // namespace
 
 void make_text(Deck& deck) {
@@ -1948,40 +1977,24 @@ void make_text(Deck& deck) {
         s->build = false;
     }
     for (Slide& slide : deck.slides) {
-        const std::u32string text = slide_plain_text(slide);
+        // Runs of blocks between tables become plain-text paragraphs; tables stay tables.
         std::vector<Block> blocks;
-        // Lines without a blank between them (a list, a table, code) form one paragraph.
-        std::u32string paragraph;
-        std::size_t start = 0;
-        while (start <= text.size()) {
-            const std::size_t nl = text.find(U'\n', start);
-            const std::u32string_view line =
-                std::u32string_view(text).substr(start, nl == std::u32string::npos ? std::u32string::npos : nl - start);
-            if (line.empty()) {
-                if (!paragraph.empty()) {
-                    Block b;
-                    b.kind = BlockKind::Paragraph;
-                    b.text = paragraph;
-                    blocks.push_back(std::move(b));
-                    paragraph.clear();
-                }
-            } else {
-                if (!paragraph.empty()) {
-                    paragraph.push_back(U'\n');
-                }
-                paragraph += escape_inline(line);
+        Slide run;
+        for (const Block& b : slide.blocks) {
+            if (b.kind != BlockKind::Table) {
+                run.blocks.push_back(b);
+                continue;
             }
-            if (nl == std::u32string::npos) {
-                break;
-            }
-            start = nl + 1;
+            append_text_paragraphs(slide_plain_text(run), blocks);
+            run.blocks.clear();
+            Block table = b;
+            table.step = 0;
+            table.pulse = 0;
+            table.fx = 0;
+            table.crawl = false;
+            blocks.push_back(std::move(table));
         }
-        if (!paragraph.empty()) {
-            Block b;
-            b.kind = BlockKind::Paragraph;
-            b.text = paragraph;
-            blocks.push_back(std::move(b));
-        }
+        append_text_paragraphs(slide_plain_text(run), blocks);
         slide.blocks = std::move(blocks);
         slide.effect_sections.clear();
         slide.steps = 0;

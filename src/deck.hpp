@@ -181,7 +181,7 @@ void load_deck_themes(Deck& deck, const std::string& base_dir);
 // content. Front ends show still decks at time 0 (scenes and frame animations hold their start).
 void make_still(Deck& deck);
 // Shows every slide as plain text (--text): its words (slide_plain_text, every build step) as
-// left-aligned paragraphs from the top, in the theme's colours, with no animated background,
+// left-aligned paragraphs from the top, tables kept as tables, in the theme's colours, with no animated background,
 // effects or motion (the deck is made still as well).
 void make_text(Deck& deck);
 // Reads, parses and loads the images of a deck file.

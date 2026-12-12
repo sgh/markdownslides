@@ -184,12 +184,12 @@ set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
-# --text shows a slide's words as plain paragraphs: a crawl's content too, tables as cells, no
-# markup and no block letters.
+# --text shows a slide's words as plain paragraphs, a crawl's content too, with no markup and no
+# block letters; tables stay tables.
 add_test(NAME plain_text
          COMMAND render_dump 12 --text --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(plain_text PROPERTIES PASS_REGULAR_EXPRESSION
-                     "Episode GPU.*A NEW RENDERER.*setting \\| what it does" FAIL_REGULAR_EXPRESSION "\\*\\*|█")
+                     "Episode GPU.*A NEW RENDERER.*│ setting │ what it does" FAIL_REGULAR_EXPRESSION "\\*\\*|█")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
          COMMAND render_dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

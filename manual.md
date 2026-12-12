@@ -734,8 +734,8 @@ flies to it.
 
 **`--text`** shows every slide as plain text, in the viewer and in terminals: its words, every
 build step included, as left-aligned paragraphs from the top, in the theme's colours, with no
-backgrounds, effects or motion. Headings, lists, quotes, code, table cells, boxes and marquees
-become simple lines without markup; pictures become `[image: caption]`; ASCII art, frame
+backgrounds, effects or motion. Tables stay tables; headings, lists, quotes, code, boxes and
+marquees become simple lines without markup; pictures become `[image: caption]`; ASCII art, frame
 animations and scenes are left out. It combines with `--local` and `--export`.
 
 **`--still`** takes every motion out of a deck. Slides cut, with no transitions and no text
