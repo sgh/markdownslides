@@ -2516,7 +2516,11 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
                         static_cast<float>((g.background >> 16) & 0xFF) / 255.0f, 1.0f);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
-        // Shapes: premultiplied output; the scene is clipped to its own frame.
+        // Shapes: premultiplied output, clipped to the scene's frame. A scene without a background
+        // has no visible frame, and a cut along an invisible line looks wrong: there shapes may
+        // reach past its top and bottom (a ball bouncing above the drawing), by up to half its
+        // height. The sides stay clipped: shapes that wrap around leave and return there.
+        const float overflow = (g.background >> 24) != 0 ? 0.0f : 0.5f * g.scene_h;
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(shape_program_);
         const GLuint p = shape_program_;
@@ -2526,9 +2530,9 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         for (const ts::proto::ShapeInstance& s : g.shapes) {
             // Screen area the shape can touch: its bounds, within its clip and the scene frame.
             const float x0 = std::max({s.bounds[0], s.clip[0], 0.0f});
-            const float y0 = std::max({s.bounds[1], s.clip[1], 0.0f});
+            const float y0 = std::max({s.bounds[1], s.clip[1], -overflow});
             const float x1 = std::min({s.bounds[2], s.clip[2], g.scene_w});
-            const float y1 = std::min({s.bounds[3], s.clip[3], g.scene_h});
+            const float y1 = std::min({s.bounds[3], s.clip[3], g.scene_h + overflow});
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
