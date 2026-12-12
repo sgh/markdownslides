@@ -18,7 +18,7 @@ uniform float u_intensity;
 uniform sampler2D u_content;
 uniform int u_fx;
 uniform float u_fx_intensity;
-// Effect properties (layout: src/effect_params.hpp): 0..3 the background's (speed, scale,
+// Effect properties (layout: common/effect_slots.hpp): 0..3 the background's (speed, scale,
 // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
 // glitch 20, hologram 24, glass 28, outline 32.
 uniform float u_p[38];

@@ -45,8 +45,8 @@
 // kCameraTrack.
 
 #include "canvas.hpp"
-#include "effect_params.hpp"
-#include "input.hpp"
+#include "effect_slots.hpp"
+#include "keys.hpp"
 #include "stage_math.hpp"
 
 #include <cstddef>

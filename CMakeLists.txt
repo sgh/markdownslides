@@ -20,13 +20,14 @@ find_package(Fontconfig REQUIRED)
 
 set(TS_WARNINGS $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wshadow -Wnon-virtual-dtor -Wold-style-cast>)
 
-# Code shared by the backend and the viewer: cells, colours, UTF-8, the wire protocol and the
-# 3D motion math.
+# common/: code shared by the backend and the viewer: cells, colours, UTF-8, the wire protocol
+# (with its key codes and effect property slots) and the 3D motion math. The viewer sees nothing
+# else of the backend.
 add_library(ts_core STATIC
-  src/canvas.cpp
-  src/protocol.cpp
+  common/canvas.cpp
+  common/protocol.cpp
 )
-target_include_directories(ts_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(ts_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/common)
 target_compile_options(ts_core PRIVATE ${TS_WARNINGS})
 target_link_libraries(ts_core PUBLIC ZLIB::ZLIB)
 
@@ -61,37 +62,38 @@ std::span<const BuiltinTheme> builtin_themes() {
 }  // namespace ts
 ]=])
 
-# The backend: parses decks, renders slides, runs transitions and plans the 3D stage. Serves
+# server/: the backend: parses decks, renders slides, runs transitions and plans the 3D stage. Serves
 # telnet clients directly and GPU viewers over the binary protocol. A library, so the tests'
 # render_dump can use it too; telnetslides is its main().
 add_library(ts_backend STATIC
-  src/deck.cpp
-  src/font.cpp
-  src/render.cpp
-  src/theme.cpp
+  server/deck.cpp
+  server/font.cpp
+  server/render.cpp
+  server/theme.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated/theme_data.cpp
-  src/effects.cpp
-  src/effect_params.cpp
-  src/terminal.cpp
-  src/telnet.cpp
-  src/input.cpp
-  src/deck_source.cpp
-  src/presenter.cpp
-  src/session.cpp
-  src/gpu_session.cpp
-  src/rich.cpp
-  src/fonts.cpp
-  src/stage.cpp
-  src/server.cpp
-  src/log.cpp
-  src/image.cpp
-  src/scene.cpp
-  src/stb_image_impl.cpp
+  server/effects.cpp
+  server/effect_params.cpp
+  server/terminal.cpp
+  server/telnet.cpp
+  server/input.cpp
+  server/deck_source.cpp
+  server/presenter.cpp
+  server/session.cpp
+  server/gpu_session.cpp
+  server/rich.cpp
+  server/fonts.cpp
+  server/stage.cpp
+  server/server.cpp
+  server/log.cpp
+  server/image.cpp
+  server/scene.cpp
+  server/stb_image_impl.cpp
 )
 target_compile_options(ts_backend PRIVATE ${TS_WARNINGS})
+target_include_directories(ts_backend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/server)
 target_include_directories(ts_backend SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 # Third-party code: don't apply the project's warning flags to it.
-set_source_files_properties(src/stb_image_impl.cpp PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(server/stb_image_impl.cpp PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(ts_backend PUBLIC ts_core Threads::Threads Freetype::Freetype Fontconfig::Fontconfig)
 
 # SVG images (optional): rendered with librsvg at whatever size the viewer shows them.
@@ -106,7 +108,7 @@ else()
   target_compile_definitions(ts_backend PRIVATE TS_HAVE_SVG=0)
   message(WARNING "librsvg not found: SVG images are not supported")
 endif()
-add_executable(telnetslides src/main.cpp)
+add_executable(telnetslides server/main.cpp)
 target_compile_options(telnetslides PRIVATE ${TS_WARNINGS})
 target_link_libraries(telnetslides PRIVATE ts_backend)
 install(TARGETS telnetslides RUNTIME DESTINATION bin)

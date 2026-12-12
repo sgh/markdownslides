@@ -491,40 +491,45 @@ takes the same path.
 
 ## Source layout
 
+Three directories: `common/` is what the server and the GPU viewer share (the viewer sees nothing
+else of the server), `server/` is the `telnetslides` program, and `viewer/` is `telnetslides-view`.
+
 | File | Purpose |
 |---|---|
-| `src/deck.*` | parser for the slide format and inline markup |
-| `src/render.*` | styles from a theme's colours, layout and slide rendering into a `Canvas` |
-| `src/theme.*`, `themes/*.theme` | colour themes: the built-in theme files (compiled in) and finding and reading custom ones |
-| `src/font.*` | 5-row block font for `#` titles |
-| `src/effects.*` | transitions and content animations |
-| `src/canvas.*` | cell grid, UTF-8 and character-width handling |
-| `src/terminal.*` | diff-based ANSI output (only changed cells are sent) |
-| `src/telnet.*`, `src/input.*` | telnet protocol (NAWS, IAC) and key decoding |
-| `src/presenter.*` | per-viewer state machine shared by both front ends: navigation, timing, overlays |
-| `src/session.*` | terminal viewer: telnet I/O around a `Presenter` |
-| `src/gpu_session.*` | GPU viewer: fonts, display lists, stage tracks, transitions, bitmaps and graphics over TSG1 |
-| `src/rich.*` | slide layout for GPU viewers: real fonts in pixels, vector panels, glyph animations |
-| `src/effect_params.*` | properties of backgrounds and effects: names, defaults, ranges |
-| `src/fonts.*` | Fontconfig/FreeType font set: faces, fallbacks for emoji/CJK, metrics |
-| `src/stage.*`, `src/stage_math.hpp` | 3D layouts, camera framing, 3D transitions; vectors, quaternions, motion tracks |
-| `src/protocol.*` | the TSG1 wire format (shared with the viewer) |
-| `src/server.*` | TCP accept loops, one `std::jthread` per viewer |
-| `src/deck_source.*` | shared deck with hot reload |
-| `src/scene.*` | animated vector scenes: parsing, motion and anti-aliased rasterising |
-| `src/image.*` | image decoding (`third_party/stb/stb_image.h`, librsvg for SVG) and half-block conversion |
+| `common/protocol.*` | the TSG wire format |
+| `common/keys.hpp`, `common/effect_slots.hpp` | key codes, and where each background and effect property travels (the slots the shaders read) |
+| `common/canvas.*` | cell grid, UTF-8 and character-width handling |
+| `common/stage_math.hpp` | vectors, quaternions, poses and motion tracks for the 3D stage |
+| `server/deck.*` | parser for the slide format and inline markup |
+| `server/render.*` | styles from a theme's colours, layout and slide rendering into a `Canvas` |
+| `server/theme.*`, `themes/*.theme` | colour themes: the built-in theme files (compiled in) and finding and reading custom ones |
+| `server/font.*` | 5-row block font for `#` titles |
+| `server/effects.*` | transitions and content animations |
+| `server/terminal.*` | diff-based ANSI output (only changed cells are sent) |
+| `server/telnet.*`, `server/input.*` | telnet protocol (NAWS, IAC) and decoding terminal input into keys |
+| `server/presenter.*` | per-viewer state machine shared by both front ends: navigation, timing, overlays |
+| `server/session.*` | terminal viewer: telnet I/O around a `Presenter` |
+| `server/gpu_session.*` | GPU viewer: fonts, display lists, stage tracks, transitions, bitmaps and graphics over TSG1 |
+| `server/rich.*` | slide layout for GPU viewers: real fonts in pixels, vector panels, glyph animations |
+| `server/effect_params.*` | properties of backgrounds and effects: names, defaults, ranges, key bindings |
+| `server/fonts.*` | Fontconfig/FreeType font set: faces, fallbacks for emoji/CJK, metrics |
+| `server/stage.*` | 3D layouts, camera framing, 3D transitions |
+| `server/server.*` | TCP accept loops, one `std::jthread` per viewer |
+| `server/deck_source.*` | shared deck with hot reload |
+| `server/scene.*` | animated vector scenes: parsing, motion and anti-aliased rasterising |
+| `server/image.*` | image decoding (`third_party/stb/stb_image.h`, librsvg for SVG) and half-block conversion |
 | `viewer/main.cpp` | window, input, message handling |
 | `viewer/connection.*` | TCP client with a reader thread |
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
 | `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay |
 | `viewer/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
-| `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `src/stage.*`) |
+| `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
 
 The shader files are joined into two fragment shaders when the viewer is built (CMake writes
 `generated/shader_data.cpp`); each defines functions that `main.glsl` calls. A new background or
-effect also needs its name in `src/deck.cpp`, its properties in `src/effect_params.cpp` and its
-number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `src/effects.*`,
-its number in `src/protocol.hpp` and `src/gpu_session.cpp`, and a line in `quad/main.glsl`.
+effect also needs its name in `server/deck.cpp`, its properties in `server/effect_params.cpp` and its
+number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `server/effects.*`,
+its number in `server/protocol.hpp` and `server/gpu_session.cpp`, and a line in `quad/main.glsl`.
 
 `examples/stage3d.md` shows the 3D stage, and `examples/graphics.md` shows type
 styles, font sizes, SVG, scenes and bitmaps.
