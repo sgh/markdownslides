@@ -51,7 +51,7 @@ struct Options {
 
 void print_usage() {
     std::println(
-        "usage: telnetslides [options] <deck.slides>\n"
+        "usage: telnetslides [options] <deck.md>\n"
         "\n"
         "Serves an animated text slideshow to telnet clients.\n"
         "\n"

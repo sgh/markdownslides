@@ -1,5 +1,5 @@
 // A tour of the 3D stage. Best viewed with the GPU viewer:
-//   telnetslides examples/stage3d.slides
+//   telnetslides examples/stage3d.md
 //   telnetslides-view localhost
 // Press o (or Tab) for the overview. Telnet viewers get flat stand-ins for the 3D transitions.
 title: The 3D Stage

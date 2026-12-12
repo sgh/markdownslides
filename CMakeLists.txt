@@ -102,30 +102,30 @@ target_link_libraries(protocol_test PRIVATE ts_core)
 add_test(NAME protocol_roundtrip COMMAND protocol_test)
 
 add_test(NAME demo_deck_parses
-         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.slides)
+         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_deck_renders
-         COMMAND telnetslides --dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.slides)
+         COMMAND telnetslides --dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_image_renders
-         COMMAND telnetslides --dump 9 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.slides)
+         COMMAND telnetslides --dump 9 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
 add_test(NAME demo_scene_renders
-         COMMAND telnetslides --dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.slides)
+         COMMAND telnetslides --dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
 add_test(NAME effects_deck_parses
-         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_deck_parses PROPERTIES FAIL_REGULAR_EXPRESSION "warning")
 # Key bindings and effect properties belong to the slide header, never to the slide's text.
 add_test(NAME effects_bindings_stay_in_header
-         COMMAND telnetslides --dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+         COMMAND telnetslides --dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXPRESSION "bind:|glow\\.")
 # Pulse markup ({pulse} spans, ::: pulse sections, the pulse: setting) never shows as text; the
 # slide quotes some of it as inline code on purpose, so only the live markup is checked.
 add_test(NAME effects_pulse_markup_hidden
-         COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+         COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
-                     FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.slides[^│]*:::")
+                     FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.md[^│]*:::")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
-         COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+         COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "│ speed=  │"
                      FAIL_REGULAR_EXPRESSION "[|] setting|## A NEW|::: crawl speed")

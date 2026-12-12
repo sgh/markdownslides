@@ -168,7 +168,7 @@ Wrap a word or a phrase: `{pulse}hot{/}` makes {pulse}{gold}this{/}{/} beat.
 > `::: pulse` … `:::` wraps whole blocks: this quote and its code pulse as one
 
 ```sh
-telnetslides --local effects.slides
+telnetslides --local effects.md
 ```
 :::
 ---

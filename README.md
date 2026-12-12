@@ -59,12 +59,12 @@ The binaries end up in `build/release/` (`telnetslides` and `telnetslides-view`)
 ## Running
 
 ```sh
-telnetslides examples/demo.slides                # serve on 0.0.0.0:2323
-telnetslides -p 4000 -b :: talk.slides           # IPv6, port 4000
-telnetslides --local talk.slides                 # preview: backend + viewer on this machine
-telnetslides --local talk.slides -- --fullscreen # ...with options for the viewer
-telnetslides --check talk.slides                 # list slides + warnings
-telnetslides --dump 3 --size 100x30 talk.slides  # print slide 3 as text
+telnetslides examples/demo.md                # serve on 0.0.0.0:2323
+telnetslides -p 4000 -b :: talk.md           # IPv6, port 4000
+telnetslides --local talk.md                 # preview: backend + viewer on this machine
+telnetslides --local talk.md -- --fullscreen # ...with options for the viewer
+telnetslides --check talk.md                 # list slides + warnings
+telnetslides --dump 3 --size 100x30 talk.md  # print slide 3 as text
 ```
 
 | Option | Meaning |
@@ -117,7 +117,8 @@ deck (arrows move between slides, `Enter` flies to the chosen one), `Ctrl +` / `
 
 ## The slide format
 
-A deck is a UTF-8 text file. Slides are separated by a line of `---`.
+A deck is a UTF-8 text file. It is close enough to Markdown that decks use the `.md` extension, so
+editors highlight them, but any name works. Slides are separated by a line of `---`.
 
 ```text
 // Optional deck header: key: value lines that set defaults for every slide.
@@ -258,7 +259,7 @@ to the new value instead of jumping, and a changed speed only alters how fast th
 then on. The new value is shown briefly at the bottom of the screen.
 `telnetslides --help` lists every property.
 
-`examples/effects.slides` shows every effect and background: on each slide `a`/`A` and `b`/`B`
+`examples/effects.md` shows every effect and background: on each slide `a`/`A` and `b`/`B`
 tune two of the effect's properties, and `v`/`V` the background's speed. Content animations
 (`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs in the
 GPU viewer.
@@ -416,7 +417,7 @@ One shape per line; `//` or `#` lines are comments. Colours accept the same name
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
 
-Preview a moment of an animation without a terminal: `telnetslides --dump N --at 1.5 deck.slides`.
+Preview a moment of an animation without a terminal: `telnetslides --dump N --at 1.5 deck.md`.
 
 ### Inline formatting
 
@@ -481,5 +482,5 @@ takes the same path.
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
 | `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, backgrounds and effects, transitions, 3D quads, sky, overlay |
 
-`examples/stage3d.slides` shows the 3D stage, and `examples/graphics.slides` shows type
+`examples/stage3d.md` shows the 3D stage, and `examples/graphics.md` shows type
 styles, font sizes, SVG, scenes and bitmaps.
