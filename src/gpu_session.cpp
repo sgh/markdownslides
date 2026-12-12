@@ -5,6 +5,7 @@
 #include "session.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <cerrno>
 #include <filesystem>
@@ -638,7 +639,12 @@ void GpuSession::run(std::stop_token stop) {
         pollfd pfd{};
         pfd.fd = fd_;
         pfd.events = POLLIN;
-        const int r = ::poll(&pfd, 1, active ? (backlog && !presenter_.needs_frame() ? 0 : frame_ms) : 250);
+        int timeout = active ? (backlog && !presenter_.needs_frame() ? 0 : frame_ms) : 250;
+        const double auto_wait = ready_ ? presenter_.seconds_to_auto_step() : -1.0;
+        if (auto_wait >= 0.0) {
+            timeout = std::min(timeout, static_cast<int>(std::ceil(auto_wait * 1000.0)));
+        }
+        const int r = ::poll(&pfd, 1, timeout);
         if (r < 0) {
             if (errno == EINTR) {
                 continue;
@@ -678,6 +684,7 @@ void GpuSession::run(std::stop_token stop) {
         if (presenter_.quit_requested() || closed_) {
             break;
         }
+        presenter_.tick();
         Navigation nav;
         const bool navigated = presenter_.take_navigation(nav);
         if (needs_rebuild_) {

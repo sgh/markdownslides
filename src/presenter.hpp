@@ -54,6 +54,11 @@ public:
     void go_to(int index, int step, bool backward, bool instant = false);
     // Picks up a reloaded deck. Returns true if the deck changed.
     bool refresh_deck();
+    // Reveals the next build step of an `auto-step` slide once it is due. Call often.
+    void tick();
+    // Seconds until tick() reveals a step (0 if due now), or -1 if none is pending: the longest a
+    // front end may sleep without input.
+    [[nodiscard]] double seconds_to_auto_step() const;
 
     [[nodiscard]] const Deck& deck() const { return *deck_; }
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
@@ -123,6 +128,11 @@ private:
     bool animation_active_ = false;
     double animation_start_ = 0.0;
     int animation_base_step_ = -1;  // -1: animate from the empty slide, else from that build step
+
+    // auto-step: the next step is revealed auto_step seconds after the current one has settled
+    // (its transition and animation finished). Going back stops it until the next step forward.
+    bool auto_on_ = false;
+    double settled_at_ = -1.0;  // when the current step finished appearing; -1: not yet
 
     Canvas last_frame_;
     std::vector<Graphic> graphics_;

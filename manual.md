@@ -99,6 +99,7 @@ header only. Values are case-insensitive.
 | `valign` | `middle` (`center`), `top` | `middle` | both |
 | `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
 | `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
+| `auto-step` | `true` (1 s apart), seconds (0.1–60), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
 | `font-size` (`text-size`) | *GPU viewer:* text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
 | `font` | *GPU viewer:* font family for text (a Fontconfig name) | `sans-serif` | deck |
 | `code-font` | *GPU viewer:* font family for code, tables of figures and ASCII art | `monospace` | deck |
@@ -386,8 +387,25 @@ bind: c stars.clouds *1.5
 | `![caption](path.png)` | [image](#13-images) |
 | a blank line | ends a paragraph |
 
-**Build steps.** Each pause splits the slide into steps; `→` reveals the next one before moving
-on to the next slide. `build: true` makes every top-level list item a step of its own.
+### Build steps
+
+Each pause splits the slide into steps; `→` reveals the next one before moving on to the next
+slide. `build: true` makes every top-level list item a step of its own.
+
+`auto-step:` makes the steps reveal themselves:
+
+```text
+build: true
+auto-step: true        // a step every second
+auto-step: 2.5         // every 2.5 seconds (0.1–60)
+```
+
+- The interval counts from when the previous step **finished appearing**, after the slide's
+  transition and the step's text animation, so a typewriter step is never cut short.
+- A key press still reveals the next step at once, and the timer starts again from there.
+- Going back a step stops the automatic reveals until you step forward again.
+- When the last step is shown, it stops. Moving on to the next slide is always up to you.
+- In the deck header it applies to every slide with build steps.
 
 ---
 

@@ -160,9 +160,11 @@ int run_check(const ts::Deck& deck) {
                  ts::utf8_encode(deck.title), deck.layout);
     for (std::size_t i = 0; i < deck.slides.size(); ++i) {
         const ts::Slide& s = deck.slides[i];
-        std::println("  {:>3}. {:<40} transition={} animation={} steps={} theme={}", i + 1,
+        std::println("  {:>3}. {:<40} transition={} animation={} steps={} theme={}{}", i + 1,
                      ts::utf8_encode(s.title.empty() ? U"(untitled)" : s.title), s.settings.transition,
-                     s.settings.animation, s.steps + 1, s.settings.theme);
+                     s.settings.animation, s.steps + 1, s.settings.theme,
+                     s.settings.auto_step > 0.0 && s.steps > 0 ? std::format(" auto-step={}s", s.settings.auto_step)
+                                                              : std::string{});
     }
     for (const std::string& w : deck.warnings) {
         std::println("warning: {}", w);

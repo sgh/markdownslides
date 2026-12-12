@@ -39,6 +39,7 @@ animation: slide-in
 - Turn this on with `build: true` in the slide header
   - nested items come along with their parent
 - Or put `. . .` on a line of its own to add a pause
+- `auto-step: true` reveals them by themselves, a second apart
 - Going back steps backwards, too ⏪
 ---
 transition: dissolve

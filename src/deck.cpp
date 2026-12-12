@@ -193,7 +193,7 @@ constexpr std::string_view kSlideKeys[] = {
     "align",      "valign",          "footer",              "build",     "theme",
     "title",      "foreground",      "background",          "accent",    "fg",
     "bg",         "position",        "rotation",            "font-size", "text-size",
-    "effect",     "effects",         "bind",                "pulse",
+    "effect",     "effects",         "bind",                "pulse",     "auto-step",
 };
 
 bool is_slide_key(std::string_view key) {
@@ -399,6 +399,18 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
             return SettingResult::Invalid;
         }
         (key == "footer" ? s.footer : s.build) = b;
+        return SettingResult::Applied;
+    }
+    if (key == "auto-step") {
+        // "auto-step: true" (a step a second), "auto-step: SECONDS", or "false"
+        if (parse_bool_value(value, b)) {
+            s.auto_step = b ? 1.0 : 0.0;
+            return SettingResult::Applied;
+        }
+        if (!parse_double_value(value, d) || d < 0.1 || d > 60.0) {
+            return SettingResult::Invalid;
+        }
+        s.auto_step = d;
         return SettingResult::Applied;
     }
     if (key == "background" || key == "bg") {

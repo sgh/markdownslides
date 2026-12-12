@@ -103,6 +103,8 @@ struct SlideSettings {
     VAlign valign = VAlign::Middle;
     bool footer = true;
     bool build = false;
+    // `auto-step`: seconds between build steps revealing themselves (0: only on key presses).
+    double auto_step = 0.0;
     std::string theme = "default";
     // Optional colour overrides applied on top of the theme (kDefaultColor - 1 = not set).
     Color foreground = kUnsetColor;

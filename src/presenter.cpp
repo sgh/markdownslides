@@ -51,6 +51,8 @@ void Presenter::start(double delay) {
         animation_from_name(deck_->slides.front().settings.animation, anim);
         animation_active_ = anim != AnimationKind::None;
         animation_start_ = slide_start_ + delay;
+        auto_on_ = deck_->slides.front().settings.auto_step > 0.0;
+        settled_at_ = animation_active_ ? -1.0 : slide_start_ + delay;
     }
     dirty_ = true;
 }
@@ -96,6 +98,9 @@ bool Presenter::refresh_deck() {
     transition_active_ = false;
     transition_end_ = 0.0;
     animation_active_ = false;
+    // An edited auto-step takes effect at once, counting from now.
+    auto_on_ = slide_count() > 0 && deck_->slides[static_cast<std::size_t>(index_)].settings.auto_step > 0.0;
+    settled_at_ = now();
     // The deck changed underneath the viewer: repaint everything instead of sending a diff, so
     // nothing from the old version can linger on screen.
     repaint_ = true;
@@ -176,7 +181,29 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         animation_base_step_ = step_;
         step_ = step;
     }
+    auto_on_ = !backward && target.settings.auto_step > 0.0;
+    settled_at_ = animation_active_ ? -1.0 : std::max(t, transition_end_);
     dirty_ = true;
+}
+
+void Presenter::tick() {
+    if (!animation_active_ && settled_at_ < 0.0) {
+        settled_at_ = now();  // the step's animation has just finished
+    }
+    if (seconds_to_auto_step() == 0.0) {
+        go_to(index_, step_ + 1, false);
+    }
+}
+
+double Presenter::seconds_to_auto_step() const {
+    if (!auto_on_ || slide_count() == 0 || animation_active_ || settled_at_ < 0.0) {
+        return -1.0;
+    }
+    const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
+    if (step_ >= slide.steps || slide.settings.auto_step <= 0.0) {
+        return -1.0;
+    }
+    return std::max(0.0, settled_at_ + slide.settings.auto_step - now());
 }
 
 void Presenter::next() {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -98,6 +99,10 @@ void Session::run(std::stop_token stop) {
             break;
         }
         int timeout = presenter_.needs_frame() ? frame_ms : 250;
+        const double auto_wait = presenter_.seconds_to_auto_step();
+        if (auto_wait >= 0.0) {
+            timeout = std::min(timeout, static_cast<int>(std::ceil(auto_wait * 1000.0)));
+        }
         if (keys_.has_pending()) {
             timeout = std::min(timeout, 50);
         }
@@ -132,6 +137,7 @@ void Session::run(std::stop_token stop) {
         if (presenter_.quit_requested() || closed_) {
             break;
         }
+        presenter_.tick();
         if (presenter_.needs_frame()) {
             Canvas frame = presenter_.compose();
             presenter_.draw_overlays(frame);
