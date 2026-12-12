@@ -124,6 +124,11 @@ add_test(NAME effects_pulse_markup_hidden
          COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
                      FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.md[^│]*:::")
+# <!-- comments --> vanish (inline, whole lines, across lines); code and <!-- pause --> stay.
+add_test(NAME markdown_comments
+         COMMAND telnetslides --dump 1 --size 70x22 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
+set_tests_properties(markdown_comments PROPERTIES PASS_REGULAR_EXPRESSION "Visible text\\..*kept in a fence"
+                     FAIL_REGULAR_EXPRESSION "hidden|multi-line|not a heading|in the header")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
          COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

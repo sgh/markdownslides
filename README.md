@@ -139,7 +139,10 @@ Some **bold** and *italic* text with {red}colour{/} and emoji 🚀
 - more bullets
 ```
 
-Lines starting with `//` are comments (outside code blocks).
+Lines starting with `//` are comments (outside code blocks), and so is anything between `<!--`
+and `-->`, as in Markdown: inside a line, on lines of its own, or across several lines. A line that
+holds only a comment counts as blank (it ends a paragraph). Code blocks and `` `inline code` `` keep
+their comments as text, and `<!-- pause -->` alone on a line is a pause.
 
 ### Settings (deck header or slide header)
 

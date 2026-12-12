@@ -1457,9 +1457,79 @@ std::u32string plain_text(std::u32string_view text) {
     return out;
 }
 
+namespace {
+
+// Removes Markdown/HTML comments, <!-- ... -->, which may span lines. Every line stays in place
+// (warnings keep their line numbers); a line that held nothing but comment becomes blank, which
+// ends a paragraph as in Markdown. Code fences and `inline code` are left alone, and so is a
+// line that is just <!-- pause --> (a pause). Returns false, with the line index of its start,
+// if the last comment is never closed (it then runs to the end of the deck).
+bool strip_comments(std::vector<std::u32string>& lines, std::size_t& open_line) {
+    bool in_comment = false;
+    bool in_fence = false;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        std::u32string& line = lines[i];
+        const std::u32string_view t = trim(line);
+        if (!in_comment && t.starts_with(U"```")) {
+            in_fence = !in_fence;
+            continue;
+        }
+        if (in_fence || (!in_comment && t == U"<!-- pause -->")) {
+            continue;
+        }
+        if (!in_comment && line.find(U"<!--") == std::u32string::npos) {
+            continue;
+        }
+        std::u32string kept;
+        bool had_comment = in_comment;
+        bool in_code = false;
+        std::size_t k = 0;
+        while (k < line.size()) {
+            if (in_comment) {
+                const std::size_t end = line.find(U"-->", k);
+                if (end == std::u32string::npos) {
+                    k = line.size();
+                    break;
+                }
+                in_comment = false;
+                k = end + 3;
+                // "a <!-- b --> c" reads "a c": one space where the comment was.
+                if (!kept.empty() && kept.back() == U' ') {
+                    while (k < line.size() && line[k] == U' ') {
+                        ++k;
+                    }
+                }
+                continue;
+            }
+            if (line[k] == U'`') {
+                in_code = !in_code;
+            } else if (!in_code && line.compare(k, 4, U"<!--") == 0) {
+                in_comment = true;
+                had_comment = true;
+                open_line = i;
+                k += 4;
+                continue;
+            }
+            kept.push_back(line[k]);
+            ++k;
+        }
+        if (had_comment) {
+            line = trim(kept).empty() ? std::u32string{} : kept;
+        }
+    }
+    return !in_comment;
+}
+
+}  // namespace
+
 Deck parse_deck(std::string_view source) {
     Deck deck;
-    const std::vector<std::u32string> lines = split_lines(source);
+    std::vector<std::u32string> lines = split_lines(source);
+    std::size_t open_comment = 0;
+    if (!strip_comments(lines, open_comment)) {
+        deck.warnings.push_back(
+            std::format("line {}: unterminated <!-- comment (it runs to the end of the deck)", open_comment + 1));
+    }
     const std::vector<Section> sections = split_sections(lines);
 
     std::size_t first = 0;
