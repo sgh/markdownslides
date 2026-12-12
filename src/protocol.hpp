@@ -291,6 +291,11 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list);
 
 enum FontFlags : std::uint8_t { kFontBold = 1, kFontItalic = 2, kFontSyntheticBold = 4, kFontSyntheticItalic = 8 };
 std::string font(std::uint8_t id, std::uint8_t flags, std::string_view family, int face_index, std::string_view file_bytes);
+// The same message from a font file compressed beforehand with deflate_font_file (servers cache
+// that: compressing a large font for every viewer would hold up its first slide).
+std::string font_precompressed(std::uint8_t id, std::uint8_t flags, std::string_view family, int face_index,
+                               std::size_t raw_size, std::string_view compressed);
+std::string deflate_font_file(std::string_view file_bytes);
 bool parse_font(std::string_view payload, std::uint8_t& id, std::uint8_t& flags, std::string& family, int& face_index,
                 std::string& file_bytes);
 

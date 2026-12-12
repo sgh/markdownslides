@@ -299,11 +299,11 @@ bool parse_stage(std::string_view payload, std::vector<TrackUpdate>& tracks) {
 
 namespace {
 
-std::string deflate(const std::string& raw) {
+std::string deflate(std::string_view raw, int level = 6) {
     uLongf bound = compressBound(static_cast<uLong>(raw.size()));
     std::string out(bound, '\0');
     if (compress2(reinterpret_cast<Bytef*>(out.data()), &bound, reinterpret_cast<const Bytef*>(raw.data()),
-                  static_cast<uLong>(raw.size()), 6) != Z_OK) {
+                  static_cast<uLong>(raw.size()), level) != Z_OK) {
         return {};
     }
     out.resize(bound);
@@ -563,7 +563,29 @@ std::string font(std::uint8_t id, std::uint8_t flags, std::string_view family, i
     w.u16(static_cast<std::uint32_t>(std::max(0, face_index)));
     w.u32(static_cast<std::uint32_t>(file_bytes.size()));
     if (!file_bytes.empty()) {
-        w.bytes(deflate(std::string(file_bytes)));
+        w.bytes(deflate_font_file(file_bytes));
+    }
+    return message(MsgType::Font, w.data());
+}
+
+std::string deflate_font_file(std::string_view file_bytes) {
+    // The fastest level: font files shrink nearly as much as at the default level (colour emoji
+    // fonts hardly at all), in a fraction of the time a viewer would otherwise wait for its
+    // first slide.
+    return deflate(file_bytes, 1);
+}
+
+std::string font_precompressed(std::uint8_t id, std::uint8_t flags, std::string_view family, int face_index,
+                               std::size_t raw_size, std::string_view compressed) {
+    Writer w;
+    w.u8(id);
+    w.u8(flags);
+    w.u16(static_cast<std::uint32_t>(std::min<std::size_t>(family.size(), 1000)));
+    w.bytes(family.substr(0, 1000));
+    w.u16(static_cast<std::uint32_t>(std::max(0, face_index)));
+    w.u32(static_cast<std::uint32_t>(compressed.empty() ? 0 : raw_size));
+    if (!compressed.empty()) {
+        w.bytes(compressed);
     }
     return message(MsgType::Font, w.data());
 }

@@ -7,6 +7,11 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cerrno>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -44,6 +49,52 @@ bool read_file(const std::string& path, std::size_t limit, std::string& out) {
     out.assign(static_cast<std::size_t>(size), '\0');
     in.read(out.data(), size);
     return static_cast<bool>(in);
+}
+
+// Font files, compressed once for the whole server: every viewer that connects gets the same
+// bytes, and the first slide no longer waits for a large font to be compressed again.
+struct CompressedFont {
+    std::size_t raw_size = 0;
+    std::shared_ptr<const std::string> data;
+};
+
+std::mutex g_font_cache_mutex;
+std::map<std::string, CompressedFont> g_font_cache;  // key: path, size and modification time
+
+bool compressed_font(const std::string& path, CompressedFont& out) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0 || size > 40u * 1024u * 1024u) {
+        return false;  // too large or unreadable: the viewer finds the family itself
+    }
+    const auto mtime = std::filesystem::last_write_time(path, ec);
+    if (ec) {
+        return false;
+    }
+    const std::string key =
+        std::format("{}|{}|{}", path, size, static_cast<long long>(mtime.time_since_epoch().count()));
+    {
+        const std::lock_guard<std::mutex> lock(g_font_cache_mutex);
+        const auto it = g_font_cache.find(key);
+        if (it != g_font_cache.end()) {
+            out = it->second;
+            return true;
+        }
+    }
+    std::string bytes;
+    if (!read_file(path, 40u * 1024u * 1024u, bytes)) {
+        return false;
+    }
+    CompressedFont font;
+    font.raw_size = bytes.size();
+    font.data = std::make_shared<const std::string>(proto::deflate_font_file(bytes));
+    if (font.data->empty()) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> lock(g_font_cache_mutex);
+    g_font_cache[key] = font;
+    out = font;
+    return true;
 }
 
 bool flat_kind(TransitionKind k, proto::FlatTransition& out) {
@@ -229,11 +280,13 @@ void GpuSession::sync_fonts() {
         flags |= info.italic ? proto::kFontItalic : 0;
         flags |= info.synthetic_bold ? proto::kFontSyntheticBold : 0;
         flags |= info.synthetic_italic ? proto::kFontSyntheticItalic : 0;
-        std::string bytes;
-        if (!read_file(info.file, 40u * 1024u * 1024u, bytes)) {
-            bytes.clear();  // too large or unreadable: the viewer finds the family itself
+        CompressedFont file;
+        if (compressed_font(info.file, file)) {
+            send(proto::font_precompressed(static_cast<std::uint8_t>(fonts_sent_), flags, info.family, info.index,
+                                           file.raw_size, *file.data));
+        } else {
+            send(proto::font(static_cast<std::uint8_t>(fonts_sent_), flags, info.family, info.index, {}));
         }
-        send(proto::font(static_cast<std::uint8_t>(fonts_sent_), flags, info.family, info.index, bytes));
     }
 }
 
@@ -662,6 +715,9 @@ void GpuSession::run(std::stop_token stop) {
             pending_transition_.clear();
         }
         if (backlog) {
+            // What can be seen goes out first, as its own batch: the slides off screen (and the
+            // large fonts some of them need) must not hold it up.
+            flush();
             backlog = send_next_background();
         }
         if (!backlog && prune_bitmaps_) {

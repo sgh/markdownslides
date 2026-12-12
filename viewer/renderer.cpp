@@ -1741,6 +1741,19 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     // 2. The stage.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, fb_w, fb_h);
+    // Until a slide can be shown (the viewer has just started, or is waiting for its first slide),
+    // the window is a plain dark grey like the default slide background: the space behind the
+    // slides only belongs around slides.
+    bool any_slide = false;
+    for (const LayerInstance& inst : instances) {
+        const auto it = layers_.find(inst.id);
+        any_slide = any_slide || (inst.id != hud_id && it != layers_.end() && it->second.color_tex != 0);
+    }
+    if (!any_slide) {
+        glClearColor(19.0f / 255.0f, 20.0f / 255.0f, 26.0f / 255.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        return;
+    }
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
