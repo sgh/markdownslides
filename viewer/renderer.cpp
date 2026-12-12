@@ -328,7 +328,12 @@ void main() {
     }
     if (fx(0)) {  // glow: blurred content added as light, gently breathing
         float lr = log2(u_p[5]);
-        vec4 g = blurred(uv, 2.5 + lr) * 0.5 + blurred(uv, 4.0 + lr) * 0.6 + blurred(uv, 5.5 + lr) * 0.5;
+        // Mostly the wide levels: a halo around text, not a fog in the gaps between letters.
+        vec4 near = blurred(uv, 2.5 + lr);
+        vec4 g = near * 0.18 + blurred(uv, 4.0 + lr) * 0.45 + blurred(uv, 5.5 + lr) * 0.55;
+        // Where text is dense (a line's letters close together) the glow adds up: damp it there,
+        // so each glyph stays separate and the halo is strongest around the text's edges.
+        g /= 1.0 + 2.0 * near.a;
         float pulse = 0.15 * u_p[6];
         float gk = 0.9 * u_p[4] * I * (1.0 - pulse + pulse * sin(t * 2.0));
         if (gk >= 0.0) col += g.rgb * gk;
