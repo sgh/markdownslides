@@ -1341,10 +1341,13 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
         return true;
     }
     sy = horizon + (height - horizon) * scale;
-    // Glyphs come from the atlas at the projected width, so far text stays crisp. Vertically they
-    // are foreshortened like the plane: their top and bottom edges are projected on their own.
-    const float want = op.size * scale;
-    const int px = std::max(4, static_cast<int>(std::lround(want)));
+    // Glyphs come from the atlas at one of a few fixed sizes, each about 1.41 times the next: the
+    // smallest one at least as large as the glyph on screen. A glyph keeps its image while it
+    // shrinks through a step (only its corners move), so it does not wobble from frame to frame
+    // the way re-rasterising at every pixel size made it. Vertically glyphs are foreshortened like
+    // the plane: their four corners are projected one by one.
+    const int level = scale >= 1.0f ? 0 : static_cast<int>(std::floor(-2.0f * std::log2(scale)));
+    const int px = std::max(4, static_cast<int>(std::lround(op.size * std::exp2(-0.5f * static_cast<float>(level)))));
     const float plane = op.size / static_cast<float>(px);  // plane pixels per atlas pixel
     for (std::size_t i = 0; i < op.text.size(); ++i) {
         TextAtlas::Glyph g;
