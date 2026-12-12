@@ -725,7 +725,7 @@ void Layout::add_art(const Block& b) {
     const int g = new_group();
     const LineAlign align = st_.align == Align::Left ? LineAlign::Left : LineAlign::Center;
     for (const std::u32string& l : b.lines) {
-        push(spans_to_cells(parse_inline(l), s, th_), align, g);
+        push(spans_to_cells(verbatim(l), s, th_), align, g);
     }
 }
 
@@ -744,7 +744,7 @@ void Layout::add_animation(const Block& b) {
     for (const std::vector<std::u32string>& f : b.frames) {
         std::vector<std::vector<Cell>> rows;
         for (const std::u32string& l : f) {
-            rows.push_back(spans_to_cells(parse_inline(l), s, th_));
+            rows.push_back(spans_to_cells(verbatim(l), s, th_));
         }
         width = std::max(width, max_width(rows));
         height = std::max(height, rows.size());

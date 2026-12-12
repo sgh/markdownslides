@@ -822,7 +822,7 @@ void RichLayout::add_mono_lines(const Block& b, const std::vector<std::u32string
     for (int attempt = 0; attempt < 2; ++attempt) {
         laid.clear();
         for (const std::u32string& l : lines) {
-            std::vector<TLine> one = wrap(shape_spans(fonts_, parse_inline(l), s, size, pal_), 1e9);
+            std::vector<TLine> one = wrap(shape_spans(fonts_, verbatim(l), s, size, pal_), 1e9);
             laid.push_back(one.empty() ? TLine{} : one.front());
         }
         const double w = lines_width(laid);

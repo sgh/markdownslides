@@ -535,8 +535,8 @@ These are `::: KIND [params]` … `:::` blocks with special content.
 :::
 ```
 
-Preformatted text, centred as a unit, drawn in the code font. `::: ascii` and `::: pre` are the
-same. Parameter: `color=`.
+Preformatted text, exactly as written (`\`, `*`, `_` and `{…}` are not markup here), centred as
+a unit, drawn in the code font. `::: ascii` and `::: pre` are the same. Parameter: `color=`.
 
 ### Frame animation
 
@@ -548,7 +548,7 @@ same. Parameter: `color=`.
 :::
 ```
 
-Frames are separated by a line holding only `~~~`. `::: animation` and `::: frames` are the same.
+Frames are separated by a line holding only `~~~`; like art, they are drawn exactly as written. `::: animation` and `::: frames` are the same.
 
 | Parameter | Default | Range |
 |---|---|---|

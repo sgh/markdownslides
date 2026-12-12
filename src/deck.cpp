@@ -1342,6 +1342,16 @@ bool tag_by_name(std::string_view name, InlineTag& tag) {
 
 }  // namespace
 
+std::vector<Span> verbatim(std::u32string_view text) {
+    std::vector<Span> out;
+    if (!text.empty()) {
+        Span s;
+        s.text = std::u32string(text);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
 std::vector<Span> parse_inline(std::u32string_view s) {
     std::vector<Span> out;
     std::vector<InlineTag> tags;

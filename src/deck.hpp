@@ -201,6 +201,8 @@ std::string content_effect_names();
 std::string layout_names();
 
 std::vector<Span> parse_inline(std::u32string_view text);
+// Preformatted text (ASCII art, animation frames) as one span, exactly as written: no markup.
+std::vector<Span> verbatim(std::u32string_view text);
 std::u32string plain_text(std::u32string_view text);
 // Accepts names (red, orange, ...), palette indices (#196) and truecolour (#ff8800).
 bool color_by_name(std::string_view name, Color& color);

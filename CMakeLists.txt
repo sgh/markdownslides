@@ -184,6 +184,11 @@ set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
+# ASCII art and animation frames are drawn exactly as written: \, _ and * are not markup there.
+add_test(NAME art_is_verbatim
+         COMMAND render_dump 1 --size 60x16 ${CMAKE_CURRENT_SOURCE_DIR}/tests/art_verbatim.md)
+set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
+                     "/\\\\_/\\\\  \\*a\\* _b_.*\\\\o/ _o_")
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
 add_test(NAME text_mode_skips_effects
          COMMAND telnetslides --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
