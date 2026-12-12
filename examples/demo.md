@@ -133,7 +133,7 @@ Frames are separated by `~~~` inside a `::: anim` block.
 🎞️ This is a marquee — it scrolls forever across the full width of the screen ✦ 
 :::
 ---
-transition: fade
+transition: explode
 theme: night
 
 ## Images 🖼️

@@ -112,6 +112,7 @@ bool flat_kind(TransitionKind k, proto::FlatTransition& out) {
         case TransitionKind::Blinds: out = proto::FlatTransition::Blinds; return true;
         case TransitionKind::Iris: out = proto::FlatTransition::Iris; return true;
         case TransitionKind::Matrix: out = proto::FlatTransition::Matrix; return true;
+        case TransitionKind::Explode: out = proto::FlatTransition::Explode; return true;
         default: return false;
     }
 }

@@ -22,7 +22,8 @@ constexpr NamedTransition kTransitions[] = {
     {"slide-up", TransitionKind::SlideUp},    {"slide-down", TransitionKind::SlideDown},
     {"dissolve", TransitionKind::Dissolve},   {"fade", TransitionKind::Fade},
     {"blinds", TransitionKind::Blinds},       {"iris", TransitionKind::Iris},
-    {"matrix", TransitionKind::Matrix},       {"random", TransitionKind::Random},
+    {"matrix", TransitionKind::Matrix},       {"explode", TransitionKind::Explode},
+    {"explosion", TransitionKind::Explode},   {"random", TransitionKind::Random},
     {"fly", TransitionKind::Fly},             {"zoom", TransitionKind::Zoom},
     {"cube", TransitionKind::Cube},           {"flip", TransitionKind::Flip},
     {"fall", TransitionKind::Fall},
@@ -168,6 +169,39 @@ Canvas transition_matrix(const Canvas& from, const Canvas& to, double p, std::ui
     return out;
 }
 
+// The old slide's characters blown outward from a point near the middle, each at its own speed,
+// over the new slide; they are gone by the end.
+Canvas transition_explode(const Canvas& from, const Canvas& to, double p, std::uint32_t seed) {
+    Canvas out = to;
+    const int w = to.width();
+    const int h = to.height();
+    if (p > 0.85) {
+        return out;
+    }
+    const double e = 1.0 - std::pow(1.0 - p, 2.5);
+    const double cx = w * (0.5 + (hash01(seed, 1u) - 0.5) * 0.15);
+    const double cy = h * (0.5 + (hash01(seed, 2u) - 0.5) * 0.15);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const Cell& c = from.at(x, y);
+            if (c.ch == U' ') {
+                continue;
+            }
+            const double k = 1.0 + 5.0 * hash01(u32(x / 3), u32(y / 2), seed);
+            const double nx = cx + (x - cx) * (1.0 + e * k) + (hash01(u32(x), u32(y), seed + 7u) - 0.5) * e * 6.0;
+            const double ny = cy + (y - cy) * (1.0 + e * k) + e * e * 3.0;  // a little gravity
+            const int ix = static_cast<int>(std::lround(nx));
+            const int iy = static_cast<int>(std::lround(ny));
+            if (ix >= 0 && ix < w && iy >= 0 && iy < h) {
+                Cell moved = c;
+                moved.style.bg = out.at(ix, iy).style.bg;
+                out.at(ix, iy) = moved;
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 bool transition_from_name(std::string_view name, TransitionKind& kind) {
@@ -236,7 +270,7 @@ TransitionKind random_transition(std::uint32_t seed) {
     static constexpr TransitionKind kChoices[] = {
         TransitionKind::WipeLeft,  TransitionKind::WipeDown, TransitionKind::SlideLeft, TransitionKind::SlideUp,
         TransitionKind::Dissolve,  TransitionKind::Fade,     TransitionKind::Blinds,    TransitionKind::Iris,
-        TransitionKind::Matrix,
+        TransitionKind::Matrix,    TransitionKind::Explode,
     };
     return kChoices[hash32(seed) % std::size(kChoices)];
 }
@@ -282,6 +316,7 @@ Canvas apply_transition(TransitionKind kind, const Canvas& from, const Canvas& t
         case TransitionKind::SlideUp:
         case TransitionKind::SlideDown: return transition_slide(kind, from, to, p);
         case TransitionKind::Matrix: return transition_matrix(from, to, p, seed);
+        case TransitionKind::Explode: return transition_explode(from, to, p, seed);
         default: break;
     }
     Canvas out = to;

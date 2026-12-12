@@ -23,6 +23,7 @@ enum class TransitionKind {
     Blinds,
     Iris,
     Matrix,
+    Explode,
     Random,
     // 3D transitions: performed by the GPU client by moving the camera and slide layers through
     // the 3D stage. Terminal viewers get a flat stand-in (see flat_transition).

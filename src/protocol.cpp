@@ -654,7 +654,7 @@ bool parse_transition(std::string_view payload, TransitionSpec& spec) {
     spec.duration = static_cast<float>(r.f32());
     spec.seed = r.u32();
     spec.reverse = r.u8() != 0;
-    if (!r.ok() || r.remaining() != 0 || kind < 1 || kind > static_cast<std::uint32_t>(FlatTransition::Matrix)) {
+    if (!r.ok() || r.remaining() != 0 || kind < 1 || kind > static_cast<std::uint32_t>(FlatTransition::Explode)) {
         return false;
     }
     spec.kind = static_cast<FlatTransition>(kind);
