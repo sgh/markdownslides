@@ -1,0 +1,729 @@
+# telnetslides: the slide format
+
+Everything needed to write a deck: the file layout, every setting and its values, all
+transitions, animations, themes, backgrounds, shader effects and their properties, blocks,
+inline formatting, images and animated scenes.
+
+Most of it works in both places a deck is shown: in a **terminal** (over telnet) and in the
+**GPU viewer** (`telnetslides-view`). Features marked *GPU viewer* only show there; a terminal
+ignores them or shows a simpler version.
+
+Contents:
+
+1. [A deck file](#1-a-deck-file)
+2. [Settings](#2-settings)
+3. [Transitions](#3-transitions)
+4. [Text animations](#4-text-animations)
+5. [Themes and colours](#5-themes-and-colours)
+6. [Animated backgrounds](#6-animated-backgrounds)
+7. [Shader effects](#7-shader-effects)
+8. [Properties and key bindings](#8-properties-and-key-bindings)
+9. [Blocks](#9-blocks)
+10. [Sections: pulse, effect, crawl](#10-sections-pulse-effect-crawl)
+11. [Fenced blocks: art, anim, marquee, box](#11-fenced-blocks-art-anim-marquee-box)
+12. [Inline formatting](#12-inline-formatting)
+13. [Images](#13-images)
+14. [Animated scenes](#14-animated-scenes)
+15. [The 3D stage](#15-the-3d-stage)
+16. [Checking and previewing a deck](#16-checking-and-previewing-a-deck)
+17. [Quick reference](#17-quick-reference)
+
+---
+
+## 1. A deck file
+
+A deck is a UTF-8 text file, close to Markdown, usually named `*.md`. Slides are separated
+by a line holding only `---`.
+
+```text
+title: My Talk                  <- deck header: settings for every slide
+author: Jane Doe
+theme: night
+transition: slide-left
+---
+transition: matrix              <- slide header: settings for this slide only
+animation: typewriter
+
+# Big Title
+
+Some **bold** and *italic* text with {red}colour{/} and emoji 🚀
+---
+## Next slide
+- bullets
+- more bullets
+```
+
+**Deck header.** If the file starts with `key: value` lines followed by `---`, those lines set
+the defaults for every slide.
+
+**Slide header.** `key: value` lines at the very top of a slide set options for that slide
+only. They override the deck header. The slide's content starts at the first line that is not a
+setting.
+
+**Comments.**
+
+- A line starting with `//` (outside code blocks) is a comment.
+- Anything between `<!--` and `-->` is a comment, as in Markdown: inside a line, on lines of
+  its own, or across several lines.
+- A line that holds only a comment counts as blank, so it ends a paragraph.
+- Code blocks and `` `inline code` `` keep comments as text.
+- `<!-- pause -->` alone on a line is a build step (see [Blocks](#9-blocks)).
+
+**Live reload.** The server checks the deck and its images once a second. Edits appear in
+every connected viewer at once, on the same slide. In the GPU viewer a changed slide
+crossfades to its new version.
+
+---
+
+## 2. Settings
+
+Settings go in the deck header (every slide) or a slide header (that slide). Some are deck
+header only. Values are case-insensitive.
+
+| Key | Values | Default | Where |
+|---|---|---|---|
+| `title` | text: the deck title in the footer; in a slide header, the slide's title in `--check` | | both |
+| `author` | text, shown in the footer | | deck |
+| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono` ([themes](#5-themes-and-colours)) | `default` | both |
+| `foreground` (`fg`) | a [colour](#colours) or `default` | from theme | both |
+| `accent` | a [colour](#colours) or `default` | from theme | both |
+| `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
+| `transition` | a [transition](#3-transitions) name | `none` | both |
+| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6) | both |
+| `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
+| `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
+| `effect` (`effects`) | *GPU viewer:* [shader effects](#7-shader-effects), or `none` | none | both |
+| `bind` | `LETTER PROPERTY STEP` ([key bindings](#key-bindings)); repeat for more letters | | both |
+| `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` text and `::: pulse` sections. Period 0.1–30 s, amount 0–5 (1 = grows 6 %) | `1.2 1` | both |
+| `align` | `block` (a centred group of left-aligned text), `center` (`centre`), `left` | `block` | both |
+| `valign` | `middle` (`center`), `top` | `middle` | both |
+| `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
+| `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
+| `font-size` (`text-size`) | *GPU viewer:* text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
+| `font` | *GPU viewer:* font family for text (a Fontconfig name) | `sans-serif` | deck |
+| `code-font` | *GPU viewer:* font family for code, tables of figures and ASCII art | `monospace` | deck |
+| `layout` | *GPU viewer:* how slides are placed in 3D: `line` `grid` `circle` `helix` `stack` `scatter` | `line` | deck |
+| `position` | *GPU viewer:* `x, y, z` in slide widths/heights; overrides the layout | | slide |
+| `rotation` | *GPU viewer:* `x, y, z` in degrees | `0, 0, 0` | slide |
+
+Booleans accept `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0`. An invalid value is reported
+as a warning (see `--check`), and the setting keeps its previous value.
+
+---
+
+## 3. Transitions
+
+`transition:` on a slide says **how that slide arrives**. Going back from it plays the same
+transition in reverse: an iris that opened closes again, so going back retraces going forward.
+
+### Flat transitions
+
+These blend the old slide into the new one. In the GPU viewer they are shaders; terminals
+show a character-cell version of each.
+
+| Name | What happens |
+|---|---|
+| `none` (`cut`) | the new slide replaces the old one at once |
+| `wipe-left` `wipe-right` `wipe-up` `wipe-down` | an edge sweeps across in that direction, uncovering the new slide |
+| `slide-left` `slide-right` `slide-up` `slide-down` | the new slide pushes the old one out in that direction |
+| `dissolve` | the new slide appears pixel by pixel (cell by cell in a terminal) in random order |
+| `fade` | the old slide fades out and the new one fades in |
+| `blinds` | horizontal slats turn to show the new slide |
+| `iris` | a circle opens from the centre |
+| `matrix` | digital rain: falling columns of glyphs uncover the new slide |
+| `explode` (`explosion`) | the old slide cracks into shards that are blown apart, spinning and fading, over the new one. A terminal scatters its characters. Takes 2 s by default |
+| `melt` | the old slide slides down in columns that start one after another, so its edge ripples like running paint. Takes 1.6 s by default |
+| `zoom-in` | the old slide rushes towards you, blurred, uncovering the new one |
+| `zoom-out` | the new slide comes in from larger and settles into place |
+| `random` | a different flat transition each time |
+
+`explode` and `melt` are **one-way**: going back blows up or melts the slide you are leaving,
+instead of playing backwards. Their own default durations (2 s and 1.6 s) apply unless the
+**slide itself** sets `transition-time`; a `transition-time` in the deck header is for the other
+transitions.
+
+### 3D transitions
+
+*GPU viewer:* every slide has a place in space (see [The 3D stage](#15-the-3d-stage)), and these
+move the camera between them. Going back flies the same way in reverse. Terminals show the
+flat transition in the last column.
+
+| Name | In the GPU viewer | In a terminal |
+|---|---|---|
+| `fly` | a curved flight with a lift | `slide-left` |
+| `zoom` | pulls far back, then dives in | `iris` |
+| `cube` | the next slide sits on a cube face, and the camera orbits 90° to it | `slide-left` |
+| `flip` | the next slide is on the back of this one, and the camera orbits 180° | `blinds` |
+| `fall` | the old slide tips towards the viewer about its bottom edge and fades | `wipe-down` |
+
+With a flat transition (or `none`), the camera cuts to the next slide and the shader blends the two.
+
+**Timing.** Text animations play once the transition has finished. Navigation never waits: a
+key press during a transition cuts straight to the target slide.
+
+---
+
+## 4. Text animations
+
+`animation:` animates the slide's content after it arrives, and again on each build step for
+the newly revealed content. `animation-speed: 2` plays it twice as fast. In the GPU viewer the
+animations move individual glyphs; terminals play a character-cell version.
+
+| Name | What happens |
+|---|---|
+| `none` | content appears at once |
+| `typewriter` | letters appear one at a time in reading order; code pills grow as their text is typed |
+| `lines` | line after line rises a little into place while fading in |
+| `scramble` | the text starts as random characters that resolve into the real ones, front to back |
+| `rain` | letters fall from above in random order and bounce into place |
+| `slide-in` | lines slide in from the right, one after another |
+| `glow` | a bright front sweeps through the text in reading order, lighting it up |
+
+---
+
+## 5. Themes and colours
+
+### Themes
+
+A theme sets the text, background, heading, bullet, accent, code and art colours.
+
+| Theme | Look |
+|---|---|
+| `default` | the terminal's own foreground and background, with blue headings |
+| `matrix` | green on black |
+| `amber` | amber on black, like an old monitor |
+| `ocean` | light cyan on deep blue |
+| `paper` | dark text on light cream |
+| `night` | light text on dark grey, violet and pink headings |
+| `sunset` | warm cream on deep purple, orange and pink headings |
+| `mono` | no colours at all: the terminal's defaults |
+
+`foreground:`, `accent:` and `background:` override single colours of the theme.
+
+### Colours
+
+Anywhere a colour is expected (settings, `{…}` tags, `color=` parameters):
+
+| Form | Example |
+|---|---|
+| a name | `black` `red` `green` `yellow` `blue` `magenta` `cyan` `white` `gray` (`grey`) `orange` `pink` `purple` `lime` `teal` `brown` `gold` `silver` |
+| 24-bit | `#ff8800` |
+| 256-colour palette index | `#208` |
+
+---
+
+## 6. Animated backgrounds
+
+*GPU viewer.* Instead of a colour, `background:` can name an animated background. Terminals show
+a still gradient in its colours.
+
+```text
+background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I] [PROPERTY=V]
+```
+
+```text
+background: aurora                                   // theme colours
+background: waves #0b1020 #2dd4bf #a855f7 speed=0.6
+background: stars density=2 clouds=0.5
+background: grid #000010 #ff00aa #00e5ff horizon=0.2
+```
+
+| Background | What it shows | Its own property (default, range) |
+|---|---|---|
+| `gradient` | a slowly drifting two- or three-colour gradient | `drift` (1, −5…5): how much the colour boundary wobbles; below 0 mirrored |
+| `aurora` | curtains of northern lights | `height` (0, −0.6…0.6): where the curtains hang |
+| `plasma` | a flowing plasma pattern | `detail` (1, 0.1…5): pattern frequency |
+| `waves` | layered rolling waves | `height` (1, −4…4): wave amplitude; below 0 mirrored |
+| `stars` | a starfield with drifting nebulae | `density` (1, 0…5): how many stars; `clouds` (1, −20…20): how fast the nebulae drift, below 0 backwards |
+| `bokeh` | soft out-of-focus discs of light | `size` (1, 0.2…5): disc size |
+| `grid` | a retro perspective grid running to a horizon | `horizon` (0, −0.5…0.5): horizon height |
+| `clouds` | drifting clouds | `detail` (1, 0.1…5): noise frequency |
+
+Every background also has:
+
+| Property | Default | Range | Meaning |
+|---|---|---|---|
+| `speed` | 1 | −20…20 | animation speed; below 0 runs backwards |
+| `scale` | 1 | 0.05…20 | size of the pattern |
+| `intensity` | 1 | 0…4 | brightness/strength |
+
+**Colours.** Up to three colours after the name. They default to the theme's background and
+heading colours. The first one is also the slide's background colour.
+
+Properties can be written short (`height=0.1`) or in full (`aurora.height=0.1`,
+`background.speed=0.5`).
+
+---
+
+## 7. Shader effects
+
+*GPU viewer.* `effect:` puts shader effects over the slide's **content** (text, shapes,
+pictures). The background is not affected, and neither is the footer: the progress bar, title
+and page counter stay on top and still.
+
+```text
+effect: NAME [NAME…] [intensity=I] [speed=S] [NAME.PROPERTY=V…]
+```
+
+```text
+effect: glow
+effect: glow shine                         // several at once
+effect: glass intensity=1.2
+effect: glow glow.radius=2 glow.strength=1.5
+effect: none                               // turn off effects from the deck header
+```
+
+| Effect | What it does with the content |
+|---|---|
+| `glow` | adds a blurred copy back as light, gently breathing |
+| `shadow` | a soft drop shadow under every glyph and panel |
+| `shine` | a highlight sweeps across the content (only the content) every few seconds |
+| `ripple` | rings travel out from the centre and bend the content |
+| `glitch` | slices jump sideways and the colour channels split |
+| `hologram` | cyan tint, scanlines, flicker and a wobble |
+| `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
+| `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
+
+| Option | Default | Range | Meaning |
+|---|---|---|---|
+| `intensity=` | 1 | 0…4 | strength of all the slide's effects |
+| `speed=` | 1 | −20…20 | speed of all the slide's effects; below 0 runs backwards |
+
+Each effect also has its own properties ([next section](#8-properties-and-key-bindings)).
+
+To give **part of a slide** its own effects, use an [`::: effect` section](#effect-sections).
+
+---
+
+## 8. Properties and key bindings
+
+### All properties
+
+Write a property as `EFFECT.NAME=VALUE` in `effect:`, or as `NAME=VALUE` / `BACKGROUND.NAME=VALUE`
+in `background:`. Values outside the range make the setting invalid.
+
+| Effect | Property | Default | Range | Meaning |
+|---|---|---|---|---|
+| `glow` | `strength` | 1 | −5…5 | brightness of the glow; below 0 a dark halo |
+| | `radius` | 1 | 0.25…4 | how far it spreads |
+| | `pulse` | 1 | 0…5 | how much it breathes |
+| `shadow` | `strength` | 1 | −3…3 | darkness; below 0 a soft light patch |
+| | `softness` | 1 | 0.2…4 | blur of the shadow |
+| | `distance` | 1 | 0…10 | offset from the content |
+| | `angle` | 63 | −360…360 | direction in degrees, clockwise from → |
+| `shine` | `strength` | 1 | −5…5 | brightness; below 0 a dark band |
+| | `width` | 1 | 0.1…10 | width of the band |
+| | `interval` | 1 | 0.1…10 | time between sweeps |
+| | `tilt` | 0.6 | −3…3 | slant of the band |
+| `ripple` | `amplitude` | 1 | 0…10 | how much it bends |
+| | `wavelength` | 1 | 0.1…10 | ring spacing |
+| | `speed` | 1 | −10…10 | ring speed |
+| | `reach` | 1 | 0.1…5 | how far out the rings travel |
+| `glitch` | `amount` | 1 | 0…10 | how far slices jump |
+| | `rate` | 1 | 0…10 | how often |
+| | `split` | 1 | −10…10 | colour channel split; below 0 the fringes swap sides |
+| | `slices` | 26 | 1…200 | number of slices |
+| `hologram` | `tint` | 1 | 0…1.33 | cyan tint |
+| | `scanlines` | 1 | 0…3.5 | scanline strength |
+| | `flicker` | 1 | 0…10 | flicker |
+| | `wobble` | 1 | 0…20 | sideways wobble |
+| `glass` | `refraction` | 1 | −10…10 | how much it bends the background; below 0 the other way |
+| | `light` | 1 | 0…5 | highlights |
+| | `opacity` | 1 | 0…1 | how much of the content becomes glass |
+| | `tint` | 0.12 | 0…1 | tint in the content's own colour |
+| `outline` | `width` | 1 | 0.25…4 | tube width |
+| | `brightness` | 1 | −5…5 | brightness; below 0 a dark ink outline |
+| | `fill` | 0.55 | 0…1 | how much of the fill remains |
+| | `flicker` | 1 | 0…6 | neon flicker |
+| backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
+
+`telnetslides --help` also lists every property.
+
+### Key bindings
+
+*GPU viewer.* `bind:` lets a letter change a property live while presenting:
+
+```text
+bind: LETTER PROPERTY STEP
+```
+
+```text
+bind: w glow.radius *1.25          // w: ×1.25, W: ÷1.25
+bind: a glow.strength +0.25        // a: +0.25, A: −0.25
+bind: v background.speed *1.5      // background.* follows whichever background the slide has
+bind: c stars.clouds *1.5
+```
+
+- The lowercase letter raises the property by STEP and the capital lowers it by the same step.
+  STEP is `+N`, or `*N` with N > 1.
+- Only letters can be bound. Repeat `bind:` for more letters. In the deck header a binding
+  applies to every slide.
+- A bound letter overrides its built-in meaning on that slide, for both cases. Avoid the navigation
+  letters `n l j p h k g G o r q` unless you mean it.
+- `?` lists the slide's keys.
+- Values glide to their new setting and stay within the property's range. Changes last for the
+  viewer's session; each viewer tunes its own.
+- A `*N` step never gets stuck at zero. Raising from 0 starts at a fifth of the default,
+  lowering snaps to 0 once the value is tiny, and properties that go below zero continue past it.
+- Bindings tune the slide's own effects, not those of `::: effect` sections.
+
+---
+
+## 9. Blocks
+
+| Syntax | Result |
+|---|---|
+| `# Title` | a huge heading in block letters (bold text if it does not fit) |
+| `## Heading`, `### Sub` | headings |
+| `- item`, `* item`, `+ item` | bullets; indent by 2 spaces to nest |
+| `1. item` | numbered list |
+| `> text` | quote (`>` on its own starts a new paragraph) |
+| ```` ```lang ```` … ```` ``` ```` | code block with light syntax highlighting |
+| `\| a \| b \|` rows | table; a `\|---\|---\|` row after the first makes it a header |
+| `***`, `___` or `===` | horizontal rule |
+| `. . .`, `<pause>` or `<!-- pause -->` | build step: what follows appears on the next key press |
+| a line ending in `\` | hard line break |
+| `![caption](path.png)` | [image](#13-images) |
+| a blank line | ends a paragraph |
+
+**Build steps.** Each pause splits the slide into steps; `→` reveals the next one before moving
+on to the next slide. `build: true` makes every top-level list item a step of its own.
+
+---
+
+## 10. Sections: pulse, effect, crawl
+
+Sections wrap **ordinary content** (paragraphs, lists, quotes, code, tables) between a
+`::: NAME …` line and a bare `:::` line. They can be nested; `:::` closes the innermost. An
+unclosed section runs to the end of the slide, with a warning.
+
+### Pulse sections
+
+```text
+::: pulse
+- these bullets
+- beat together
+:::
+```
+
+The content beats as one: it swells a little and brightens, again and again, at the slide's
+`pulse:` rate. `{pulse}text{/}` does the same for a span of text.
+
+### Effect sections
+
+*GPU viewer.* The content inside gets shader effects of its own. The header takes the same words
+as `effect:`.
+
+```text
+::: effect glow glow.strength=2
+- this list glows
+:::
+
+::: effect glitch glitch.amount=3
+- this one glitches
+:::
+```
+
+Content outside any section keeps the slide's own `effect:`. A section's effects see the slide
+behind it: its shadow falls on it and its glass refracts it.
+
+### Crawl sections
+
+An opening crawl: the content rises from the bottom edge into the distance on a tilted plane.
+
+```text
+::: crawl speed=0.8 tilt=60 color=gold loop=false
+# Episode One
+It is a period of slides...
+
+| tables | too |
+:::
+```
+
+| Parameter | Default | Range | Meaning |
+|---|---|---|---|
+| `speed=` | 0.8 | above 0, up to 500 | lines per second |
+| `tilt=` | 60 | 10…80 | how far the plane leans back, in degrees |
+| `color=` | theme text | a [colour](#colours) | colour of its text (headings keep theirs) |
+| `loop=` | `false` | boolean | start again once the text has faded into the distance |
+
+- The content is laid out as usual (headings, paragraphs, lists, tables, code, inline pills)
+  in a column of its own, then projected onto the plane. Pictures are left out.
+- It takes no room among the slide's other blocks, so it is usually alone on its slide, over
+  a dark or `stars` background.
+- *GPU viewer:* it runs at full frame rate. It starts when its slide comes into view and starts
+  over when you come back. Terminals show the content flat.
+
+---
+
+## 11. Fenced blocks: art, anim, marquee, box
+
+These are `::: KIND [params]` … `:::` blocks with special content.
+
+### ASCII art
+
+```text
+::: art color=cyan
+  /\_/\
+ ( o.o )
+:::
+```
+
+Preformatted text, centred as a unit, drawn in the code font. `::: ascii` and `::: pre` are the
+same. Parameter: `color=`.
+
+### Frame animation
+
+```text
+::: anim fps=6 loop=true
+ (>'-')>
+~~~
+ <('-'<)
+:::
+```
+
+Frames are separated by a line holding only `~~~`. `::: animation` and `::: frames` are the same.
+
+| Parameter | Default | Range |
+|---|---|---|
+| `fps=` | 4 | above 0, up to 60 |
+| `loop=` | `true` | boolean |
+| `color=` | art colour | a colour |
+
+### Marquee
+
+```text
+::: marquee speed=14 color=gold
+Text that scrolls across the full width of the screen
+:::
+```
+
+The lines are joined into one line of text that scrolls across the screen. `::: ticker` is the same.
+
+| Parameter | Default | Range |
+|---|---|---|
+| `speed=` | 12 | columns per second, above 0, up to 500 |
+| `color=` | accent | a colour |
+
+### Box
+
+```text
+::: box Optional title
+Some text inside a box.
+
+A blank line starts a second paragraph.
+:::
+```
+
+A framed callout with an optional title. `::: note` and `::: callout` are the same.
+
+---
+
+## 12. Inline formatting
+
+| Syntax | Result |
+|---|---|
+| `**bold**` | bold |
+| `*italic*`, `_italic_` | italic |
+| `~~strike~~` | strikethrough |
+| `` `code` `` | inline code, in a pill |
+| `{red}text{/}` | a [colour](#colours): name, `{#ff8800}` or `{#208}` |
+| `{b}` `{i}` `{u}` | bold, italic, underline (`{bold}` `{italic}` `{underline}` also work) |
+| `{dim}` `{blink}` `{rev}` | dim, blink, reverse video (`{reverse}`) |
+| `{rainbow}text{/}` | each character in another colour of the rainbow |
+| `{pulse}text{/}` | *GPU viewer:* the text beats at the slide's `pulse:` rate |
+| `{/}` | closes the most recent tag; tags nest |
+| `\*` | a literal formatting character |
+
+**Emoji and wide characters.** Emoji and CJK text take two terminal columns and are laid out
+accordingly. Variation selectors, zero-width joiners and skin-tone modifiers are dropped, so
+ZWJ sequences show as their individual emoji.
+
+---
+
+## 13. Images
+
+```text
+![Optional caption](images/diagram.png)
+![](photo.jpg){width=60%}
+![Logo](logo.svg){height=12}
+```
+
+- **Formats:** PNG, JPEG, GIF (first frame), BMP and SVG. Paths are relative to the deck file.
+- **Size:** by default an image fits the content width and the height left by the rest of
+  the slide. `{width=N}` / `{height=N}` take columns/rows (1–1000) or a percentage of the
+  content area (`60%`). With either set, the image is scaled to that size, keeping its aspect ratio.
+- **Captions** are shown in small italics under the image.
+- *GPU viewer:* images are drawn at full resolution. SVG is rasterised at exactly the size
+  shown, so it stays sharp.
+- *Terminal:* images are drawn with half-block characters, two pixels per cell, so logos,
+  diagrams and large shapes work best. Transparency is blended onto the theme background.
+- A missing file shows a placeholder and a warning. Image files are watched for live reload.
+
+---
+
+## 14. Animated scenes
+
+A `::: scene` block is a small vector drawing whose shapes move continuously.
+
+```text
+::: scene size=200x70 fps=20
+belt   x1=30 y1=44 x2=170 y2=44 r=12 thickness=3 speed=25 color=#5f5f5f marks=#bcbcbc
+wheel  x=30  y=44 r=10 spokes=6 speed=25 color=silver hub=orange
+wheel  x=170 y=44 r=10 spokes=6 speed=25 color=silver hub=orange
+box    x=40  y=21 w=16 h=11 color=orange move=25,0 wrap=24,176
+circle x=20  y=56 r=8 color=red bounce=36 period=1
+:::
+```
+
+### Header
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `size=WxH` | `160x60` | the drawing's coordinate space |
+| `background=` | transparent | a colour filling the drawing |
+| `fps=` | 20 | how often it updates (lower saves bandwidth) |
+| `width=` / `height=` | fill | size on the slide, like images |
+
+### Shapes
+
+One shape per line, drawn in order (later on top). `//` or `#` lines are comments. Every shape
+takes `color=` (default: the theme's text colour).
+
+| Shape | Parameters |
+|---|---|
+| `rect` / `box` | `x y w h` (top-left, size); `thickness=` for an outline |
+| `circle` | `x y r` (centre, radius); `thickness=` for a ring |
+| `wheel` | `x y r`, `spokes=5`, `rim=` thickness, `hub=` colour |
+| `gear` | `x y r`, `teeth=12`, `hole=` colour (default: see-through) |
+| `belt` | `x1 y1 x2 y2` pulley centres, `r` pulley radius, `thickness=2`, `speed=` px/s, `marks=` colour, `spacing=8`, `mark=3` |
+| `line` | `x1 y1 x2 y2`, `thickness=1` |
+| `poly` | `points=x,y;x,y;x,y` |
+| `text` | `x y text="LABEL" scale=1` (block font: letters, digits, punctuation) |
+| `image` | `src=file.png x y`, `w=` / `h=` (the other follows the aspect ratio) |
+
+### Motion
+
+Any shape, combined freely. Positive rotation is clockwise.
+
+| Parameter | Effect |
+|---|---|
+| `rotate=` / `spin=` deg/s, `rpm=` | continuous rotation about the shape's centre or `pivot=x,y` |
+| `speed=` (wheel, gear) | rim speed in px/s; matches a belt with the same `speed=` |
+| `angle=` | fixed starting rotation in degrees |
+| `swing=a,b` | rocks between two angles |
+| `move=vx,vy` | constant velocity in px/s; wraps around the scene, or only within `wrap=from,to` |
+| `to=x,y` | travels to a point and back; `mode=bounce` (default), `loop` or `once` |
+| `path=x,y;x,y;…` | like `to=`, along a route |
+| `ease=` | for `to`/`path`: `smooth` (default), `linear`, `in`, `out`, `back`, `elastic`, `bounce` |
+| `bounce=` height | jumps once per period, with squash and stretch (`squash=0.25`, `0` to disable) |
+| `pulse=` | grows and shrinks by that fraction (`0.2` = ±20 %) |
+| `orbit=` radius | circles around its position |
+| `wave=` amplitude | bobs up and down |
+| `shake=` amplitude | random jitter |
+| `fade=` | opacity pulses between that value (0–0.9) and fully visible |
+| `hue=` deg/s | cycles through the colour wheel |
+| `period=` | seconds per cycle for swing, to/path, bounce, pulse, orbit, wave and fade (default 2) |
+| `phase=` | seconds added to the shape's clock, to stagger identical motions |
+| `delay=` | seconds to wait after the slide appears before moving |
+
+---
+
+## 15. The 3D stage
+
+*GPU viewer.* Every slide has a place in space, and changing slides moves the camera
+(with a cut, or a [3D transition](#3d-transitions)).
+
+| `layout:` (deck header) | Arrangement |
+|---|---|
+| `line` | side by side in a row |
+| `grid` | rows and columns |
+| `circle` | a ring around the centre |
+| `helix` | a spiral winding downwards, up to 8 slides per turn |
+| `stack` | one behind another |
+| `scatter` | a loose row, each slide at its own height, depth and slight angle |
+
+A slide header can place a slide itself:
+
+```text
+position: 2, 0, -1        // x, y, z in slide widths / heights
+rotation: 0, 30, 0        // x, y, z in degrees
+```
+
+In the viewer, `o` or `Tab` shows the whole deck from above; arrows choose a slide and `Enter`
+flies to it.
+
+---
+
+## 16. Checking and previewing a deck
+
+| Command | What it does |
+|---|---|
+| `telnetslides --check deck.md` | parses the deck, lists the slides with their settings, and prints every warning (with line numbers) |
+| `telnetslides --dump N deck.md` | prints slide N, fully built, as text |
+| `telnetslides --dump N --ansi --size 100x30 deck.md` | the same in colour, at a given size |
+| `telnetslides --dump N --at 1.5 deck.md` | a moment of the slide's scenes and marquees, 1.5 s in |
+| `telnetslides --local deck.md` | serves the deck on this machine only and opens the GPU viewer |
+| `telnetslides --help` | every transition, animation, theme, layout, background, effect and property name |
+
+### Presenting
+
+| Key | Action |
+|---|---|
+| `→` `Space` `n` `l` `j` `Enter` | next build step, then next slide |
+| `←` `p` `h` `k` `Backspace` | previous build step, then previous slide |
+| `PgDn` / `PgUp` | next / previous slide at once: no transition, all steps shown |
+| `g` / `Home`, `G` / `End` | first / last slide |
+| digits then `Enter` | go to slide number |
+| `r` / `Ctrl-L` | redraw |
+| `?` | help, including the slide's key bindings |
+| `q` / `Ctrl-C` | quit |
+| `o` / `Tab` | *GPU viewer:* 3D overview of the deck |
+| `Ctrl +` / `Ctrl -` / `Ctrl 0` | *GPU viewer:* text zoom |
+| `F11` / `Alt+Enter` | *GPU viewer:* full screen |
+
+---
+
+## 17. Quick reference
+
+```text
+transitions   none cut wipe-left wipe-right wipe-up wipe-down slide-left slide-right
+              slide-up slide-down dissolve fade blinds iris matrix explode explosion melt
+              zoom-in zoom-out random
+              3D: fly zoom cube flip fall
+animations    none typewriter lines scramble rain slide-in glow
+themes        default matrix amber ocean paper night sunset mono
+layouts       line grid circle helix stack scatter
+backgrounds   gradient aurora plasma waves stars bokeh grid clouds
+effects       glow shadow shine ripple glitch hologram glass outline
+sections      ::: pulse   ::: effect …   ::: crawl …
+blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene
+colours       black red green yellow blue magenta cyan white gray orange pink purple
+              lime teal brown gold silver   #rrggbb   #N (0–255)
+```
+
+A complete example slide:
+
+```text
+---
+transition: zoom-in
+animation: lines
+theme: night
+background: aurora #0b1020 #7c3aed #22d3ee speed=0.7
+effect: glow glow.radius=1.5
+bind: w glow.radius *1.25
+
+## Results
+
+- latency down {green}40 %{/}
+- throughput up `2.3×`
+
+. . .
+
+::: effect glitch
+> and one glitching quote
+:::
+```
+
+See `examples/demo.md`, `examples/effects.md`, `examples/graphics.md` and `examples/stage3d.md`
+for decks that use all of this.

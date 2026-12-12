@@ -117,6 +117,9 @@ deck (arrows move between slides, `Enter` flies to the chosen one), `Ctrl +` / `
 
 ## The slide format
 
+[manual.md](manual.md) is the complete reference for writing decks: every setting, transition,
+animation, theme, background, effect and property, with its values and ranges.
+
 A deck is a UTF-8 text file. It is close enough to Markdown that decks use the `.md` extension, so
 editors highlight them, but any name works. Slides are separated by a line of `---`.
 
