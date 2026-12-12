@@ -716,6 +716,29 @@ Mat4 model_matrix(const ts::Pose& p) {
 }
 
 // True if any part of the unit quad transformed by `mvp` can be inside the view frustum.
+// How far a quad's centre is from the middle of the view, in clip space (large if behind).
+float distance_from_centre(const Mat4& mvp) {
+    const float* m = mvp.m;
+    const float w = m[15];
+    if (w <= 0.0f) {
+        return 1e30f;
+    }
+    return std::hypot(m[12] / w, m[13] / w);
+}
+
+// The colour a slide's background reads as: its backdrop's base colour, or its clear colour.
+void background_colour(const ts::proto::BackdropSpec& backdrop, std::uint32_t clear, float out[3]) {
+    if (backdrop.effect != 0) {
+        for (int i = 0; i < 3; ++i) {
+            out[i] = static_cast<float>(backdrop.rgb[0][i]) / 255.0f;
+        }
+        return;
+    }
+    for (int i = 0; i < 3; ++i) {
+        out[i] = static_cast<float>((clear >> (8 * i)) & 0xFFu) / 255.0f;
+    }
+}
+
 bool quad_on_screen(const Mat4& mvp) {
     const float corners[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {-0.5f, 0.5f}, {0.5f, 0.5f}};
     int out[6] = {0, 0, 0, 0, 0, 0};  // corners beyond each clip plane
@@ -1648,7 +1671,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
 }
 
 void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances, std::uint16_t hud_id, int fb_w,
-                    int fb_h, double time) {
+                    int fb_h, double time, bool resizing) {
     const double aspect = static_cast<double>(fb_w) / std::max(1, fb_h);
     const double fov = camera.height > 0.01 ? camera.height : 0.7;
     const double tan_half = std::tan(fov * 0.5);
@@ -1754,8 +1777,38 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         return;
     }
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (resizing) {
+        // The window has outgrown the layout for a moment: fill the margin with the framed slide's
+        // background, so the slide looks wider instead of the stage showing through.
+        // Only that slide is drawn: neighbours on a 3D stage would show at the sides.
+        float best = 1e30f;
+        std::uint16_t framed = hud_id;
+        float colour[3] = {19.0f / 255.0f, 20.0f / 255.0f, 26.0f / 255.0f};
+        for (const LayerInstance& inst : instances) {
+            const auto it = layers_.find(inst.id);
+            if (inst.id == hud_id || it == layers_.end() || !it->second.has_list || inst.pose.opacity <= 0.0) {
+                continue;
+            }
+            const float d = distance_from_centre(mul(view_proj, model_matrix(inst.pose)));
+            if (d < best) {
+                best = d;
+                framed = inst.id;
+                background_colour(it->second.backdrop, it->second.list.clear, colour);
+            }
+        }
+        std::vector<LayerInstance> kept;
+        for (const LayerInstance& inst : instances) {
+            if (inst.id == framed || inst.id == hud_id) {
+                kept.push_back(inst);
+            }
+        }
+        instances = std::move(kept);
+        glClearColor(colour[0], colour[1], colour[2], 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    } else {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -1769,7 +1822,9 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                 static_cast<float>(forward.z));
     glUniform2f(loc(sky_program_, "u_tan"), static_cast<float>(tan_half * aspect), static_cast<float>(tan_half));
     glBindVertexArray(empty_vao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (!resizing) {
+        glDrawArrays(GL_TRIANGLES, 0, 3);  // the space behind the slides
+    }
 
     // Back to front, so fading slides blend over whatever is behind them.
     std::vector<std::pair<double, std::size_t>> order;

@@ -61,8 +61,10 @@ public:
     void invalidate_layers();
     [[nodiscard]] FontStore& fonts() noexcept { return fonts_; }
 
+    // resizing: the window is changing size and the slides are still laid out for the old one;
+    // around them goes the framed slide's background colour, not the space behind the slides.
     void draw(const ts::Pose& camera, std::vector<LayerInstance> layers, std::uint16_t hud_id, int fb_w, int fb_h,
-              double time);
+              double time, bool resizing = false);
     // True while something on screen moves by itself (the caller must keep drawing).
     [[nodiscard]] bool needs_animation(double time) const;
     // Reads the frame just drawn (RGB, bottom row first).

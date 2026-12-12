@@ -212,7 +212,10 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     if (cam != app.tracks.end()) {
         camera = cam->second.at(t);
     }
-    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t);
+    // While the window changes size the slides are still laid out for the old one: the margin
+    // shows the slide's background, never the space behind the slides.
+    const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
+    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, resizing);
     return true;
 }
 
