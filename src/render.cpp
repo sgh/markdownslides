@@ -506,21 +506,7 @@ void Layout::add(const Block& b) {
         case BlockKind::Animation: add_animation(b); break;
         case BlockKind::Marquee: add_marquee(b); break;
         case BlockKind::Box: add_box(b); break;
-        case BlockKind::Crawl: {
-            // No perspective in a terminal: the crawl's paragraphs in a box, titles first.
-            Block box = b;
-            box.kind = BlockKind::Box;
-            box.text.clear();
-            for (std::u32string& l : box.lines) {
-                std::size_t k = 0;
-                while (k < l.size() && (l[k] == U'#' || l[k] == U' ')) {
-                    ++k;
-                }
-                l.erase(0, k);
-            }
-            add_box(box);
-            break;
-        }
+        case BlockKind::Crawl: break;  // its content follows as ordinary blocks (flat in a terminal)
         case BlockKind::Image: add_image(b); break;
         case BlockKind::Scene: add_scene(b); break;
     }

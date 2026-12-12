@@ -462,6 +462,7 @@ public:
     double crawl_speed = 0.0;
     double crawl_tilt = 60.0;
     bool crawl_loop = false;
+    Color crawl_color = kDefaultColor;  // the crawl's text colour (default: the theme's)
     std::vector<proto::Marquee> marquees;  // the slide's marquees, in order (ops refer to them)
 
 private:
@@ -888,63 +889,13 @@ void RichLayout::add_marquee(const Block& b) {
     p.h = kLineHeight * size;
 }
 
-// A crawl: a column of bold, justified paragraphs and centred titles. Laid out flat here and
-// marked as crawl ops; the viewer stands it up in perspective and moves it. It takes no room among
-// the slide's other blocks.
+// The start of a ::: crawl section: only its settings. Its content follows as ordinary blocks,
+// which render_rich lays out in a column of their own.
 void RichLayout::add_crawl(const Block& b) {
-    Piece& p = new_piece(b, 0.0);
-    p.full_width = true;
-    BaseStyle s;
-    s.bold = true;
-    s.color = b.color != kDefaultColor ? to_rgb(b.color, pal_.h1) : pal_.h1;
-    const double size = sz_.body * 1.45;
-    const double column = std::min(full_w_ * 0.64, 34.0 * size);
-    const double left = (full_w_ - column) * 0.5;
-    std::vector<POp> ops;
-    double y = 0.0;
-    for (std::size_t i = 0; i < b.lines.size(); ++i) {
-        std::u32string_view para = b.lines[i];
-        if (i > 0) {
-            y += 0.9 * size;
-        }
-        if (!para.empty() && para.front() == U'#') {
-            while (!para.empty() && (para.front() == U'#' || para.front() == U' ')) {
-                para.remove_prefix(1);
-            }
-            const double ts = size * 1.3;
-            y = emit_lines(ops, text_lines(para, s, ts, column), left, y, column, b.step);
-            continue;
-        }
-        std::vector<TLine> lines = text_lines(para, s, size, column);
-        // Justify every line but the paragraph's last: spread the slack over its spaces.
-        for (std::size_t li = 0; li + 1 < lines.size(); ++li) {
-            std::vector<G>& gs = lines[li].glyphs;
-            int spaces = 0;
-            for (std::size_t k = 1; k + 1 < gs.size(); ++k) {
-                spaces += gs[k].ch == U' ' ? 1 : 0;
-            }
-            const double used = gs.empty() ? 0.0 : gs.back().x + gs.back().adv;
-            const double slack = column - used;
-            if (spaces == 0 || slack <= 0.0 || slack > 0.2 * column) {
-                continue;
-            }
-            int seen = 0;
-            for (std::size_t k = 1; k < gs.size(); ++k) {
-                seen += gs[k - 1].ch == U' ' && k - 1 > 0 ? 1 : 0;
-                gs[k].x += slack * seen / spaces;
-            }
-        }
-        y = emit_lines(ops, lines, left, y, 0.0, b.step);
-    }
-    for (POp& op : ops) {
-        op.op.crawl = true;
-        p.ops.push_back(std::move(op));
-    }
-    crawl_speed = b.speed * kLineHeight * size;
+    crawl_speed = b.speed * kLineHeight * sz_.body;
     crawl_tilt = b.tilt;
     crawl_loop = b.loop;
-    p.w = full_w_;
-    p.h = 0.0;
+    crawl_color = b.color;
 }
 
 void RichLayout::add_box(const Block& b) {
@@ -1300,6 +1251,54 @@ void footer_ops(std::vector<proto::DrawOp>& ops, FontSet& fonts, const Deck& dec
     }
 }
 
+// The slide's ::: crawl content, laid out by the usual layout in a column of its own (from y = 0,
+// centred across the slide) and marked as crawl ops: the viewer carries every one of them onto
+// the tilted plane and moves it. It takes no room among the slide's other blocks. Pictures are
+// left out (the plane only carries draw ops).
+void crawl_column(std::vector<FinalOp>& out, const Slide& slide, FontSet& fonts, const Theme& th, const Palette& pal,
+                  const SlideSettings& st, const Sizes& sz, double W, double H, double t, int step, int base_step,
+                  Color color) {
+    bool any = false;
+    for (const Block& b : slide.blocks) {
+        any = any || b.crawl;
+    }
+    if (!any) {
+        return;
+    }
+    Palette cp = pal;
+    if (color != kDefaultColor) {
+        cp.text = to_rgb(color, pal.text);
+    }
+    const double column = std::min(W * 0.64, 40.0 * sz.body);
+    const double left = (W - column) * 0.5;
+    RichLayout layout(fonts, th, cp, st, sz, column, column, H, t, 0.0);
+    for (const Block& b : slide.blocks) {
+        if (b.crawl) {
+            layout.add(b);
+        }
+    }
+    std::vector<Piece>& pieces = layout.pieces();
+    double y = 0.0;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        Piece& p = pieces[i];
+        y += layout.gap_before(i);
+        double x = left;
+        if (!p.full_width && st.align != Align::Left && (p.centred || st.align == Align::Block || p.list)) {
+            x = left + std::max(0.0, (column - p.w) * 0.5);
+        }
+        for (POp& op : p.ops) {
+            if (op.step > step) {
+                continue;
+            }
+            op.op.x += static_cast<float>(x);
+            op.op.y += static_cast<float>(y);
+            op.op.crawl = true;
+            out.push_back(FinalOp{std::move(op.op), op.step > base_step});
+        }
+        y += p.h;
+    }
+}
+
 bool is_title_slide(const Slide& slide) {
     if (slide.blocks.empty() || slide.blocks.front().kind != BlockKind::Heading || slide.blocks.front().level != 1) {
         return false;
@@ -1344,6 +1343,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     const bool title = is_title_slide(slide);
 
     double scale = view.text_scale * st.font_size;
+    Color crawl_color = kDefaultColor;
     std::vector<Piece> pieces;
     std::vector<double> gaps;
     double total = 0.0;
@@ -1363,8 +1363,11 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         for (int pass = 0; pass < 2; ++pass) {
             RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
             for (const Block& b : slide.blocks) {
-                layout.add(b);
+                if (!b.crawl) {
+                    layout.add(b);  // the crawl's content is laid out on its own below
+                }
             }
+            crawl_color = layout.crawl_color;
             pieces = std::move(layout.pieces());
             gaps.clear();
             total = 0.0;
@@ -1423,6 +1426,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         }
         y += p.h;
     }
+    crawl_column(final_ops, slide, fonts, th, pal, st, sz, W, H, t, step, animation.base_step, crawl_color);
     const double settled = animate(final_ops, animation, W, H);
     out.animating = animation.kind != AnimationKind::None && animation.elapsed < settled;
     if (animation.kind != AnimationKind::None) {

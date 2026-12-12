@@ -280,7 +280,7 @@ GPU viewer.
 | `![caption](path.png)` | image (see below) |
 | `::: scene` … `:::` | animated vector drawing (see below) |
 | `::: pulse` … `:::` | ordinary blocks inside (text, lists, quotes, code) pulse together as one section |
-| `::: crawl` … `:::` | an opening crawl: paragraphs (and `#` titles) rise from the bottom edge into the distance on a tilted plane (see below) |
+| `::: crawl` … `:::` | an opening crawl: ordinary content (headings, paragraphs, lists, tables, code) rises from the bottom edge into the distance on a tilted plane (see below) |
 
 Fenced `:::` blocks:
 
@@ -305,16 +305,23 @@ Some text inside a box.
 :::
 
 ::: crawl speed=0.8 tilt=60 color=gold loop=false
-# Episode One                 titles (# ...) are centred; paragraphs are justified
+# Episode One                 any content: laid out as usual, then put on the plane
 It is a period of slides...
+
+| table | too |
 :::
 ```
 
 The crawl runs in the GPU viewer at full frame rate. It starts when its slide comes into view and
 starts over when you come back to it. `speed` is in lines per second (default 0.8), `tilt` is how far
 the text plane leans back (10 to 80 degrees, default 60). Far text fades out; with `loop=true` the
-crawl then starts again. It takes no room among the slide's other blocks, so it is usually alone on
-its slide, over a dark or `stars` background. The terminal shows the text in a box.
+crawl then starts again. `color` sets the colour of its text (headings keep theirs).
+
+What is inside is laid out by the usual layout, in a column of its own: headings, paragraphs,
+lists, tables, code, inline markup with its pills and highlights. The viewer then carries every
+glyph and shape of it onto the plane, corner by corner. Pictures are left out. It takes no room
+among the slide's other blocks, so it is usually alone on its slide, over a dark or `stars`
+background. The terminal shows the content flat, like any other.
 
 ### Images
 

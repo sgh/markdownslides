@@ -35,7 +35,7 @@ enum class BlockKind {
     Art,
     Animation,
     Marquee,
-    Crawl,  // text receding into the distance on a tilted plane (::: crawl)
+    Crawl,  // starts a ::: crawl section: holds its settings; the content follows as blocks
     Box,
     Image,
     Scene,
@@ -68,6 +68,7 @@ struct Block {
     Dimension height;
     int source_line = 0;
     int pulse = 0;  // inside a `::: pulse` section: the section's number on the slide, 0 = none
+    bool crawl = false;  // inside the slide's `::: crawl` section
     // Scene blocks (`width`/`height` above set the on-screen size). Only modified while the deck
     // is being loaded; shared read-only afterwards.
     std::shared_ptr<Scene> scene;

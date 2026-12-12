@@ -124,3 +124,8 @@ add_test(NAME effects_pulse_markup_hidden
          COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
                      FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.slides[^│]*:::")
+# A ::: crawl section holds ordinary content: its heading and table are laid out as such.
+add_test(NAME effects_crawl_content_laid_out
+         COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "│ speed=  │"
+                     FAIL_REGULAR_EXPRESSION "[|] setting|## A NEW|::: crawl speed")

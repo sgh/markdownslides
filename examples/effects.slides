@@ -179,11 +179,18 @@ bind: c stars.clouds *1.5
 
 ::: crawl speed=1.2 color=gold loop=true
 # Episode GPU
-# A NEW RENDERER
+
+## A NEW RENDERER
 
 The slides have left the terminal. Every glyph, panel and picture is now drawn by a fragment shader, crisp at any size.
 
-A crawl is a ::: crawl block: paragraphs, and # titles, that rise from the bottom edge into the distance. Set speed= in lines per second, tilt= in degrees, color= and loop=.
+A crawl is a `::: crawl` section around ordinary content: headings, paragraphs, lists, tables and code, laid out as usual and then sent into the distance.
+
+| setting  | what it does                 |
+|----------|------------------------------|
+| `speed=` | lines per second             |
+| `tilt=`  | how far the plane leans back |
+| `loop=`  | starts over when it is gone  |
 
 It starts when the slide comes into view, and starts over when you come back to it...
 :::

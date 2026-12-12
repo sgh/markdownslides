@@ -656,6 +656,8 @@ private:
     bool try_list_item(std::u32string_view raw);
     std::size_t parse_fenced(const std::vector<std::u32string>& lines, std::size_t start);
     void apply_param(Block& block, std::string_view kind, std::u32string_view token, std::size_t line_index);
+    void apply_params(Block& block, std::string_view kind, std::u32string_view rest, std::size_t line_index);
+    bool close_section();
     bool try_image(std::u32string_view t, std::size_t line_index);
     void parse_scene(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
                      std::u32string_view header);
@@ -670,7 +672,39 @@ private:
     int pulse_ = 0;         // the open ::: pulse section, 0 = none
     int pulse_count_ = 0;   // sections opened so far
     std::size_t pulse_line_ = 0;
+    bool crawl_ = false;           // inside the ::: crawl section
+    bool crawled_ = false;         // the slide has had one
+    std::size_t crawl_line_ = 0;
+    std::vector<char> sections_;   // open sections, innermost last: 'p' pulse, 'c' crawl
 };
+
+// A bare ::: closes the innermost open ::: pulse or ::: crawl section (false: none is open).
+bool BodyParser::close_section() {
+    if (sections_.empty()) {
+        return false;
+    }
+    if (sections_.back() == 'p') {
+        pulse_ = 0;
+    } else {
+        crawl_ = false;
+    }
+    sections_.pop_back();
+    return true;
+}
+
+void BodyParser::apply_params(Block& block, std::string_view kind, std::u32string_view rest, std::size_t line_index) {
+    std::size_t pos = 0;
+    while (pos < rest.size()) {
+        std::size_t end = rest.find(U' ', pos);
+        if (end == std::u32string_view::npos) {
+            end = rest.size();
+        }
+        if (end > pos) {
+            apply_param(block, kind, rest.substr(pos, end - pos), line_index);
+        }
+        pos = end + 1;
+    }
+}
 
 void BodyParser::warn(std::size_t line_index, std::string_view message) {
     warnings_.push_back(std::format("line {}: {}", line_base_ + static_cast<int>(line_index), message));
@@ -681,6 +715,7 @@ Block& BodyParser::add(BlockKind kind) {
     b.kind = kind;
     b.step = step_;
     b.pulse = pulse_;
+    b.crawl = crawl_;
     return b;
 }
 
@@ -952,35 +987,6 @@ std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, s
                 block->frames.back().push_back(l);
             }
         }
-    } else if (kind == "crawl") {
-        // Paragraphs (blank lines between them); a paragraph starting with # is a centred title.
-        block = &add(BlockKind::Crawl);
-        block->speed = 0.8;
-        block->loop = false;
-        std::u32string para;
-        for (const std::u32string& l : body) {
-            const std::u32string_view t = trim(l);
-            if (t.empty() || (t.front() == U'#' && !para.empty())) {
-                if (!para.empty()) {
-                    block->lines.push_back(para);
-                    para.clear();
-                }
-                if (t.empty()) {
-                    continue;
-                }
-            }
-            if (!para.empty()) {
-                para.push_back(U' ');
-            }
-            para.append(t);
-            if (t.front() == U'#') {
-                block->lines.push_back(para);  // a title is one line
-                para.clear();
-            }
-        }
-        if (!para.empty()) {
-            block->lines.push_back(para);
-        }
     } else if (kind == "marquee" || kind == "ticker") {
         block = &add(BlockKind::Marquee);
         for (const std::u32string& l : body) {
@@ -1003,17 +1009,7 @@ std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, s
         block->lines = body;
     }
 
-    std::size_t pos = 0;
-    while (pos < rest.size()) {
-        std::size_t end = rest.find(U' ', pos);
-        if (end == std::u32string_view::npos) {
-            end = rest.size();
-        }
-        if (end > pos) {
-            apply_param(*block, kind, rest.substr(pos, end - pos), start);
-        }
-        pos = end + 1;
-    }
+    apply_params(*block, kind, rest, start);
     return j;
 }
 
@@ -1057,13 +1053,39 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             } else {
                 pulse_ = ++pulse_count_;
                 pulse_line_ = i;
+                sections_.push_back('p');
             }
             continue;
         }
-        if (t == U":::" && pulse_ != 0) {
+        // "::: crawl [speed= tilt= loop= color=]" ... ":::" wraps ordinary content (headings,
+        // paragraphs, lists, tables, code ...), laid out as usual and then sent receding into the
+        // distance on a tilted plane.
+        if (t.starts_with(U":::") && narrow_lower(trim(t.substr(3)).substr(0, 5)) == "crawl" &&
+            (trim(t.substr(3)).size() == 5 || trim(t.substr(3))[5] == U' ')) {
             flush_paragraph();
             ctx_ = Ctx::None;
-            pulse_ = 0;
+            if (crawl_) {
+                warn(i, "::: crawl inside ::: crawl; continuing the outer one");
+                continue;
+            }
+            if (crawled_) {
+                warn(i, "a second ::: crawl on one slide joins the first");
+            }
+            Block& m = add(BlockKind::Crawl);
+            m.speed = 0.8;
+            m.loop = false;
+            const std::u32string_view header = trim(t.substr(3));
+            apply_params(m, "crawl", trim(header.substr(5)), i);
+            crawl_ = true;
+            crawled_ = true;
+            crawl_line_ = i;
+            sections_.push_back('c');
+            continue;
+        }
+        if (t == U":::" && !sections_.empty()) {
+            flush_paragraph();  // the section's last paragraph is still inside it
+            ctx_ = Ctx::None;
+            close_section();
             continue;
         }
         if (t.starts_with(U":::") && t.size() > 3) {
@@ -1156,6 +1178,9 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
     flush_paragraph();
     if (pulse_ != 0) {
         warn(pulse_line_, "unterminated ::: pulse section (it pulses to the end of the slide)");
+    }
+    if (crawl_) {
+        warn(crawl_line_, "unterminated ::: crawl section (it runs to the end of the slide)");
     }
 }
 

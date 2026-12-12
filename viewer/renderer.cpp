@@ -1198,16 +1198,18 @@ void push_vertex(std::vector<float>& v, float x, float y, float lx, float ly, co
     v.push_back(w);
 }
 
-// A glyph on the crawl plane: corners p (screen x, y) with depths w, in the order top-left,
-// top-right, bottom-left, bottom-right; atlas coordinates (lx0, ly0) - (lx1, ly1).
+// A quad on the crawl plane: corners p (screen x, y) with depths w, in the order top-left,
+// top-right, bottom-left, bottom-right; local coordinates (lx0, ly0) - (lx1, ly1); colours for its
+// top edge (ct, ct2) and its bottom edge (cb, cb2), so it can fade along its length.
 void push_trapezoid(std::vector<float>& v, const float p[8], const float w[4], float lx0, float ly0, float lx1,
-                    float ly1, const float color[4], const float color2[4], const float rect[4], float kind) {
-    push_vertex(v, p[0], p[1], lx0, ly0, color, color2, rect, kind, w[0]);
-    push_vertex(v, p[2], p[3], lx1, ly0, color, color2, rect, kind, w[1]);
-    push_vertex(v, p[4], p[5], lx0, ly1, color, color2, rect, kind, w[2]);
-    push_vertex(v, p[2], p[3], lx1, ly0, color, color2, rect, kind, w[1]);
-    push_vertex(v, p[6], p[7], lx1, ly1, color, color2, rect, kind, w[3]);
-    push_vertex(v, p[4], p[5], lx0, ly1, color, color2, rect, kind, w[2]);
+                    float ly1, const float ct[4], const float ct2[4], const float cb[4], const float cb2[4],
+                    const float rect[4], float kind) {
+    push_vertex(v, p[0], p[1], lx0, ly0, ct, ct2, rect, kind, w[0]);
+    push_vertex(v, p[2], p[3], lx1, ly0, ct, ct2, rect, kind, w[1]);
+    push_vertex(v, p[4], p[5], lx0, ly1, cb, cb2, rect, kind, w[2]);
+    push_vertex(v, p[2], p[3], lx1, ly0, ct, ct2, rect, kind, w[1]);
+    push_vertex(v, p[6], p[7], lx1, ly1, cb, cb2, rect, kind, w[3]);
+    push_vertex(v, p[4], p[5], lx0, ly1, cb, cb2, rect, kind, w[2]);
 }
 
 // Two triangles covering x0..x1, y0..y1; `l*` are the matching local coordinates.
@@ -1335,51 +1337,116 @@ void push_rect(std::vector<float>& v, float x, float y, float w, float h, float 
 
 }  // namespace
 
+namespace {
+
+// The crawl's plane. The slide lays the crawl out flat, like any other content, in a column whose
+// top is at `top`; the column rises along a plane that leans back from the bottom edge of the
+// slide. A point of the column at layer height y has risen d = risen - (y - top) past the bottom
+// edge; there its depth is z = 1 + k d (z < 1: still below the edge), and it shows at
+// x' = cx + (x - cx) / z, y' = horizon + (height - horizon) / z.
+struct CrawlPlane {
+    float cx = 0.0f;
+    float height = 0.0f;
+    float top = 0.0f;
+    float risen = 0.0f;
+    float k = 0.0f;
+    float far = 0.12f;  // scale (1 / z) at which it has faded out
+    float horizon = 0.0f;
+    float alpha = 1.0f;
+};
+
+constexpr float kCrawlNear = 0.5f;  // shapes reaching further below the edge are cut off here
+
+float plane_z(const CrawlPlane& c, float y) {
+    return 1.0f + c.k * (c.risen - (y - c.top));
+}
+
+float plane_fade(const CrawlPlane& c, float z) {
+    return std::clamp((1.0f / z - c.far) / (2.0f * c.far), 0.0f, 1.0f);
+}
+
+// Pushes the flat column's box x0..x1, y0..y1 (local coordinates lx0..lx1, ly0..ly1) onto the
+// plane: a trapezoid, cut off below the edge and faded with distance corner by corner.
+void push_on_plane(std::vector<float>& v, const CrawlPlane& c, float x0, float y0, float x1, float y1, float lx0,
+                   float ly0, float lx1, float ly1, std::uint32_t c1, std::uint32_t c2, const float rect[4],
+                   float kind) {
+    float zt = plane_z(c, y0);
+    float zb = plane_z(c, y1);
+    if (zt < 1.0f || zb * c.far > 1.0f || y1 <= y0) {
+        return;  // all of it still below the edge, or gone into the distance
+    }
+    if (zb < kCrawlNear) {
+        // The part below the near cut: off screen anyway, and past z = 0 it would fold over.
+        const float y_cut = c.top + c.risen - (kCrawlNear - 1.0f) / c.k;
+        ly1 = ly0 + (ly1 - ly0) * (y_cut - y0) / (y1 - y0);
+        zb = kCrawlNear;
+    }
+    zt = std::max(zt, kCrawlNear);
+    const float span = c.height - c.horizon;
+    const float p[8] = {c.cx + (x0 - c.cx) / zt, c.horizon + span / zt, c.cx + (x1 - c.cx) / zt, c.horizon + span / zt,
+                        c.cx + (x0 - c.cx) / zb, c.horizon + span / zb, c.cx + (x1 - c.cx) / zb, c.horizon + span / zb};
+    const float w[4] = {zt, zt, zb, zb};
+    float ct[4];
+    float ct2[4];
+    float cb[4];
+    float cb2[4];
+    unpack(scale_alpha(c1, c.alpha * plane_fade(c, zt)), ct);
+    unpack(scale_alpha(c2, c.alpha * plane_fade(c, zt)), ct2);
+    unpack(scale_alpha(c1, c.alpha * plane_fade(c, zb)), cb);
+    unpack(scale_alpha(c2, c.alpha * plane_fade(c, zb)), cb2);
+    if (ct[3] <= 0.0f && cb[3] <= 0.0f && ct2[3] <= 0.0f && cb2[3] <= 0.0f) {
+        return;
+    }
+    push_trapezoid(v, p, w, lx0, ly0, lx1, ly1, ct, ct2, cb, cb2, rect, kind);
+}
+
+// A rounded rect on the plane (see push_rect).
+void push_rect_on_plane(std::vector<float>& v, const CrawlPlane& c, float x, float y, float w, float h, float radius,
+                        std::uint32_t fill, std::uint32_t stroke, float stroke_w) {
+    if (w <= 0.0f || h <= 0.0f) {
+        return;
+    }
+    const float hw = w * 0.5f;
+    const float hh = h * 0.5f;
+    const float rect[4] = {hw, hh, std::min(radius, std::min(hw, hh)), (stroke >> 24) != 0 ? stroke_w : 0.0f};
+    // Room for anti-aliasing: a screen pixel or so, which far away is several layer pixels.
+    const float m = 1.5f * std::clamp(plane_z(c, y), 1.0f, 1.0f / c.far);
+    push_on_plane(v, c, x - m, y - m, x + w + m, y + h + m, -hw - m, -hh - m, hw + m, hh + m, fill, stroke, rect, 0.0f);
+}
+
+}  // namespace
+
 bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op, float alpha, float width,
                              float height, float top, float risen, float k, float far, float horizon) {
-    // A point of the flat column at height y (layer pixels) has risen `risen - (y - top)` along the
-    // plane past the bottom edge (it starts one line below it); there its scale is 1 / (1 + k d).
-    const float cx = width * 0.5f;
-    float scale = 0.0f;
-    float fade = 0.0f;
-    float sx = 0.0f;
-    float sy = 0.0f;
+    // Every op of the crawl, laid out flat by the slide's layout like any other content, is
+    // carried onto the plane corner by corner: text, its decorations, panels, pills, table rules.
+    CrawlPlane c;
+    c.cx = width * 0.5f;
+    c.height = height;
+    c.top = top;
+    c.risen = risen;
+    c.k = k;
+    c.far = far;
+    c.horizon = horizon;
+    c.alpha = alpha;
     if (op.kind == ts::proto::OpKind::Rect) {
-        const float d = risen - (op.y + op.h - top) - 1.5f * op.h;
-        if (d < -height || d * k > 1.0f / far) {
-            return true;
-        }
-        scale = 1.0f / std::max(0.05f, 1.0f + k * d);
-        fade = std::clamp((scale - far) / (2.0f * far), 0.0f, 1.0f);
-        sx = cx + (op.x - cx) * scale;
-        sy = horizon + (height - horizon) * scale;
-        push_rect(v, sx, sy - op.h * scale, op.w * scale, op.h * scale, op.radius * scale,
-                  scale_alpha(op.fill, alpha * fade), scale_alpha(op.stroke, alpha * fade), op.stroke_w * scale);
+        push_rect_on_plane(v, c, op.x, op.y, op.w, op.h, op.radius, op.fill, op.stroke, op.stroke_w);
         return true;
     }
-    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
-    const float none[4] = {0, 0, 0, 0};
-    const float rect[4] = {0, 0, 0, 0};
-    const float d = risen - (op.y - top) - 1.2f * op.size;
-    if (d < -height || d * k > 1.0f / far) {
+    const float z = plane_z(c, op.y);
+    if (z < 1.0f - k * 2.0f * op.size || z * far > 1.0f) {
         return true;  // still below the bottom edge, or gone into the distance
     }
-    scale = 1.0f / std::max(0.05f, 1.0f + k * d);
-    fade = std::clamp((scale - far) / (2.0f * far), 0.0f, 1.0f);
-    float color[4];
-    unpack(scale_alpha(op.color, alpha * fade), color);
-    if (color[3] <= 0.0f) {
-        return true;
-    }
-    sy = horizon + (height - horizon) * scale;
+    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
+    const float rect[4] = {0, 0, 0, 0};
     // Glyphs come from the atlas at one of a few fixed sizes, each about 1.41 times the next: the
     // smallest one at least as large as the glyph on screen. A glyph keeps its image while it
     // shrinks through a step (only its corners move), so it does not wobble from frame to frame
-    // the way re-rasterising at every pixel size made it. Vertically glyphs are foreshortened like
-    // the plane: their four corners are projected one by one.
+    // the way re-rasterising at every pixel size made it.
+    const float scale = 1.0f / std::max(z, kCrawlNear);
     const int level = scale >= 1.0f ? 0 : static_cast<int>(std::floor(-2.0f * std::log2(scale)));
     const int px = std::max(4, static_cast<int>(std::lround(op.size * std::exp2(-0.5f * static_cast<float>(level)))));
-    const float plane = op.size / static_cast<float>(px);  // plane pixels per atlas pixel
+    const float plane = op.size / static_cast<float>(px);  // layer pixels per atlas pixel
     for (std::size_t i = 0; i < op.text.size(); ++i) {
         TextAtlas::Glyph g;
         if (!atlas_.glyph(fonts_, op.font, op.text[i], px, g)) {
@@ -1388,26 +1455,18 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
         if (g.w == 0) {
             continue;
         }
-        // The glyph's box on the plane, its four corners projected one by one: a trapezoid,
-        // narrower at the far (top) edge, its sides leaning towards the vanishing point.
         const float left = op.x + op.xs[i] + static_cast<float>(g.left) * plane;
-        const float right = left + static_cast<float>(g.w) * plane;
-        const float up = static_cast<float>(g.top) * plane;
-        const float down = static_cast<float>(g.h - g.top) * plane;
-        const float z_top = std::max(0.05f, 1.0f + k * (d + up));
-        const float z_bottom = std::max(0.05f, 1.0f + k * (d - down));
-        const float y_top = horizon + (height - horizon) / z_top;
-        const float y_bottom = horizon + (height - horizon) / z_bottom;
-        const float p[8] = {cx + (left - cx) / z_top,    y_top,    cx + (right - cx) / z_top,    y_top,
-                            cx + (left - cx) / z_bottom, y_bottom, cx + (right - cx) / z_bottom, y_bottom};
-        const float w[4] = {z_top, z_top, z_bottom, z_bottom};
-        push_trapezoid(v, p, w, g.x * inv, g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect,
-                       g.color ? 2.0f : 1.0f);
+        const float up = op.y - static_cast<float>(g.top) * plane;
+        push_on_plane(v, c, left, up, left + static_cast<float>(g.w) * plane, up + static_cast<float>(g.h) * plane,
+                      g.x * inv, g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, op.color, 0, rect,
+                      g.color ? 2.0f : 1.0f);
     }
+    const float th = std::max(1.0f, op.size * 0.06f);
     if ((op.deco & ts::proto::kDecoUnderline) != 0) {
-        const float th = std::max(1.0f, op.size * 0.06f) * scale;
-        push_rect(v, cx + (op.x - cx) * scale, sy + op.size * 0.12f * scale, op.w * scale, th, th * 0.5f,
-                  scale_alpha(op.color, alpha * fade), 0, 0.0f);
+        push_rect_on_plane(v, c, op.x, op.y + op.size * 0.12f, op.w, th, th * 0.5f, op.color, 0, 0.0f);
+    }
+    if ((op.deco & ts::proto::kDecoStrike) != 0) {
+        push_rect_on_plane(v, c, op.x, op.y - op.size * 0.3f, op.w, th, th * 0.5f, op.color, 0, 0.0f);
     }
     return true;
 }
