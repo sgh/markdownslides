@@ -50,15 +50,10 @@ struct App {
     std::set<std::uint16_t> layers;  // layers the server has sent
     std::map<std::uint16_t, ts::Track> tracks;
     ts::proto::ViewSize sent_view;
-    // The view the slides on screen were laid out for. After a resize the window and the stage
-    // disagree until the server's new layout (its Reload) arrives; meanwhile the old layout is
-    // stretched to the window, so the space behind the slides never shows around them.
-    int layout_w = 0;
-    int layout_h = 0;
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     double last_frame_at = -1.0;   // when a frame was last swapped
     bool vsync = true;             // swap interval 1 (off while the window is being resized)
-    bool relayout_pending = false;
+    bool relayout_pending = false;  // a new size was sent; the server's new layout has not come yet
     bool view_sent = false;
     double resize_at = -1.0;  // debounce: send Resize at this time
     double content_scale = 1.0;
@@ -217,16 +212,14 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     if (cam != app.tracks.end()) {
         camera = cam->second.at(t);
     }
-    const double layout_aspect =
-        app.layout_w > 0 && app.layout_h > 0 ? static_cast<double>(app.layout_w) / app.layout_h : 0.0;
-    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, layout_aspect);
+    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t);
     return true;
 }
 
 // A size or refresh event. Normally the main loop draws the next frame, once for however many
 // events came in. Some platforms run their own event loop for the length of a resize drag, and
 // ours stops: when no frame has been drawn for a while, draw straight from the callback, so the
-// picture keeps following the window (the old layout stretched until the server's new one).
+// picture keeps following the window.
 void redraw_now(App& app) {
     app.redraw = true;
     if (!app.drawing_allowed || app.now() - app.last_frame_at < 1.0 / 30.0) {
@@ -340,11 +333,7 @@ bool apply_message(App& app, const tsv::Message& m) {
             app.renderer.clear_layers();
             return true;
         case ts::proto::MsgType::Reload: {
-            if (app.relayout_pending) {
-                app.relayout_pending = false;  // the new layout follows in this batch
-                app.layout_w = app.sent_view.view_w;
-                app.layout_h = app.sent_view.view_h;
-            }
+            app.relayout_pending = false;  // the new layout follows in this batch
             ts::proto::ReloadSpec spec;
             if (!ts::proto::parse_reload(m.payload, spec)) {
                 std::println(stderr, "bad reload message from server");
@@ -539,8 +528,6 @@ int run(App& app) {
     }
 
     app.sent_view = current_view(app);
-    app.layout_w = app.sent_view.view_w;
-    app.layout_h = app.sent_view.view_h;
     app.connection.send(ts::proto::hello(app.sent_view));
     app.view_sent = true;
     app.resize_at = -1.0;

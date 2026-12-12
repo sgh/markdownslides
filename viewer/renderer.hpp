@@ -61,10 +61,8 @@ public:
     void invalidate_layers();
     [[nodiscard]] FontStore& fonts() noexcept { return fonts_; }
 
-    // layout_aspect: the aspect the stage was laid out for (0: the window's). A window that has
-    // been resized shows the old layout stretched until the new one arrives.
     void draw(const ts::Pose& camera, std::vector<LayerInstance> layers, std::uint16_t hud_id, int fb_w, int fb_h,
-              double time, double layout_aspect = 0.0);
+              double time);
     // True while something on screen moves by itself (the caller must keep drawing).
     [[nodiscard]] bool needs_animation(double time) const;
     // Reads the frame just drawn (RGB, bottom row first).

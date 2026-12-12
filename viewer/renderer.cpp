@@ -1648,8 +1648,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
 }
 
 void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances, std::uint16_t hud_id, int fb_w,
-                    int fb_h, double time, double layout_aspect) {
-    const double aspect = layout_aspect > 0.0 ? layout_aspect : static_cast<double>(fb_w) / std::max(1, fb_h);
+                    int fb_h, double time) {
+    const double aspect = static_cast<double>(fb_w) / std::max(1, fb_h);
     const double fov = camera.height > 0.01 ? camera.height : 0.7;
     const double tan_half = std::tan(fov * 0.5);
     // A framed slide fills the window. When it differs from the window by an odd number of pixels,
