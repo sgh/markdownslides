@@ -10,6 +10,7 @@
 #include "connection.hpp"
 #include "gl/gl_device.hpp"
 #include "parse.hpp"
+#include "presentation.hpp"
 #include "protocol.hpp"
 #include "renderer.hpp"
 
@@ -69,6 +70,17 @@ struct App {
     // round to them; that varies by several milliseconds, and moving things then stutter.
     double frame_t = -1.0;
     bool frame_paced = false;  // the last frame was one of such a run
+    // --timing on Wayland: what the compositor reports about each frame (presentation.hpp).
+    mdsv::PresentationClock presentation;
+    bool presentation_on = false;
+    std::uint64_t frame_number = 0;
+    bool shown_before = false;            // a frame has been reported shown ...
+    std::uint64_t last_refresh_count = 0; // ... at this refresh (0 if the compositor has no counter)
+    double last_shown_at = 0.0;           // ... at this time
+    int screen_late = 0;                  // since the last summary: frames a refresh late or more
+    int screen_dropped = 0;               // frames never shown
+    int screen_frames = 0;
+    double screen_error = 0.0;            // largest |shown - drawn for|, seconds
     double last_applied_at = -1.0; // when a batch of messages from the server was last applied
     std::uint32_t pong = 0;          // id of the last Pong received (0: none yet)
     bool exporting = false;          // --export: keyboard input is ignored
@@ -260,6 +272,46 @@ void send_keys(App& app, const std::string& keys) {
         } else {
             send_key(app, mds::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
         }
+    }
+}
+
+// --timing: what the compositor has said about the frames since the last call. A frame shown
+// more than one refresh after the one before it left that one on screen longer: moving things
+// stop for a refresh and then jump (it can look like going backwards). A dropped frame is never
+// seen at all.
+void report_presentation(App& app) {
+    std::vector<mdsv::PresentationClock::Report> reports;
+    app.presentation.collect(reports);
+    for (const mdsv::PresentationClock::Report& r : reports) {
+        ++app.screen_frames;
+        if (!r.shown) {
+            ++app.screen_dropped;
+            std::println(stderr, "{:9.3f}  on screen: frame {} (drawn for {:.3f}) was dropped by the compositor",
+                         app.now(), r.frame, r.draw_t);
+            continue;
+        }
+        if (r.timed) {
+            app.screen_error = std::max(app.screen_error, std::abs(r.shown_at - r.draw_t));
+        }
+        // How many refreshes after the frame before: from the display's counter, or (KWin has
+        // none) from the times.
+        std::uint64_t refreshes = 1;
+        if (app.shown_before && r.refresh_count != 0 && app.last_refresh_count != 0) {
+            refreshes = r.refresh_count - app.last_refresh_count;
+        } else if (app.shown_before && r.timed && r.refresh > 0.0) {
+            refreshes = static_cast<std::uint64_t>(std::max(0.0, std::round((r.shown_at - app.last_shown_at) / r.refresh)));
+        }
+        if (app.shown_before && refreshes > 1) {
+            ++app.screen_late;
+            std::println(stderr,
+                         "{:9.3f}  on screen: frame {} came {} refreshes after the one before, which stayed on screen "
+                         "that long; shown {:+.1f} ms from the time it was drawn for",
+                         r.timed ? r.shown_at : app.now(), r.frame, refreshes,
+                         r.timed ? 1000.0 * (r.shown_at - r.draw_t) : 0.0);
+        }
+        app.shown_before = true;
+        app.last_refresh_count = r.refresh_count;
+        app.last_shown_at = r.shown_at;
     }
 }
 
@@ -684,7 +736,17 @@ int run(App& app) {
     app.gpu = mdsv::make_gl_device(app.window);
     app.gpu->set_vsync(!o.stats);
     app.renderer.attach(*app.gpu);
-    app.renderer.set_profiling(o.stats || o.timing);
+    // (Not for --timing: waiting for the GPU after every layer changes the timing it watches.)
+    app.renderer.set_profiling(o.stats);
+    if (o.timing) {
+        timespec mono{};
+        clock_gettime(CLOCK_MONOTONIC, &mono);
+        const double offset = static_cast<double>(mono.tv_sec) + static_cast<double>(mono.tv_nsec) * 1e-9 - app.now();
+        app.presentation_on = app.presentation.attach(app.window, offset);
+        std::println(stderr, "--timing: {}", app.presentation_on
+                                                  ? "the compositor reports when each frame is shown"
+                                                  : "frames as the viewer sees them (no presentation feedback here)");
+    }
     float sx = 1.0f;
     float sy = 1.0f;
     glfwGetWindowContentScale(app.window, &sx, &sy);
@@ -925,6 +987,9 @@ int run(App& app) {
                         stats_worst = 0.0;
                     }
                 }
+                if (app.presentation_on) {
+                    app.presentation.before_swap(++app.frame_number, draw_t);
+                }
                 app.gpu->present();
                 const double swapped = app.now();
                 // Learn the refresh period from back-to-back swaps (a slow frame is left out).
@@ -943,18 +1008,31 @@ int run(App& app) {
                         std::println(stderr,
                                      "{:9.3f}  not smooth: shown {:.1f} ms after the last frame, moved {:.1f} ms "
                                      "(refresh {:.2f} ms); waited {:.1f} ms before drawing, built in {:.1f} ms, "
-                                     "{} message(s) in; {}",
+                                     "{} message(s) in",
                                      swapped, 1000.0 * interval, 1000.0 * step, 1000.0 * period,
-                                     1000.0 * (t - app.last_frame_at), 1000.0 * (built - t), timing_messages,
-                                     app.renderer.profile());
+                                     1000.0 * (t - app.last_frame_at), 1000.0 * (built - t), timing_messages);
                     } else if (!paced && app.frame_paced) {
                         ++timing_rough;
                         std::println(stderr, "{:9.3f}  not smooth: no frame for {:.1f} ms (the loop was busy or idle)",
                                      swapped, 1000.0 * (t - app.last_frame_at));
                     }
+                    if (app.presentation_on) {
+                        report_presentation(app);
+                    }
                     if (swapped - timing_since >= 5.0) {
                         std::println(stderr, "{:9.3f}  {} frames in {:.1f} s, {} not smooth, refresh {:.2f} ms", swapped,
                                      timing_frames, swapped - timing_since, timing_rough, 1000.0 * period);
+                        if (app.presentation_on) {
+                            std::println(stderr,
+                                         "           on screen: {} frames, {} a refresh late or more, {} dropped; "
+                                         "shown within {:.1f} ms of the time drawn for",
+                                         app.screen_frames, app.screen_late, app.screen_dropped,
+                                         1000.0 * app.screen_error);
+                            app.screen_frames = 0;
+                            app.screen_late = 0;
+                            app.screen_dropped = 0;
+                            app.screen_error = 0.0;
+                        }
                         timing_since = swapped;
                         timing_frames = 0;
                         timing_rough = 0;

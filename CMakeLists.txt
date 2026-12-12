@@ -185,12 +185,38 @@ if(MDSLIDES_VIEWER)
       viewer/text.cpp
       viewer/renderer.cpp
       viewer/gl/gl_device.cpp
+      viewer/presentation.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/generated/shader_data.cpp
     )
     target_include_directories(mdslides-view PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/viewer)
-    target_compile_options(mdslides-view PRIVATE ${MDS_WARNINGS})
+    target_compile_options(mdslides-view PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MDS_WARNINGS}>")
     target_link_libraries(mdslides-view PRIVATE
       mds_core OpenGL::GL glfw Freetype::Freetype Fontconfig::Fontconfig Threads::Threads)
+    # Wayland's presentation-time protocol, for --timing (when frames really reach the screen).
+    # Optional: without it the viewer still runs on Wayland, --timing just cannot see that far.
+    if(PkgConfig_FOUND)
+      pkg_check_modules(MDS_WAYLAND IMPORTED_TARGET wayland-client)
+      pkg_get_variable(MDS_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+    endif()
+    find_program(MDS_WAYLAND_SCANNER wayland-scanner)
+    set(MDS_PRESENTATION_XML ${MDS_WAYLAND_PROTOCOLS}/stable/presentation-time/presentation-time.xml)
+    if(MDS_WAYLAND_FOUND AND MDS_WAYLAND_SCANNER AND MDS_WAYLAND_PROTOCOLS AND EXISTS ${MDS_PRESENTATION_XML})
+      enable_language(C)  # the protocol's generated code
+      set(MDS_WL_GEN ${CMAKE_CURRENT_BINARY_DIR}/generated/wayland)
+      add_custom_command(
+        OUTPUT ${MDS_WL_GEN}/presentation-time-client-protocol.h ${MDS_WL_GEN}/presentation-time-protocol.c
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${MDS_WL_GEN}
+        COMMAND ${MDS_WAYLAND_SCANNER} client-header ${MDS_PRESENTATION_XML} ${MDS_WL_GEN}/presentation-time-client-protocol.h
+        COMMAND ${MDS_WAYLAND_SCANNER} private-code ${MDS_PRESENTATION_XML} ${MDS_WL_GEN}/presentation-time-protocol.c
+        DEPENDS ${MDS_PRESENTATION_XML}
+        COMMENT "Generating the presentation-time protocol"
+        VERBATIM)
+      target_sources(mdslides-view PRIVATE ${MDS_WL_GEN}/presentation-time-protocol.c
+                                           ${MDS_WL_GEN}/presentation-time-client-protocol.h)
+      target_include_directories(mdslides-view SYSTEM PRIVATE ${MDS_WL_GEN})
+      target_compile_definitions(mdslides-view PRIVATE MDSV_WAYLAND=1)
+      target_link_libraries(mdslides-view PRIVATE PkgConfig::MDS_WAYLAND)
+    endif()
     install(TARGETS mdslides-view RUNTIME DESTINATION bin)
   else()
     message(WARNING "GPU viewer not built: needs OpenGL, GLFW 3.3+, FreeType, Fontconfig and glslangValidator or glslc")
