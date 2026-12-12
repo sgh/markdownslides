@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 7;
+inline constexpr std::uint16_t kVersion = 8;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -312,7 +312,7 @@ bool parse_font(std::string_view payload, std::uint8_t& id, std::uint8_t& flags,
 
 enum class FlatTransition : std::uint8_t {
     WipeLeft = 1, WipeRight, WipeUp, WipeDown, SlideLeft, SlideRight, SlideUp, SlideDown,
-    Dissolve, Fade, Blinds, Iris, Matrix, Explode,
+    Dissolve, Fade, Blinds, Iris, Matrix, Explode, Melt,
 };
 struct TransitionSpec {
     std::uint16_t from = 0;

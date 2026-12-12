@@ -23,7 +23,8 @@ constexpr NamedTransition kTransitions[] = {
     {"dissolve", TransitionKind::Dissolve},   {"fade", TransitionKind::Fade},
     {"blinds", TransitionKind::Blinds},       {"iris", TransitionKind::Iris},
     {"matrix", TransitionKind::Matrix},       {"explode", TransitionKind::Explode},
-    {"explosion", TransitionKind::Explode},   {"random", TransitionKind::Random},
+    {"explosion", TransitionKind::Explode},   {"melt", TransitionKind::Melt},
+    {"random", TransitionKind::Random},
     {"fly", TransitionKind::Fly},             {"zoom", TransitionKind::Zoom},
     {"cube", TransitionKind::Cube},           {"flip", TransitionKind::Flip},
     {"fall", TransitionKind::Fall},
@@ -202,7 +203,40 @@ Canvas transition_explode(const Canvas& from, const Canvas& to, double p, std::u
     return out;
 }
 
+// The old slide slides down in columns, each starting a little after its neighbours, so the edge
+// ripples like melting paint; the new slide shows above it.
+Canvas transition_melt(const Canvas& from, const Canvas& to, double p, std::uint32_t seed) {
+    Canvas out = to;
+    const int w = to.width();
+    const int h = to.height();
+    double delay = hash01(seed) * 0.15;
+    for (int x = 0; x < w; ++x) {
+        // A random walk: each column starts close to its neighbour.
+        delay = std::clamp(delay + (hash01(u32(x), seed) - 0.5) * 0.06, 0.0, 0.3);
+        const double local = std::max(0.0, p - delay) / 0.7;
+        const int drop = static_cast<int>(std::pow(std::min(1.0, local), 1.6) * h);
+        for (int y = 0; y < h; ++y) {
+            if (y >= drop) {
+                out.at(x, y) = from.at(x, y - drop);
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
+
+bool is_one_way_transition(TransitionKind kind) {
+    return kind == TransitionKind::Explode || kind == TransitionKind::Melt;
+}
+
+double default_transition_time(TransitionKind kind, double fallback) {
+    switch (kind) {
+        case TransitionKind::Explode: return 2.0;
+        case TransitionKind::Melt: return 1.6;
+        default: return fallback;
+    }
+}
 
 bool transition_from_name(std::string_view name, TransitionKind& kind) {
     for (const NamedTransition& t : kTransitions) {
@@ -270,7 +304,7 @@ TransitionKind random_transition(std::uint32_t seed) {
     static constexpr TransitionKind kChoices[] = {
         TransitionKind::WipeLeft,  TransitionKind::WipeDown, TransitionKind::SlideLeft, TransitionKind::SlideUp,
         TransitionKind::Dissolve,  TransitionKind::Fade,     TransitionKind::Blinds,    TransitionKind::Iris,
-        TransitionKind::Matrix,    TransitionKind::Explode,
+        TransitionKind::Matrix,    TransitionKind::Explode,  TransitionKind::Melt,
     };
     return kChoices[hash32(seed) % std::size(kChoices)];
 }
@@ -317,6 +351,7 @@ Canvas apply_transition(TransitionKind kind, const Canvas& from, const Canvas& t
         case TransitionKind::SlideDown: return transition_slide(kind, from, to, p);
         case TransitionKind::Matrix: return transition_matrix(from, to, p, seed);
         case TransitionKind::Explode: return transition_explode(from, to, p, seed);
+        case TransitionKind::Melt: return transition_melt(from, to, p, seed);
         default: break;
     }
     Canvas out = to;

@@ -132,14 +132,14 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         if (!stage_3d_) {
             kind = flat_transition(kind);
         }
-        // An explosion is not undone: going back blows up the slide being left, like going forward.
-        const bool reverse = backward && !is_3d_transition(kind) && kind != TransitionKind::Explode;
+        // An explosion or a melt is not undone: going back does it to the slide being left.
+        const bool reverse = backward && !is_3d_transition(kind) && !is_one_way_transition(kind);
         if (backward && !reverse) {
             kind = mirrored(kind);  // camera moves: the same move, the other way
         }
-        // An explosion needs time to be seen: unless the deck says otherwise it takes 2 seconds.
+        // Some transitions need time to be seen: unless the deck says otherwise they take longer.
         const double duration =
-            kind == TransitionKind::Explode && !by.transition_time_set ? 2.0 : by.transition_time;
+            by.transition_time_set ? by.transition_time : default_transition_time(kind, by.transition_time);
         const bool animate = !instant && !interrupting && kind != TransitionKind::None && duration > 0.0;
         const bool flat = !is_3d_transition(kind);
         int target_w = 0;

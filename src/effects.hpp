@@ -24,6 +24,7 @@ enum class TransitionKind {
     Iris,
     Matrix,
     Explode,
+    Melt,
     Random,
     // 3D transitions: performed by the GPU client by moving the camera and slide layers through
     // the 3D stage. Terminal viewers get a flat stand-in (see flat_transition).
@@ -56,6 +57,11 @@ TransitionKind mirrored(TransitionKind kind);
 TransitionKind random_transition(std::uint32_t seed);
 // True for the transitions that move slides through 3D space (fly, zoom, cube, flip, fall).
 bool is_3d_transition(TransitionKind kind);
+// Transitions that happen to the slide being left (an explosion, a melt): going back runs them
+// forwards on the current slide instead of undoing them.
+bool is_one_way_transition(TransitionKind kind);
+// How long a transition takes when the deck does not say (seconds): some need longer to be seen.
+double default_transition_time(TransitionKind kind, double fallback);
 // The cell-based transition used instead of a 3D one where there is no 3D stage (terminals).
 TransitionKind flat_transition(TransitionKind kind);
 

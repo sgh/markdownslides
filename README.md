@@ -150,7 +150,7 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 |---|---|---|
 | `title` | deck title (footer) / slide title (for `--check`) | |
 | `author` | deck header only, shown in the footer | |
-| `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `explode` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
+| `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `explode` `melt` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
 | `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` spans and `::: pulse` sections, in seconds; amount 1 grows them by 6 % | `1.2 1` |
 | `transition-time` | seconds | `0.6` |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
@@ -172,8 +172,8 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 
 Transitions run when changing slides. A slide's transition is how it arrives; going back from it plays
 that same transition in reverse (an iris that opened closes again), so going back retraces going
-forward. The exception is `explode`: going back blows up the slide you are leaving. An explosion takes 2
-seconds unless `transition-time` is set. 3D camera moves run the other way.
+forward. The exceptions are `explode` and `melt`: going back blows up or melts the slide you are leaving.
+Unless `transition-time` is set, an explosion takes 2 seconds and a melt 1.6. 3D camera moves run the other way.
 
 **3D stage.** In the GPU viewer every slide has a place in space (from `layout`, or
 `position`/`rotation`), and changing slides moves the camera:
@@ -181,7 +181,7 @@ seconds unless `transition-time` is set. 3D camera moves run the other way.
 | Transition | In the viewer | In a terminal |
 |---|---|---|
 | `none` | the camera cuts to the next slide | as usual |
-| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters) | as usual |
+| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint) | as usual |
 | `fly` | a curved flight with a lift | `slide-left` |
 | `zoom` | pulls far back, then dives in | `iris` |
 | `cube` | the next slide sits on a cube face and the camera orbits 90° to it | `slide-left` |
