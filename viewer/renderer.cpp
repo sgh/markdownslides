@@ -469,10 +469,9 @@ void main() {
             // Every shard belongs to one of six motion classes; a pixel undoes each class's
             // motion in turn and shows the shard found there if it is of that class.
             float t = clamp(u_p, 0.0, 1.0);
-            // The slide cracks first and holds for a moment, then the shards are blown apart,
-            // fast at first, then drifting.
-            float tm = clamp((t - 0.07) / 0.93, 0.0, 1.0);
-            float e = 1.0 - pow(1.0 - tm, 2.2);
+            // Blown apart at once, fast at first; the shards slow down but never stop (a pause
+            // in the motion reads as a stall), and they keep falling.
+            float e = 0.6 * (1.0 - pow(1.0 - t, 2.2)) + 0.4 * t;
             vec2 P = uv * vec2(aspect, 1.0);
             vec2 C = vec2(aspect * 0.5, 0.5) + (vec2(hash(vec2(u_seed, 1.0)), hash(vec2(u_seed, 2.0))) - 0.5) * 0.12;
             float size = 0.13;
@@ -483,7 +482,7 @@ void main() {
                 float s = 1.0 + e * (0.25 + 0.35 * fi);
                 float ang = (hash(vec2(fi, u_seed + 4.0)) - 0.5) * 1.4 * e;
                 float dir = 6.2832 * (fi + hash(vec2(fi, u_seed))) / 6.0;
-                vec2 T = vec2(cos(dir), sin(dir)) * e * (0.12 + 0.05 * fi) - vec2(0.0, 0.35 * e * e);
+                vec2 T = vec2(cos(dir), sin(dir)) * e * (0.12 + 0.05 * fi) - vec2(0.0, 0.45 * t * t);
                 vec2 Q = P - T - C;
                 Q = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * Q / s + C;
                 if (Q.x < 0.0 || Q.y < 0.0 || Q.x > aspect || Q.y > 1.0) continue;
