@@ -44,7 +44,7 @@ struct Options {
     bool check = false;
     bool still = false;        // --still: no motion at all (see ts::make_still)
     std::string export_dir;    // --export: every slide as a PNG, through a local GPU viewer
-    bool text = false;         // --text: every slide shown as plain text (see ts::make_text)
+    bool text = false;         // --text: still, without pictures and animations (ts::make_text)
 };
 
 void print_usage() {
@@ -68,8 +68,7 @@ void print_usage() {
         "                         crawls are shown flat\n"
         "      --export DIR       save every slide, fully built and still, as DIR/slide-01.png ... with\n"
         "                         the GPU viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
-        "      --text             show every slide as plain text: its words, left-aligned from the top,\n"
-        "                         in the theme's colours, with no backgrounds, effects or motion\n"
+        "      --text             like --still, and without pictures, frame animations and scenes\n"
         "  -h, --help             show this help\n"
         "\n"
         "transitions: {}\n"
