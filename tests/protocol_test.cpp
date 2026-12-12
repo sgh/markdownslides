@@ -1,6 +1,7 @@
 // Round-trip tests for the GPU viewer protocol and the shared motion math.
 
 #include "protocol.hpp"
+#include "pause.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -269,9 +270,36 @@ void test_display_messages() {
           "forget round trip");
 }
 
+void test_pause() {
+    bool back = false;
+    check(ts::proto::parse_pause(std::string_view(ts::proto::pause(true)).substr(5), back) && back, "pause round trip");
+    check(ts::proto::parse_pause(std::string_view(ts::proto::pause(false)).substr(5), back) && !back, "play round trip");
+    check(!ts::proto::parse_pause(std::string_view("\x02", 1), back), "pause rejects other values");
+
+    // A repeating clock runs on to the end of its cycle and stays there.
+    bool moving = false;
+    check(std::abs(ts::paused_clock(2.5, 0.2, 2.0, 1.0, moving) - 2.7) < 1e-9 && moving, "cycle: runs on");
+    moving = false;
+    check(std::abs(ts::paused_clock(2.5, 5.0, 2.0, 1.0, moving) - 4.0) < 1e-9 && !moving, "cycle: stops at its end");
+    check(std::abs(ts::pause_target(-2.5, 2.0, -1.0) + 4.0) < 1e-9, "cycle: backwards to the earlier end");
+    check(std::abs(ts::pause_duration(2.5, 2.0, 0.5) - 3.0) < 1e-9, "cycle: time to its end");
+    // Without a cycle it eases back to 0.
+    moving = false;
+    check(std::abs(ts::paused_clock(7.0, ts::kPauseRewindTime, 0.0, 1.0, moving)) < 1e-9 && !moving, "rewind: at 0");
+    moving = false;
+    const double half = ts::paused_clock(7.0, ts::kPauseRewindTime * 0.5, 0.0, 1.0, moving);
+    check(half > 0.0 && half < 7.0 && moving, "rewind: on the way");
+    // A background slows down and stops where it is: half the distance it would have gone.
+    moving = false;
+    const double stop = ts::paused_glide(10.0, 99.0, 2.0, moving);
+    check(std::abs(stop - (10.0 + 2.0 * ts::kPauseGlideTime * 0.5)) < 1e-9 && !moving, "glide: stops");
+    check(ts::resume_speed(0.0) == 0.0 && ts::resume_speed(99.0) == 1.0, "glide: picks up speed again");
+}
+
 }  // namespace
 
 int main() {
+    test_pause();
     test_display_messages();
     test_layers();
     test_control_messages();

@@ -18,7 +18,8 @@ constexpr int kMaxHeight = 250;
 
 constexpr std::u32string_view kHelp[] = {
     U"→ ␣ n l j Enter        next step / slide",
-    U"← p h k Bksp           previous step / slide",
+    U"← h k Bksp             previous step / slide",
+    U"p                      pause / play: animations back to their start",
     U"PgDn / PgUp            next / previous slide, fully built",
     U"g / Home               first slide",
     U"G / End                last slide",
@@ -113,6 +114,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
     if (slide_count() == 0) {
         return;
     }
+    instant = instant || paused_;  // paused, nothing moves: no transitions or text animations
     index = std::clamp(index, 0, slide_count() - 1);
     const Slide& target = deck_->slides[static_cast<std::size_t>(index)];
     step = std::clamp(step, 0, target.steps);
@@ -173,17 +175,36 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         index_ = index;
         step_ = step;
         slide_start_ = t;
+        pause_time_ = t;  // paused: the new slide is at its start already
+        pause_slide_t_ = 0.0;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
         animation_start_ = t + (animate ? duration : 0.0);
         animation_base_step_ = -1;
     } else if (step != step_) {
-        animation_active_ = step > step_ && anim != AnimationKind::None;
+        animation_active_ = !paused_ && step > step_ && anim != AnimationKind::None;
         animation_start_ = t;
         animation_base_step_ = step_;
         step_ = step;
     }
     auto_on_ = !backward && target.settings.auto_step > 0.0;
     step_shown_at_ = std::max(t, transition_end_);
+    dirty_ = true;
+}
+
+void Presenter::toggle_pause() {
+    const double t = now();
+    if (!paused_) {
+        paused_ = true;
+        pause_time_ = t;
+        pause_slide_t_ = std::max(0.0, t - slide_start_);
+    } else {
+        // Everything is back at its start: play on from there.
+        paused_ = false;
+        slide_start_ = t;
+        step_shown_at_ = t;  // a pending auto-step counts from now
+    }
+    toast_ = paused_ ? U"paused  (p to play)" : U"playing";
+    toast_until_ = t + 1.5;
     dirty_ = true;
 }
 
@@ -194,7 +215,7 @@ void Presenter::tick() {
 }
 
 double Presenter::seconds_to_auto_step() const {
-    if (!auto_on_ || slide_count() == 0) {
+    if (!auto_on_ || paused_ || slide_count() == 0) {
         return -1.0;
     }
     const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
@@ -409,9 +430,9 @@ void Presenter::handle_key(const KeyEvent& ev) {
         case U'n':
         case U'l':
         case U'j': next(); break;
-        case U'p':
         case U'h':
         case U'k': prev(); break;
+        case U'p': toggle_pause(); break;
         case U'g': go_to(0, 0, true); break;
         case U'G':
             if (slide_count() > 0) {
@@ -486,8 +507,14 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
                       static_cast<std::uint32_t>(animation_base_step_ + 1) * 2654435761u;
     }
     // A still deck is always shown at time 0: scenes and frame animations hold their start.
-    const double slide_t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
-    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts);
+    // Paused, they go back to it from where the pause found them.
+    double slide_t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
+    double pause_since = -1.0;
+    if (paused_ && !deck_->still) {
+        slide_t = pause_slide_t_;
+        pause_since = t_now - pause_time_;
+    }
+    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since);
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
@@ -553,11 +580,16 @@ Canvas Presenter::compose() {
         graphics_.clear();
     } else {
         const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
-        const double t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
+        double t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
+        double pause_since = -1.0;
+        if (paused_ && !deck_->still) {
+            t = pause_slide_t_;
+            pause_since = t_now - pause_time_;
+        }
         int w = 0;
         int h = 0;
         slide_size(index_, w, h);
-        RenderOutput cur = render_slide(*deck_, index_, w, h, step_, t, stage_3d_);
+        RenderOutput cur = render_slide(*deck_, index_, w, h, step_, t, stage_3d_, pause_since);
         busy = cur.live && !deck_->still;
         frame = std::move(cur.frame);
         graphics_ = std::move(cur.graphics);

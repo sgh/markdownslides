@@ -114,7 +114,8 @@ after a second without movement, and comes back when the mouse moves.
 | Key | Action |
 |---|---|
 | `→` `Space` `n` `l` `j` `Enter` | next build step, then next slide |
-| `←` `p` `h` `k` `Backspace` | previous build step, then previous slide |
+| `←` `h` `k` `Backspace` | previous build step, then previous slide |
+| `p` | pause / play: animations come to rest and hold (repeating ones finish their cycle, the background slows to a stop, a ripple fades out; see manual.md), slide changes cut, auto-steps wait |
 | `PgDn` / `PgUp` | jump to the next / previous slide immediately: no transition or animation, all build steps revealed |
 | `g` / `Home`, `G` / `End` | first / last slide |
 | digits then `Enter` | go to slide number |

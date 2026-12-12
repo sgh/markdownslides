@@ -736,7 +736,7 @@ forward, the others dim, and its number and title show at the bottom of the wind
 | Overview key | |
 |---|---|
 | arrows, `h` `j` `k` `l` | select the neighbouring slide in that direction on screen |
-| `Space` `n` `PgDn` / `p` `PgUp` `Backspace` | the next / previous slide in deck order |
+| `Space` `n` `PgDn` / `PgUp` `Backspace` | the next / previous slide in deck order |
 | `g` `Home` / `G` `End` | the first / last slide |
 | `Enter` | fly to the selected slide |
 | `Esc`, `o`, `Tab` | fly back to the slide shown before |
@@ -775,7 +775,8 @@ uses it too.
 | Key | Action |
 |---|---|
 | `→` `Space` `n` `l` `j` `Enter` | next build step, then next slide |
-| `←` `p` `h` `k` `Backspace` | previous build step, then previous slide |
+| `←` `h` `k` `Backspace` | previous build step, then previous slide |
+| `p` | pause / play (below) |
 | `PgDn` / `PgUp` | next / previous slide at once: no transition, all steps shown |
 | `g` / `Home`, `G` / `End` | first / last slide |
 | digits then `Enter` | go to slide number |
@@ -785,6 +786,19 @@ uses it too.
 | `o` / `Tab` | *GPU viewer:* 3D overview of the deck: arrows select a slide, `Enter` goes to it, `Esc` back |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | *GPU viewer:* text zoom |
 | `F11` / `Alt+Enter` | *GPU viewer:* full screen (the mouse cursor hides after a second without movement) |
+
+
+**Pause.** `p` brings every animation to rest, smoothly, and holds it there until `p` again:
+
+- what repeats runs on to the end of its cycle and stops at its start: pulse beats, marquees,
+  shine sweeps, looping frame animations;
+- the background slows down and stops where it is (and picks up speed again on play);
+- a ripple fades out: paused, there is no ripple;
+- what has no cycle eases back to its start: the other effects' motion, glitch, a crawl, scenes,
+  frame animations that play once.
+
+While paused, changing slides cuts (no transition or text animation) and auto-steps wait. On play
+everything runs on from where it rests.
 
 ---
 

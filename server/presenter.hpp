@@ -50,6 +50,7 @@ public:
     void slide_size(int index, int& width, int& height) const;
 
     void handle_key(const KeyEvent& ev);
+    void toggle_pause();
     // `instant`: no transition and no content animation (page jumps).
     void go_to(int index, int step, bool backward, bool instant = false);
     // Picks up a reloaded deck. Returns true if the deck changed.
@@ -98,6 +99,9 @@ public:
     // Returns true (once) when the viewer asked for a full repaint (r / Ctrl-L, reload, resize).
     bool take_repaint();
     [[nodiscard]] bool quit_requested() const noexcept { return quit_; }
+    // The p key: every animation comes back to its start and holds there (common/pause.hpp);
+    // slide changes cut, auto-steps wait. GPU viewers are told, as their clocks are their own.
+    [[nodiscard]] bool paused() const noexcept { return paused_; }
     void request_quit() noexcept { quit_ = true; }
 
 private:
@@ -114,6 +118,9 @@ private:
     DeckSource& source_;
     bool stage_3d_;
     std::shared_ptr<const Deck> deck_;
+    bool paused_ = false;
+    double pause_time_ = 0.0;     // when the pause began (or the slide was entered while paused)
+    double pause_slide_t_ = 0.0;  // the slide's time then
     std::uint64_t generation_ = 0;
     std::chrono::steady_clock::time_point epoch_;
 

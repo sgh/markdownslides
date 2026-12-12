@@ -233,6 +233,19 @@ std::string pong(std::uint32_t id) {
     return message(MsgType::Pong, w.data());
 }
 
+std::string pause(bool paused) {
+    Writer w;
+    w.u8(paused ? 1 : 0);
+    return message(MsgType::Pause, w.data());
+}
+
+bool parse_pause(std::string_view payload, bool& paused) {
+    Reader r(payload);
+    const std::uint32_t v = r.u8();
+    paused = v != 0;
+    return r.ok() && r.remaining() == 0 && v <= 1;
+}
+
 bool parse_ping_id(std::string_view payload, std::uint32_t& id) {
     Reader r(payload);
     id = r.u32();

@@ -1,5 +1,7 @@
 #include "render.hpp"
 
+#include "pause.hpp"
+
 #include "font.hpp"
 
 #include <algorithm>
@@ -385,7 +387,9 @@ public:
 
     void add(const Block& b);
     [[nodiscard]] const std::vector<Line>& lines() const { return lines_; }
-    [[nodiscard]] bool live() const { return live_; }
+    // Paused `since` seconds ago (see render_slide); live() then means still settling.
+    void set_pause(double since) { pause_since_ = since; }
+    [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
     [[nodiscard]] const std::vector<Graphic>& graphics() const { return graphics_; }
 
 private:
@@ -439,6 +443,18 @@ private:
     int content_w_;
     int area_h_;
     double t_;
+    double pause_since_ = -1.0;
+    bool settling_ = false;
+    // As RichLayout::block_time.
+    double block_time(double period) {
+        if (pause_since_ < 0.0) {
+            return t_;
+        }
+        bool moving = false;
+        const double v = paused_clock(t_, pause_since_, period, 1.0, moving);
+        settling_ = settling_ || moving;
+        return v;
+    }
     int image_rows_;
     bool native_;
     std::vector<Line> lines_;
@@ -751,7 +767,8 @@ void Layout::add_animation(const Block& b) {
         frames.push_back(std::move(rows));
     }
     const long n = static_cast<long>(frames.size());
-    const long f = static_cast<long>(t_ * b.fps);
+    const double t = block_time(b.loop && b.fps > 0.0 ? static_cast<double>(n) / b.fps : 0.0);
+    const long f = static_cast<long>(std::floor(t * b.fps + 1e-6));
     const long idx = b.loop ? f % n : std::min(f, n - 1);
     live_ = live_ || (n > 1 && (b.loop || f < n - 1));
     const int g = new_group();
@@ -775,7 +792,8 @@ void Layout::add_marquee(const Block& b) {
     }
     const int gap = std::max(8, full_w_ / 3);
     const long period = static_cast<long>(text.size()) + gap;
-    const long offset = static_cast<long>(t_ * b.speed) % period;
+    const double t = block_time(b.speed > 0.0 ? static_cast<double>(period) / b.speed : 0.0);
+    const long offset = static_cast<long>(std::floor(t * b.speed + 1e-6)) % period;
     std::vector<Cell> line;
     for (int x = 0; x < full_w_; ++x) {
         const long k = (x + offset) % period;
@@ -902,8 +920,10 @@ void Layout::add_scene(const Block& b) {
     const int pixel_rows = std::clamp(static_cast<int>(scene.height * scale + 0.5), 1, std::max(1, max_rows * 2));
 
     live_ = live_ || scene_is_live(scene, t_);
+    const double scene_t = block_time(0.0);  // scenes have no common cycle: paused, they run back
     if (native_) {
         push_graphic(Graphic::Kind::Scene, b, cols, (pixel_rows + 1) / 2, align, new_group());
+        graphics_.back().t = scene_t;
         return;
     }
     Rgba ink{220, 220, 220, 255};
@@ -913,7 +933,7 @@ void Layout::add_scene(const Block& b) {
     if (color_to_rgb(th_.text.fg, r, g, bl)) {
         ink = Rgba{static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(bl), 255};
     }
-    const std::vector<std::uint8_t> pixels = render_scene(scene, cols, pixel_rows, t_, ink);
+    const std::vector<std::uint8_t> pixels = render_scene(scene, cols, pixel_rows, scene_t, ink);
     const int g_id = new_group();
     for (std::vector<Cell>& row : pixels_to_cells(pixels, cols, pixel_rows, th_.base.bg)) {
         push(std::move(row), align, g_id);
@@ -1032,7 +1052,7 @@ bool backdrop_for(const SlideSettings& settings, Backdrop& out) {
 }
 
 RenderOutput render_slide(const Deck& deck, int index, int width, int height, int step, double t,
-                          bool native_graphics) {
+                          bool native_graphics, double pause_since) {
     RenderOutput out;
     if (deck.slides.empty() || index < 0 || index >= static_cast<int>(deck.slides.size())) {
         const Theme th = theme_for(deck.defaults);
@@ -1075,6 +1095,7 @@ RenderOutput render_slide(const Deck& deck, int index, int width, int height, in
     }
 
     Layout layout(th, slide.settings, width, content_w, area, t, image_rows, native_graphics);
+    layout.set_pause(pause_since);
     for (const Block& b : slide.blocks) {
         layout.add(b);
     }

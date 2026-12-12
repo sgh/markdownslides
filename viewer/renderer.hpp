@@ -55,6 +55,9 @@ public:
     void set_bitmap(std::uint32_t id, int width, int height, const std::vector<std::uint8_t>& rgba);
     void set_graphics(std::uint16_t id, std::vector<ts::proto::GraphicItem> items);
     void set_backdrop(std::uint16_t id, const ts::proto::BackdropSpec& spec);
+    // The p key: paused, every animation comes back to its start (common/pause.hpp) and holds;
+    // playing again, they all run on from there. `time` is the viewer's clock.
+    void set_paused(bool paused, double time);
     // Starts blending layer `from` into layer `to` at time `now` (seconds, the draw clock).
     void start_transition(const ts::proto::TransitionSpec& spec, double now);
     // Fonts changed: every layer is drawn again.
@@ -109,6 +112,25 @@ private:
         double ripple_t = 0.0;
         double shine_t = 0.0;
         double glitch_t = 0.0;
+        // Paused (set_paused): the clocks as the pause found them, and the rates of those that
+        // run on to the end of their cycle.
+        struct PauseFrom {
+            bool valid = false;
+            double bg_t = 0.0;
+            double cloud_t = 0.0;
+            double fx_t = 0.0;
+            double ripple_t = 0.0;
+            double shine_t = 0.0;
+            double glitch_t = 0.0;
+            double crawl_t = 0.0;
+            double bg_rate = 0.0;     // the background's clocks glide to a stop
+            double cloud_rate = 0.0;
+            double ripple_rate = 0.0;
+            double shine_rate = 0.0;
+            std::vector<FxClock> sections;
+            std::vector<FxClock> section_rates;  // ripple_t and shine_t used as rates
+        };
+        PauseFrom pause_from;
         bool dirty = true;
         // Reload crossfade: a copy of the old picture, faded out over the new one.
         bool fade_pending = false;  // reloading: snapshot when the new display list arrives
@@ -144,7 +166,16 @@ private:
 
     void destroy_layer(Layer& layer);
     void snapshot(Layer& layer);
-    [[nodiscard]] static bool animated(const Layer& layer);
+    [[nodiscard]] bool animated(const Layer& layer) const;
+    // The p key (proto::MsgType::Pause): every animation comes back to its start and holds there.
+    void take_pause_snapshot(Layer& layer) const;
+    void settle_paused(Layer& layer);
+    // The clock of pulse beats and marquees, `time` being the viewer's; when paused, on its way to
+    // the start of a cycle `period` long.
+    [[nodiscard]] double pulse_clock(double time, double period) const;
+    // Ripple paused is no ripple: its amplitude fades out when the pause begins and back in when
+    // it ends. `params` as sent; the copy to give the shader.
+    [[nodiscard]] ts::EffectParams paused_params(const ts::EffectParams& params) const;
     void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
     // Ops [begin, end) only.
@@ -166,7 +197,7 @@ private:
     void draw_graphics(const Layer& layer, float width, float height);
     void render_layer(Layer& layer, double time, bool overlay);
     // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.
-    static void advance_effects(Layer& layer, double dt);
+    void advance_effects(Layer& layer, double dt);
 
     unsigned ops_program_ = 0;
     unsigned compose_program_ = 0;
@@ -189,6 +220,11 @@ private:
     std::map<std::uint16_t, Layer> layers_;
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
     double last_draw_time_ = -1.0;
+    bool paused_ = false;
+    double pause_time_ = 0.0;     // viewer time the pause began
+    double pause_horizon_ = 0.0;  // seconds after that until every clock has arrived
+    double pulse_origin_ = 0.0;   // viewer time at which the pulse clock reads 0
+    double resume_time_ = -1e9;   // viewer time the last pause ended
     bool profiling_ = false;
     // set_offscreen: frames go to target_fbo_ (multisampled), read_pixels resolves them into
     // resolve_fbo_. 0: the window.

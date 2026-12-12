@@ -83,7 +83,9 @@ struct RenderOutput {
 // `t` is the time in seconds since the slide was entered (drives animated blocks).
 // `native_graphics`: leave images and scenes out of the cells (blank space of the same size) and
 // list them in RenderOutput::graphics instead, for viewers that draw them at full resolution.
+// `pause_since` >= 0: paused that many seconds ago, when the slide's time was `t` (see
+// render_rich): animated blocks come back to their start.
 RenderOutput render_slide(const Deck& deck, int index, int width, int height, int step, double t,
-                          bool native_graphics = false);
+                          bool native_graphics = false, double pause_since = -1.0);
 
 }  // namespace ts

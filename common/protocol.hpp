@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 11;
+inline constexpr std::uint16_t kVersion = 12;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -85,6 +85,9 @@ enum class MsgType : std::uint8_t {
     Forget = 0x8D,
     Sync = 0x8E,
     Pong = 0x8F,  // u32 id of the Ping it answers
+    // u8: 1 paused, 0 playing (the p key). Paused, the viewer brings every animation back to its
+    // start (common/pause.hpp) and holds it there; playing, they all run on from there.
+    Pause = 0x90,
 };
 
 struct ViewSize {
@@ -161,6 +164,8 @@ bool parse_view_size(std::string_view payload, ViewSize& size);
 bool parse_key(std::string_view payload, KeyEvent& ev);
 std::string ping(std::uint32_t id);
 std::string pong(std::uint32_t id);
+std::string pause(bool paused);
+bool parse_pause(std::string_view payload, bool& paused);
 bool parse_ping_id(std::string_view payload, std::uint32_t& id);  // a Ping's or a Pong's
 
 // Server -> viewer messages.

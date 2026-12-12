@@ -1,5 +1,7 @@
 #include "rich.hpp"
 
+#include "pause.hpp"
+
 #include "hash.hpp"
 #include "scene.hpp"
 
@@ -417,7 +419,9 @@ public:
 
     void add(const Block& b);
     std::vector<Piece>& pieces() { return pieces_; }
-    [[nodiscard]] bool live() const { return live_; }
+    // Paused `since` seconds ago (see render_rich); live() then means still settling.
+    void set_pause(double since) { pause_since_ = since; }
+    [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
     [[nodiscard]] int auto_pictures() const { return auto_pics_; }
     [[nodiscard]] double gap_before(std::size_t i) const { return gaps_[i]; }
 
@@ -480,6 +484,19 @@ private:
     double full_w_;
     double area_h_;
     double t_;
+    double pause_since_ = -1.0;
+    bool settling_ = false;
+    // The time an animated block shows: the slide's, or when paused, on its way back to the start
+    // of its cycle (`period` seconds, 0 = none).
+    double block_time(double period) {
+        if (pause_since_ < 0.0) {
+            return t_;
+        }
+        bool moving = false;
+        const double v = paused_clock(t_, pause_since_, period, 1.0, moving);
+        settling_ = settling_ || moving;
+        return v;
+    }
     double auto_pic_h_;  // height for automatically sized pictures; 0 while measuring
     std::vector<Piece> pieces_;
     std::vector<double> gaps_;
@@ -844,7 +861,8 @@ void RichLayout::add_animation(const Block& b) {
         return;
     }
     const long n = static_cast<long>(b.frames.size());
-    const long f = static_cast<long>(t_ * b.fps);
+    const double t = block_time(b.loop && b.fps > 0.0 ? static_cast<double>(n) / b.fps : 0.0);
+    const long f = static_cast<long>(std::floor(t * b.fps + 1e-6));
     const long idx = b.loop ? f % n : std::min(f, n - 1);
     live_ = live_ || (n > 1 && (b.loop || f < n - 1));
     // Pad to the tallest frame so the block keeps its size while it plays.
@@ -1013,7 +1031,11 @@ void RichLayout::add_scene(const Block& b) {
         return;
     }
     live_ = live_ || scene_is_live(*b.scene, t_);
+    const double t = block_time(0.0);  // scenes have no common cycle: paused, they run back
     add_picture(b, Graphic::Kind::Scene, b.scene->width, b.scene->height, true);
+    if (!pieces_.empty() && !pieces_.back().pics.empty()) {
+        pieces_.back().pics.back().g.t = t;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1324,7 +1346,7 @@ bool is_title_slide(const Slide& slide) {
 }  // namespace
 
 RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
-                       const RichAnimation& animation, FontSet& fonts) {
+                       const RichAnimation& animation, FontSet& fonts, double pause_since) {
     RichOutput out;
     const double W = std::max(64.0, view.width);
     const double H = std::max(48.0, view.height);
@@ -1372,6 +1394,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         double auto_h = 0.0;
         for (int pass = 0; pass < 2; ++pass) {
             RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
+            layout.set_pause(pause_since);
             for (const Block& b : slide.blocks) {
                 if (!b.crawl) {
                     layout.add(b);  // the crawl's content is laid out on its own below

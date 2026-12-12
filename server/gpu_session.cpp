@@ -184,7 +184,7 @@ void GpuSession::handle_key(const KeyEvent& ev) {
 }
 
 // The overview: the arrow keys (and h j k l) move the selection to the slide next to it on
-// screen, Space / PageDown and PageUp / Backspace in deck order, g / Home and G / End to the
+// screen, Space / n / PageDown and PageUp / Backspace in deck order, g / Home and G / End to the
 // first / last.
 // Enter flies into the selected slide; Esc (or o / Tab) back to the one shown before.
 void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
@@ -232,8 +232,6 @@ void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
                 to = count - 1;
             } else if (ev.ch == U' ' || ev.ch == U'n') {
                 to = sel + 1;
-            } else if (ev.ch == U'p') {
-                to = sel - 1;
             } else {
                 presenter_.handle_key(ev);  // help, quit, key bindings, ...
                 return;
@@ -758,6 +756,10 @@ void GpuSession::run(std::stop_token stop) {
                                         : static_cast<std::uint32_t>(nav.to * 7919 + nav.from);
                 pending_transition_ = proto::transition(spec);  // sent once the target layer is
             }
+        }
+        if (presenter_.paused() != pause_sent_) {
+            pause_sent_ = presenter_.paused();
+            send(proto::pause(pause_sent_));  // the viewer settles its own clocks
         }
         // The overview names the selected slide at the bottom of the window.
         const std::u32string caption =

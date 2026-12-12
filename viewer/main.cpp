@@ -562,6 +562,13 @@ bool apply_message(App& app, const tsv::Message& m) {
         }
         case ts::proto::MsgType::Bye: app.bye = true; return true;
         case ts::proto::MsgType::Sync: return true;
+        case ts::proto::MsgType::Pause: {
+            bool paused = false;
+            if (ts::proto::parse_pause(m.payload, paused)) {
+                app.renderer.set_paused(paused, app.now());
+            }
+            return true;
+        }
         case ts::proto::MsgType::Pong: {
             std::uint32_t id = 0;
             if (ts::proto::parse_ping_id(m.payload, id)) {

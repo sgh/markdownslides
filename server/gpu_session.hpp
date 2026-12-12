@@ -86,7 +86,8 @@ private:
     std::map<int, std::string> last_graphics_;  // last Graphics message per layer
     std::map<int, std::string> last_backdrop_;  // last Backdrop message per layer
     std::string last_hud_;
-    std::u32string caption_;  // what the overview caption shows ("" outside the overview)
+    std::u32string caption_;
+    bool pause_sent_ = false;  // what the viewer was last told (proto::pause)  // what the overview caption shows ("" outside the overview)
     std::string pending_transition_;  // Transition message waiting for its target layer
     std::vector<std::uint32_t> pongs_;  // Pings answered after the pass that read them
     bool closed_ = false;

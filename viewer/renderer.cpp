@@ -1,5 +1,7 @@
 #include "renderer.hpp"
 
+#include "pause.hpp"
+
 #include "shaders.hpp"
 
 #define GL_GLEXT_PROTOTYPES 1
@@ -873,7 +875,151 @@ void Renderer::ensure_spare(Layer& layer) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, layer.spare_tex, 0);
 }
 
-bool Renderer::animated(const Layer& layer) {
+namespace {
+
+// The cycles of the effect clocks that repeat (see the compose shaders): ripple's wave
+// (ripple.glsl: sin(... - u_ripple_t * 3.2)) and shine's sweep (shine.glsl: fract(u_shine_t * 0.22)).
+constexpr double kRipplePeriod = 2.0 * 3.14159265358979 / 3.2;
+constexpr double kShinePeriod = 1.0 / 0.22;
+
+}  // namespace
+
+void Renderer::set_paused(bool paused, double time) {
+    if (paused == paused_) {
+        return;
+    }
+    paused_ = paused;
+    if (!paused) {
+        // Every clock is at the start of a cycle or at 0: run on from there.
+        pulse_origin_ = time;
+        resume_time_ = time;
+        for (auto& entry : layers_) {
+            entry.second.pause_from.valid = false;
+        }
+        return;
+    }
+    pause_time_ = time;
+    pause_horizon_ = std::max(ts::kPauseRewindTime, ts::kPauseGlideTime);
+    const double pulse_at = time - pulse_origin_;
+    for (auto& entry : layers_) {
+        Layer& l = entry.second;
+        take_pause_snapshot(l);
+        const Layer::PauseFrom& f = l.pause_from;
+        pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.ripple_t, kRipplePeriod, f.ripple_rate));
+        pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.shine_t, kShinePeriod, f.shine_rate));
+        for (std::size_t i = 0; i < f.sections.size() && i < f.section_rates.size(); ++i) {
+            pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.sections[i].ripple_t, kRipplePeriod,
+                                                                         f.section_rates[i].ripple_t));
+            pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.sections[i].shine_t, kShinePeriod,
+                                                                         f.section_rates[i].shine_t));
+        }
+        if (l.has_list && l.pulsing) {
+            pause_horizon_ = std::max(
+                pause_horizon_, ts::pause_duration(pulse_at, std::max(0.1, static_cast<double>(l.list.pulse_period)), 1.0));
+        }
+        for (const ts::proto::Marquee& m : l.list.marquees) {
+            if (m.speed > 0.0f) {
+                pause_horizon_ = std::max(pause_horizon_,
+                                          ts::pause_duration(pulse_at, static_cast<double>(m.period / m.speed), 1.0));
+            }
+        }
+    }
+}
+
+void Renderer::take_pause_snapshot(Layer& layer) const {
+    Layer::PauseFrom& f = layer.pause_from;
+    f.valid = true;
+    f.bg_t = layer.bg_t;
+    f.cloud_t = layer.cloud_t;
+    f.fx_t = layer.fx_t;
+    f.ripple_t = layer.ripple_t;
+    f.shine_t = layer.shine_t;
+    f.glitch_t = layer.glitch_t;
+    f.crawl_t = layer.crawl_origin >= 0.0 ? layer.crawl_t : 0.0;
+    f.ripple_rate = 0.0;
+    f.shine_rate = 0.0;
+    f.bg_rate = 0.0;
+    f.cloud_rate = 0.0;
+    if (layer.shown_valid) {
+        const ts::EffectParams& p = layer.shown.params;
+        // As fast as they run now (still picking up speed, if a pause has only just ended).
+        const double pickup = ts::resume_speed(last_draw_time_ - resume_time_);
+        f.bg_rate = p[ts::backdrop_slot(0)] * pickup;
+        f.cloud_rate = p[ts::backdrop_slot(4)] * pickup;
+        f.ripple_rate = layer.shown.fx_speed * p[ts::content_effect_slot(4, 2)];
+        f.shine_rate = layer.shown.fx_speed / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
+    }
+    f.sections = layer.fx_clocks;
+    f.section_rates.assign(layer.fx_clocks.size(), Layer::FxClock{});
+    for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
+        const ts::proto::FxGroup& g = layer.list.fx_groups[i];
+        f.section_rates[i].ripple_t = g.speed * g.params[ts::content_effect_slot(4, 2)];
+        f.section_rates[i].shine_t = g.speed / std::max(0.01f, g.params[ts::content_effect_slot(3, 2)]);
+    }
+}
+
+void Renderer::settle_paused(Layer& layer) {
+    if (!layer.pause_from.valid) {
+        // A layer that came after the pause: it holds still where it is.
+        take_pause_snapshot(layer);
+        Layer::PauseFrom& f = layer.pause_from;
+        f.bg_t = f.cloud_t = f.fx_t = f.glitch_t = f.crawl_t = 0.0;
+        f.bg_rate = f.cloud_rate = f.ripple_rate = f.shine_rate = 0.0;
+        f.section_rates.assign(f.section_rates.size(), Layer::FxClock{});
+        for (Layer::FxClock& c : f.sections) {
+            c.fx_t = 0.0;
+            c.glitch_t = 0.0;
+        }
+    }
+    const Layer::PauseFrom& f = layer.pause_from;
+    const double since = std::max(0.0, last_draw_time_ - pause_time_);
+    bool moving = false;
+    layer.bg_t = ts::paused_glide(f.bg_t, since, f.bg_rate, moving);
+    layer.cloud_t = ts::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
+    layer.fx_t = ts::paused_clock(f.fx_t, since, 0.0, 0.0, moving);
+    layer.glitch_t = ts::paused_clock(f.glitch_t, since, 0.0, 0.0, moving);
+    layer.ripple_t = ts::paused_clock(f.ripple_t, since, kRipplePeriod, f.ripple_rate, moving);
+    layer.shine_t = ts::paused_clock(f.shine_t, since, kShinePeriod, f.shine_rate, moving);
+    if (layer.crawl_origin >= 0.0) {
+        layer.crawl_t = ts::paused_clock(f.crawl_t, since, 0.0, 0.0, moving);
+    }
+    for (std::size_t i = 0; i < layer.fx_clocks.size() && i < f.sections.size() && i < f.section_rates.size(); ++i) {
+        Layer::FxClock& c = layer.fx_clocks[i];
+        const Layer::FxClock& a = f.sections[i];
+        c.fx_t = ts::paused_clock(a.fx_t, since, 0.0, 0.0, moving);
+        c.glitch_t = ts::paused_clock(a.glitch_t, since, 0.0, 0.0, moving);
+        c.ripple_t = ts::paused_clock(a.ripple_t, since, kRipplePeriod, f.section_rates[i].ripple_t, moving);
+        c.shine_t = ts::paused_clock(a.shine_t, since, kShinePeriod, f.section_rates[i].shine_t, moving);
+    }
+    // Pulse beats and marquees settle in draw_list (pulse_clock), and a ripple fades out
+    // (paused_params): redraw until all have arrived.
+    const bool fading = since < ts::kPauseRewindTime + 0.05 && layer.shown_valid && layer.shown.effects != 0;
+    if (moving || fading || (since < pause_horizon_ + 0.05 && (layer.pulsing || layer.scrolling))) {
+        layer.dirty = true;
+    }
+}
+
+ts::EffectParams Renderer::paused_params(const ts::EffectParams& params) const {
+    const double since = last_draw_time_ - (paused_ ? pause_time_ : resume_time_);
+    const double u = std::clamp(since / ts::kPauseRewindTime, 0.0, 1.0);
+    const double eased = u * u * (3.0 - 2.0 * u);
+    ts::EffectParams out = params;
+    out[static_cast<std::size_t>(ts::content_effect_slot(4, 0))] *= static_cast<float>(paused_ ? 1.0 - eased : eased);
+    return out;
+}
+
+double Renderer::pulse_clock(double time, double period) const {
+    if (!paused_) {
+        return time - pulse_origin_;
+    }
+    bool moving = false;
+    return ts::paused_clock(pause_time_ - pulse_origin_, std::max(0.0, time - pause_time_), period, 1.0, moving);
+}
+
+bool Renderer::animated(const Layer& layer) const {
+    if (paused_) {
+        return false;  // settle_paused marks what still moves as dirty
+    }
     constexpr std::uint16_t kMoving = kMovingEffects;
     // Speeds below zero run backwards: only 0 stands still.
     const bool backdrop = layer.backdrop.effect != 0 &&
@@ -889,11 +1035,13 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     if (std::abs(crawl_goal - layer.crawl_rate) <= 1e-4f) {
         layer.crawl_rate = crawl_goal;
     }
-    if (layer.crawl_origin >= 0.0) {
+    if (paused_) {
+        settle_paused(layer);
+    } else if (layer.crawl_origin >= 0.0) {
         layer.crawl_t += dt * layer.crawl_rate;
     }
     // ::: effect sections: their own clocks, at their own speeds and properties.
-    for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
+    for (std::size_t i = 0; !paused_ && i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
         const ts::proto::FxGroup& g = layer.list.fx_groups[i];
         Layer::FxClock& c = layer.fx_clocks[i];
         const double fx = dt * g.speed;
@@ -953,10 +1101,15 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     if (layer.easing) {
         layer.dirty = true;
     }
+    if (paused_) {
+        return;  // the clocks were set by settle_paused
+    }
     const ts::EffectParams& p = s.params;
     const double fx = dt * s.fx_speed;
-    layer.bg_t += dt * p[ts::backdrop_slot(0)];
-    layer.cloud_t += dt * p[ts::backdrop_slot(4)];
+    // After a pause the background gets up to speed again from where it stopped.
+    const double pickup = ts::resume_speed(last_draw_time_ - resume_time_);
+    layer.bg_t += dt * p[ts::backdrop_slot(0)] * pickup;
+    layer.cloud_t += dt * p[ts::backdrop_slot(4)] * pickup;
     layer.fx_t += fx;
     layer.ripple_t += fx * p[ts::content_effect_slot(4, 2)];
     layer.shine_t += fx / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
@@ -964,6 +1117,9 @@ void Renderer::advance_effects(Layer& layer, double dt) {
 }
 
 bool Renderer::needs_animation(double time) const {
+    if (paused_ && time - pause_time_ < pause_horizon_ + 0.1) {
+        return true;  // clocks on their way back to their start
+    }
     for (const auto& entry : layers_) {
         // Pending images of off-screen slides are rendered one per frame: keep frames coming.
         if (animated(entry.second) || entry.second.anim_running || entry.second.easing ||
@@ -1337,7 +1493,8 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         bounds[g + 3] = std::max(bounds[g + 3], bottom);
     }
     const double period = std::max(0.1, static_cast<double>(list.pulse_period));
-    const float beat = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * pulse_t / period));
+    const float beat =
+        static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * pulse_clock(pulse_t, period) / period));
     const float grow = 0.06f * list.pulse_amount * beat;
     const float glow = std::min(0.6f, 0.22f * list.pulse_amount * beat);
     // The crawl: where its column starts and ends, and how far it has risen.
@@ -1373,7 +1530,9 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         if (src.marquee != 0 && src.marquee <= list.marquees.size()) {
             // Marquees scroll left, a whole period at a time, on the viewer's clock.
             const ts::proto::Marquee& m = list.marquees[src.marquee - 1];
-            st.dx -= static_cast<float>(std::fmod(pulse_t * static_cast<double>(m.speed), static_cast<double>(m.period)));
+            const double cycle = m.speed > 0.0f ? static_cast<double>(m.period / m.speed) : 0.0;
+            st.dx -= static_cast<float>(std::fmod(pulse_clock(pulse_t, cycle) * static_cast<double>(m.speed) + 1e-6,
+                                                  static_cast<double>(m.period)));
         }
         if (src.pulse != 0 && 4 * src.pulse <= bounds.size()) {
             const std::size_t g = 4 * (src.pulse - 1);
@@ -1569,7 +1728,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1f(loc(p, "u_intensity"), bd.params[2]);
         glUniform1i(loc(p, "u_fx"), bd.effects);
         glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
-        glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(bd.params.size()), bd.params.data());
+        const ts::EffectParams shown_params = paused_params(bd.params);
+        glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(shown_params.size()), shown_params.data());
         glUniform1i(loc(p, "u_content"), 0);
         glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
         glUniform1f(loc(p, "u_res"), render_scale_);
@@ -1618,7 +1778,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(clock.glitch_t));
                 glUniform1i(loc(p, "u_fx"), fg.effects);
                 glUniform1f(loc(p, "u_fx_intensity"), fg.intensity);
-                glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(fg.params.size()), fg.params.data());
+                const ts::EffectParams section_params = paused_params(fg.params);
+                glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(section_params.size()), section_params.data());
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, layer.color_tex);
                 glActiveTexture(GL_TEXTURE0);
