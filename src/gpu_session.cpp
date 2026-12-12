@@ -81,11 +81,22 @@ bool GpuSession::send(std::string_view data) {
     if (closed_) {
         return false;
     }
-    if (!send_all(fd_, data, true)) {
-        closed_ = true;
-        return false;
-    }
+    out_.append(data);
     return true;
+}
+
+bool GpuSession::flush() {
+    if (closed_ || out_.empty()) {
+        out_.clear();
+        return !closed_;
+    }
+    out_ += proto::message(proto::MsgType::Sync, {});
+    const bool ok = send_all(fd_, out_, true);
+    out_.clear();
+    if (!ok) {
+        closed_ = true;
+    }
+    return ok;
 }
 
 void GpuSession::apply_view(const proto::ViewSize& view) {
@@ -562,6 +573,7 @@ void GpuSession::run(std::stop_token stop) {
     bool backlog = true;  // background slides still to send
     char buf[16384];
     while (!stop.stop_requested() && !presenter_.quit_requested() && !closed_) {
+        flush();  // what the previous pass produced, as one batch
         if (shutdown_ != nullptr && shutdown_->load()) {
             break;
         }
@@ -660,6 +672,7 @@ void GpuSession::run(std::stop_token stop) {
     if (presenter_.quit_requested() && !closed_) {
         send(proto::message(proto::MsgType::Bye, {}));
     }
+    flush();
 }
 
 }  // namespace ts

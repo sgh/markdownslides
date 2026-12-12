@@ -56,7 +56,10 @@ private:
     void prune_bitmaps();
     // Sends one not-yet-sent slide (nearest to the current one first). Returns false if none was left.
     bool send_next_background();
+    // Queues a message; flush() writes everything queued as one batch ending in Sync, so the
+    // viewer never draws half of an update (a camera cut without its transition, say).
     bool send(std::string_view data);
+    bool flush();
 
     int fd_;
     int fps_;
@@ -84,6 +87,7 @@ private:
     std::string last_hud_;
     std::string pending_transition_;  // Transition message waiting for its target layer
     bool closed_ = false;
+    std::string out_;  // queued messages of the current batch
 };
 
 }  // namespace ts

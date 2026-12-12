@@ -38,6 +38,8 @@
 //           layers and tracks >= slides (not the overlay or camera). The server sends only
 //           what changed; crossfade each visible slide that gets new content over `fade` seconds
 //   Forget  u32 n, n * u32 bitmap id: bitmaps no layer uses any more
+//   Sync    (empty) ends a batch: the messages since the previous Sync belong together (a slide
+//           change is camera motion + content + transition) and are applied in the same frame
 //
 // Layer ids: slide index, or kHudLayer for the screen-space overlay. Track ids: layer ids, or
 // kCameraTrack.
@@ -78,6 +80,7 @@ enum class MsgType : std::uint8_t {
     Transition = 0x8B,
     Reload = 0x8C,
     Forget = 0x8D,
+    Sync = 0x8E,
 };
 
 struct ViewSize {

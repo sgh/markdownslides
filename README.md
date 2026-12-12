@@ -95,7 +95,8 @@ telnetslides-view talk.example.org 2324 --fullscreen --font-size 22
 | `--font-size N` | text zoom, 18 = 100 % (default 18). Slides scale with the window; this makes all text larger or smaller on top of that |
 | `--size WxH` | window size |
 | `-F, --fullscreen` | start full screen |
-| `--keys`, `--screenshot FILE`, `--after S` | scripted testing: send keys, save a PPM screenshot, exit |
+| `--keys`, `--keys-delay S`, `--screenshot FILE`, `--after S` | scripted testing: send keys (after S seconds), save a PPM screenshot, exit |
+| `--stats` | print frames per second and frame times each second, with a breakdown of slow frames (turns vsync off) |
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
 deck (arrows move between slides, `Enter` flies to the chosen one), `Ctrl +` / `Ctrl -` /

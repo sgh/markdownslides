@@ -36,6 +36,7 @@ struct Options {
     std::string keys;
     std::string screenshot;
     double shot_after = 1.0;
+    double keys_delay = 0.5;  // seconds after start before --keys are sent
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
 };
 
@@ -77,6 +78,7 @@ void print_usage() {
         "      --size WxH         window size (default 1280x800)\n"
         "  -F, --fullscreen       start full screen (toggle with F11)\n"
         "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
+        "      --keys-delay S     wait S seconds before sending --keys (default 0.5; testing)\n"
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
@@ -113,6 +115,11 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.fullscreen = true;
         } else if (a == "--stats") {
             o.stats = true;
+        } else if (a == "--keys-delay" && has_value) {
+            const std::string_view v = argv[++i];
+            if (std::from_chars(v.data(), v.data() + v.size(), o.keys_delay).ec != std::errc{} || o.keys_delay < 0.0) {
+                return false;
+            }
         } else if (a == "--keys" && has_value) {
             o.keys = argv[++i];
         } else if (a == "--screenshot" && has_value) {
@@ -318,9 +325,9 @@ bool apply_message(App& app, const tsv::Message& m) {
             }
             if (replaced) {
                 app.renderer.reset_glyphs();  // the deck changed its fonts: cached glyphs are stale
-            } else {
-                app.renderer.invalidate_layers();
             }
+            // A new font changes nothing drawn yet: the server sends fonts before the content
+            // that uses them.
             return true;
         }
         case ts::proto::MsgType::Transition: {
@@ -381,6 +388,7 @@ bool apply_message(App& app, const tsv::Message& m) {
             return true;
         }
         case ts::proto::MsgType::Bye: app.bye = true; return true;
+        case ts::proto::MsgType::Sync: return true;
         default: return true;  // newer message types are ignored
     }
 }
@@ -419,6 +427,7 @@ int run(App& app) {
     glfwSetWindowUserPointer(app.window, &app);
     glfwMakeContextCurrent(app.window);
     glfwSwapInterval(o.stats ? 0 : 1);
+    app.renderer.set_profiling(o.stats);
     float sx = 1.0f;
     float sy = 1.0f;
     glfwGetWindowContentScale(app.window, &sx, &sy);
@@ -467,17 +476,40 @@ int run(App& app) {
     double stats_total = 0.0;
     double stats_worst = 0.0;
     std::vector<tsv::Message> inbox;
+    std::vector<tsv::Message> batch;  // received, waiting for the Sync that completes its batch
+    double batch_since = -1.0;
     while (glfwWindowShouldClose(app.window) == GLFW_FALSE && !app.bye) {
         std::string error;
         inbox.clear();
         const bool open = app.connection.take(inbox, error);
-        for (const tsv::Message& m : inbox) {
-            if (!apply_message(app, m)) {
+        for (tsv::Message& m : inbox) {
+            batch.push_back(std::move(m));
+        }
+        // Apply whole batches only: a slide change (camera, content, transition) must land in
+        // one frame. A batch still incomplete after a quarter of a second is applied anyway.
+        std::size_t ready = 0;
+        for (std::size_t i = 0; i < batch.size(); ++i) {
+            if (batch[i].type == ts::proto::MsgType::Sync) {
+                ready = i + 1;
+            }
+        }
+        if (!batch.empty() && batch_since < 0.0) {
+            batch_since = app.now();
+        }
+        if (ready == 0 && !batch.empty() && (app.now() - batch_since > 0.25 || !open)) {
+            ready = batch.size();
+        }
+        for (std::size_t i = 0; i < ready; ++i) {
+            if (!apply_message(app, batch[i])) {
                 code = 1;
                 glfwSetWindowShouldClose(app.window, GLFW_TRUE);
                 break;
             }
             app.redraw = true;
+        }
+        if (ready > 0) {
+            batch.erase(batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(ready));
+            batch_since = batch.empty() ? -1.0 : app.now();
         }
         if (!open) {
             if (!app.bye) {
@@ -498,7 +530,7 @@ int run(App& app) {
                 app.connection.send(ts::proto::resize(v));
             }
         }
-        if (!o.keys.empty() && keys_sent_at < 0.0 && app.got_layer && t > 0.5) {
+        if (!o.keys.empty() && keys_sent_at < 0.0 && app.got_layer && t > o.keys_delay) {
             for (char c : o.keys) {
                 if (c == '\n') {
                     send_key(app, ts::KeyCode::Enter);
@@ -555,6 +587,9 @@ int run(App& app) {
                     ++stats_frames;
                     stats_total += spent;
                     stats_worst = std::max(stats_worst, spent);
+                    if (spent > 0.008 && t > 1.0) {
+                        std::println(stderr, "  slow frame {:.1f} ms: {}", 1000.0 * spent, app.renderer.profile());
+                    }
                     if (t - stats_since >= 1.0) {
                         std::println(stderr, "{:5.0f} fps  frame {:6.2f} ms avg {:6.2f} ms worst",
                                      stats_frames / (t - stats_since), 1000.0 * stats_total / stats_frames,
@@ -579,7 +614,7 @@ int run(App& app) {
         } else if (app.resize_at >= 0.0) {
             glfwWaitEventsTimeout(std::max(0.0, app.resize_at - t));
         } else {
-            glfwWaitEventsTimeout(0.5);
+            glfwWaitEventsTimeout(batch.empty() ? 0.5 : 0.05);  // a partial batch has a deadline
         }
     }
 

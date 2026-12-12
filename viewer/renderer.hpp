@@ -38,6 +38,10 @@ public:
     // Deletes every GL object; call while the context is still current (before the window goes).
     void release();
     void finish();  // waits for the GPU (for timing)
+    // Profiling (--stats): time every layer image the next draw() renders, GPU included.
+    void set_profiling(bool on) noexcept { profiling_ = on; }
+    // Layer renders of the last draw(), "id: ms" each.
+    [[nodiscard]] const std::string& profile() const noexcept { return profile_; }
     // Forgets every layer and bitmap (the server re-sends what it needs after a Reset).
     void clear_layers();
     // The deck was reloaded or the view resized: drop slides >= `spec.slides`, and crossfade
@@ -144,6 +148,9 @@ private:
     std::map<std::uint16_t, Layer> layers_;
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
     double last_draw_time_ = -1.0;
+    bool profiling_ = false;
+    std::string profile_;
+    void timed_render(std::uint16_t id, Layer& layer, double time, bool overlay);
 };
 
 }  // namespace tsv

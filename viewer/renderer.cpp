@@ -4,6 +4,8 @@
 #include <GL/glcorearb.h>
 
 #include <algorithm>
+#include <chrono>
+#include <format>
 #include <cmath>
 #include <cstring>
 
@@ -1070,7 +1072,9 @@ void Renderer::advance_effects(Layer& layer, double dt) {
 
 bool Renderer::needs_animation(double time) const {
     for (const auto& entry : layers_) {
+        // Pending images of off-screen slides are rendered one per frame: keep frames coming.
         if (animated(entry.second) || entry.second.anim_running || entry.second.easing ||
+            (entry.second.dirty && entry.second.has_list) ||
             (entry.second.fade_start >= 0.0 && time < entry.second.fade_start + reload_fade_ + 0.05)) {
             return true;
         }
@@ -1321,6 +1325,20 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     return true;
 }
 
+void Renderer::timed_render(std::uint16_t id, Layer& layer, double time, bool overlay) {
+    if (!profiling_) {
+        render_layer(layer, time, overlay);
+        return;
+    }
+    glFinish();
+    const auto start = std::chrono::steady_clock::now();
+    const std::size_t ops = layer.list.ops.size();
+    render_layer(layer, time, overlay);
+    glFinish();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    profile_ += std::format("{}{}: {:.1f} ms ({} ops)", profile_.empty() ? "" : ", ", id, ms, ops);
+}
+
 void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     const int w = static_cast<int>(std::lround(layer.list.width));
     const int h = static_cast<int>(std::lround(layer.list.height));
@@ -1424,57 +1442,66 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     const Mat4 proj = perspective(fov, aspect, znear, znear * 200000.0, shift_x, shift_y);
     const Mat4 view_proj = mul(proj, view_matrix(camera));
 
+    profile_.clear();
     const double dt = last_draw_time_ < 0.0 ? 0.0 : std::clamp(time - last_draw_time_, 0.0, 0.25);
     last_draw_time_ = time;
     for (auto& entry : layers_) {
         advance_effects(entry.second, dt);
     }
 
-    // 1. Layer images: changed ones, and animated ones while they can be seen: inside the view, or
-    // the old slide of a running flat transition. Off-screen slides keep their last frame.
-    for (auto& entry : layers_) {
-        Layer& l = entry.second;
-        if (l.anim_running) {
-            // Text animations redraw the content every frame until the last op settles, and
-            // once more after that to leave it in its final state.
-            l.dirty = true;
-            l.anim_running = time - l.anim_origin < l.anim_end;
-        }
-        bool shown = false;
-        if (animated(l) && !l.dirty) {
-            for (const LayerInstance& inst : instances) {
-                if (!shown && inst.id == entry.first && inst.pose.opacity > 0.0) {
-                    shown = quad_on_screen(mul(view_proj, model_matrix(inst.pose)));
-                }
-            }
-            for (const auto& tr : transitions_) {
-                shown = shown || (tr.second.spec.from == entry.first &&
-                                  time < tr.second.start + tr.second.spec.duration);
-            }
-        }
-        if (l.fade_ready) {
-            // Reloaded content is about to replace the old picture: keep a copy to fade from,
-            // if the slide can be seen at all.
-            l.fade_ready = false;
-            bool visible = false;
-            for (const LayerInstance& inst : instances) {
-                if (!visible && inst.id == entry.first && inst.pose.opacity > 0.0) {
-                    visible = quad_on_screen(mul(view_proj, model_matrix(inst.pose)));
-                }
-            }
-            if (visible && time < reload_until_ && l.color_tex != 0) {
-                snapshot(l);
-                l.fade_start = time;
-            }
-        }
-        if (l.dirty || shown) {
-            render_layer(l, time, entry.first == hud_id);
+    // 1. Layer images. What can be seen (inside the view, the overlay, or the old slide of a
+    // running flat transition) is brought up to date now. Off-screen slides keep their last
+    // image; their pending updates are spread out, one per frame, so a burst of arriving slides
+    // (after connecting or a reload) never stalls a frame, and text animations off screen wait.
+    std::map<std::uint16_t, bool> visible;
+    for (const LayerInstance& inst : instances) {
+        bool& v = visible[inst.id];
+        v = v || (inst.pose.opacity > 0.0 && quad_on_screen(mul(view_proj, model_matrix(inst.pose))));
+    }
+    for (const auto& tr : transitions_) {
+        if (time < tr.second.start + tr.second.spec.duration) {
+            visible[tr.second.spec.from] = true;
         }
     }
-    // A full atlas invalidates everything drawn before it was reset in this frame.
-    for (auto& entry : layers_) {
-        if (entry.second.dirty) {
-            render_layer(entry.second, time, entry.first == hud_id);
+    visible[hud_id] = true;
+    int background_budget = 1;
+    for (int pass = 0; pass < 2; ++pass) {
+        // The second pass only repeats renders that a full glyph atlas undid in this frame.
+        for (auto& entry : layers_) {
+            Layer& l = entry.second;
+            const auto vis_it = visible.find(entry.first);
+            const bool vis = vis_it != visible.end() && vis_it->second;
+            if (pass == 0) {
+                if (l.anim_running) {
+                    // Text animations redraw the content every frame until the last op settles,
+                    // and once more after that to leave it in its final state.
+                    l.dirty = true;
+                    l.anim_running = time - l.anim_origin < l.anim_end;
+                }
+                if (l.fade_ready) {
+                    // Reloaded content is about to replace the old picture: keep a copy to fade
+                    // from, if the slide can be seen at all.
+                    l.fade_ready = false;
+                    if (vis && time < reload_until_ && l.color_tex != 0) {
+                        snapshot(l);
+                        l.fade_start = time;
+                    }
+                }
+            }
+            bool render = false;
+            if (l.dirty) {
+                if (vis) {
+                    render = true;
+                } else if (pass == 0 && background_budget > 0) {
+                    render = true;  // an off-screen slide, so it is ready when it comes into view
+                    --background_budget;
+                }
+            } else if (pass == 0 && vis && animated(l)) {
+                render = true;  // animated background or effects
+            }
+            if (render) {
+                timed_render(entry.first, l, time, entry.first == hud_id);
+            }
         }
     }
 
@@ -1601,8 +1628,16 @@ void Renderer::set_bitmap(std::uint32_t id, int width, int height, const std::ve
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glGenerateMipmap(GL_TEXTURE_2D);
+    // Only layers showing this bitmap change (bitmaps normally arrive before their layers).
     for (auto& entry : layers_) {
-        if (!entry.second.graphics.empty()) {
+        bool uses = false;
+        for (const ts::proto::GraphicItem& g : entry.second.graphics) {
+            uses = uses || g.bitmap == id;
+            for (const ts::proto::ShapeInstance& sh : g.shapes) {
+                uses = uses || sh.bitmap == id;
+            }
+        }
+        if (uses) {
             entry.second.dirty = true;
         }
     }
