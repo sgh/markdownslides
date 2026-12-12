@@ -95,7 +95,7 @@ telnetslides-view talk.example.org --fullscreen --font-size 22
 | `--font-size N` | text zoom, 18 = 100 % (default 18). Slides scale with the window; this makes all text larger or smaller on top of that |
 | `--size WxH` | window size |
 | `-F, --fullscreen` | start full screen |
-| `--keys`, `--keys-delay S`, `--resize WxH`, `--screenshot FILE`, `--after S` | scripted testing: send keys and/or resize the window (after S seconds), save a PPM screenshot, exit |
+| `--keys`, `--keys-delay S`, `--then KEYS`, `--resize WxH`, `--screenshot FILE`, `--after S` | scripted testing: send keys and/or resize the window (after S seconds; `--then` sends more keys S seconds later), save a PPM screenshot, exit |
 | `--stats` | print frames per second and frame times each second, with a breakdown of slow frames (turns vsync off) |
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
@@ -170,7 +170,9 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 | `position` | slide header only: `x, y, z` in slide widths/heights, overrides the layout | |
 | `rotation` | slide header only: `x, y, z` in degrees | `0, 0, 0` |
 
-Transitions run when changing slides; when going backwards, directional transitions are mirrored.
+Transitions run when changing slides. A slide's transition is how it arrives; going back from it plays
+that same transition in reverse (an iris that opened closes again), so going back retraces going
+forward. 3D camera moves run the other way.
 
 **3D stage.** In the GPU viewer every slide has a place in space (from `layout`, or
 `position`/`rotation`), and changing slides moves the camera:

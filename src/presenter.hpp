@@ -21,6 +21,9 @@ struct Navigation {
     int to = 0;
     TransitionKind kind = TransitionKind::None;  // random resolved; 3D kinds are not flattened
     bool backward = false;
+    // Going back: `kind` and `duration` are the transition into `from` (the slide being left),
+    // played backwards; flat transitions run in reverse, 3D ones are mirrored.
+    bool reverse = false;
     bool cut = false;  // the viewer interrupted a running transition: jump without animating
     double duration = 0.0;
 };
@@ -111,6 +114,7 @@ private:
     bool transition_active_ = false;  // a flat (cell-based) transition is blending
     double transition_end_ = 0.0;     // end of the current transition, flat or 3D
     TransitionKind transition_kind_ = TransitionKind::None;
+    bool transition_reverse_ = false;  // playing the left slide's transition backwards
     double transition_start_ = 0.0;
     double transition_duration_ = 0.0;
     std::uint32_t seed_ = 0;

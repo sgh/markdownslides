@@ -690,7 +690,10 @@ void GpuSession::run(std::stop_token stop) {
                 spec.from = static_cast<std::uint16_t>(nav.from);
                 spec.to = static_cast<std::uint16_t>(nav.to);
                 spec.duration = static_cast<float>(nav.duration);
-                spec.seed = static_cast<std::uint32_t>(nav.to * 7919 + nav.from);
+                spec.reverse = nav.reverse;
+                // The same seed as the forward transition it undoes (dissolve patterns match).
+                spec.seed = nav.reverse ? static_cast<std::uint32_t>(nav.from * 7919 + nav.to)
+                                        : static_cast<std::uint32_t>(nav.to * 7919 + nav.from);
                 pending_transition_ = proto::transition(spec);  // sent once the target layer is
             }
         }

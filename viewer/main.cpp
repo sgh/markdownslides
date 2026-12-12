@@ -37,6 +37,7 @@ struct Options {
     std::string screenshot;
     double shot_after = 1.0;
     double keys_delay = 0.5;  // seconds after start before --keys are sent
+    std::string then_keys;    // --then: more keys, sent keys_delay seconds after --keys (testing)
     int resize_w = 0;         // --resize: resize the window to this when the keys are sent (testing)
     int resize_h = 0;
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
@@ -85,6 +86,7 @@ void print_usage() {
         "  -F, --fullscreen       start full screen (toggle with F11)\n"
         "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
         "      --keys-delay S     wait S seconds before sending --keys (default 0.5; testing)\n"
+        "      --then KEYS        send these keys --keys-delay seconds after --keys (testing)\n"
         "      --resize WxH       resize the window when the keys are sent (testing)\n"
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
@@ -138,6 +140,8 @@ bool parse_args(int argc, char** argv, Options& o) {
             }
         } else if (a == "--keys" && has_value) {
             o.keys = argv[++i];
+        } else if (a == "--then" && has_value) {
+            o.then_keys = argv[++i];
         } else if (a == "--screenshot" && has_value) {
             o.screenshot = argv[++i];
         } else if (a == "--after" && has_value) {
@@ -217,6 +221,17 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
     app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, resizing);
     return true;
+}
+
+// Testing aids: types `keys` (\n = Enter).
+void send_keys(App& app, const std::string& keys) {
+    for (char c : keys) {
+        if (c == '\n') {
+            send_key(app, ts::KeyCode::Enter);
+        } else {
+            send_key(app, ts::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
+        }
+    }
 }
 
 // A size or refresh event. Normally the main loop draws the next frame, once for however many
@@ -538,6 +553,7 @@ int run(App& app) {
     app.drawing_allowed = true;
 
     double keys_sent_at = -1.0;
+    double then_sent_at = -1.0;
     double shot_base = -1.0;
     double stats_since = app.now();
     int stats_frames = 0;
@@ -603,14 +619,12 @@ int run(App& app) {
             if (o.resize_w > 0) {
                 glfwSetWindowSize(app.window, o.resize_w, o.resize_h);
             }
-            for (char c : o.keys) {
-                if (c == '\n') {
-                    send_key(app, ts::KeyCode::Enter);
-                } else {
-                    send_key(app, ts::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
-                }
-            }
+            send_keys(app, o.keys);
             keys_sent_at = t;
+        }
+        if (!o.then_keys.empty() && keys_sent_at >= 0.0 && then_sent_at < 0.0 && t > keys_sent_at + o.keys_delay) {
+            send_keys(app, o.then_keys);
+            then_sent_at = t;
         }
 
         bool moving = false;
@@ -624,7 +638,8 @@ int run(App& app) {
             int fw = 0;
             int fh = 0;
             if (render_frame(app, t, fw, fh)) {
-                if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0)) {
+                if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0) &&
+                    (o.then_keys.empty() || then_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
                 }
                 if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {

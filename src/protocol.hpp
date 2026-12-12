@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 5;
+inline constexpr std::uint16_t kVersion = 6;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -320,6 +320,9 @@ struct TransitionSpec {
     FlatTransition kind = FlatTransition::Fade;
     float duration = 0.6f;
     std::uint32_t seed = 0;
+    // Play backwards: show the transition from `to` into `from` with its progress running from 1
+    // down to 0 (going back undoes the transition that brought `from` on screen).
+    bool reverse = false;
 };
 std::string transition(const TransitionSpec& spec);
 bool parse_transition(std::string_view payload, TransitionSpec& spec);

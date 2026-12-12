@@ -642,6 +642,7 @@ std::string transition(const TransitionSpec& spec) {
     w.u8(static_cast<std::uint32_t>(spec.kind));
     w.f32(spec.duration);
     w.u32(spec.seed);
+    w.u8(spec.reverse ? 1u : 0u);
     return message(MsgType::Transition, w.data());
 }
 
@@ -652,6 +653,7 @@ bool parse_transition(std::string_view payload, TransitionSpec& spec) {
     const std::uint32_t kind = r.u8();
     spec.duration = static_cast<float>(r.f32());
     spec.seed = r.u32();
+    spec.reverse = r.u8() != 0;
     if (!r.ok() || r.remaining() != 0 || kind < 1 || kind > static_cast<std::uint32_t>(FlatTransition::Matrix)) {
         return false;
     }

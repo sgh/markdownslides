@@ -1934,16 +1934,26 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
         glUniformMatrix4fv(loc(qp, "u_mvp"), 1, GL_FALSE, mvp.m);
         glUniform1f(loc(qp, "u_opacity"), static_cast<float>(std::min(1.0, inst.pose.opacity)));
         int trans = 0;
+        unsigned reverse_from = 0;  // reversed transition: the picture it starts from goes on top
         const auto tr = transitions_.find(inst.id);
         if (tr != transitions_.end()) {
             const double p = (time - tr->second.start) / std::max(0.01f, tr->second.spec.duration);
             const auto from = layers_.find(tr->second.spec.from);
             if (p < 1.0 && from != layers_.end() && from->second.color_tex != 0) {
                 trans = static_cast<int>(tr->second.spec.kind);
-                glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
                 glUniform1f(loc(qp, "u_seed"), static_cast<float>(tr->second.spec.seed % 1000u));
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, from->second.color_tex);
+                if (tr->second.spec.reverse) {
+                    // Backwards: the forward transition from this slide to the one being left,
+                    // its progress running down from 1 to 0.
+                    glUniform1f(loc(qp, "u_p"), static_cast<float>(std::clamp(1.0 - p, 0.0, 1.0)));
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, it->second.color_tex);
+                    reverse_from = from->second.color_tex;
+                } else {
+                    glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, from->second.color_tex);
+                }
             }
         }
         if (trans == 0 && it->second.fade_start >= 0.0) {
@@ -1963,7 +1973,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
         glBindTexture(GL_TEXTURE_2D, it->second.content_tex);
         glUniform2f(loc(qp, "u_px"), static_cast<float>(it->second.tex_w), static_cast<float>(it->second.tex_h));
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, it->second.color_tex);
+        glBindTexture(GL_TEXTURE_2D, reverse_from != 0 ? reverse_from : it->second.color_tex);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     glDisable(GL_CULL_FACE);

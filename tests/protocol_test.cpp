@@ -217,9 +217,11 @@ void test_display_messages() {
     spec.kind = ts::proto::FlatTransition::Iris;
     spec.duration = 0.75f;
     spec.seed = 99;
+    spec.reverse = true;
     ts::proto::TransitionSpec tback;
     check(ts::proto::parse_transition(std::string_view(ts::proto::transition(spec)).substr(5), tback) &&
-              tback.from == 3 && tback.to == 4 && tback.kind == ts::proto::FlatTransition::Iris && tback.seed == 99,
+              tback.from == 3 && tback.to == 4 && tback.kind == ts::proto::FlatTransition::Iris && tback.seed == 99 &&
+              tback.reverse,
           "transition round trip");
 
     ts::proto::BackdropSpec bd;

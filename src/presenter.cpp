@@ -118,8 +118,12 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         // Navigating while a transition is still running means the viewer is flipping through
         // quickly: cut straight to the target slide instead of starting another transition.
         const bool interrupting = t < transition_end_;
+        // Forward: the target slide's transition. Backward: the one that brought the slide being
+        // left onto the screen, undone (played in reverse), so going back retraces going forward.
+        const Slide& source = deck_->slides[static_cast<std::size_t>(std::clamp(index_, 0, slide_count() - 1))];
+        const SlideSettings& by = backward ? source.settings : target.settings;
         TransitionKind kind = TransitionKind::None;
-        transition_from_name(target.settings.transition, kind);
+        transition_from_name(by.transition, kind);
         seed_ = hash32(static_cast<std::uint32_t>(index), static_cast<std::uint32_t>(generation_),
                        static_cast<std::uint32_t>(t * 1000.0));
         if (kind == TransitionKind::Random) {
@@ -128,10 +132,11 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         if (!stage_3d_) {
             kind = flat_transition(kind);
         }
-        if (backward) {
-            kind = mirrored(kind);
+        const bool reverse = backward && !is_3d_transition(kind);
+        if (backward && !reverse) {
+            kind = mirrored(kind);  // camera moves: the same move, the other way
         }
-        const double duration = target.settings.transition_time;
+        const double duration = by.transition_time;
         const bool animate = !instant && !interrupting && kind != TransitionKind::None && duration > 0.0;
         const bool flat = !is_3d_transition(kind);
         int target_w = 0;
@@ -142,6 +147,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         if (transition_active_) {
             transition_from_ = last_frame_;
             transition_kind_ = kind;
+            transition_reverse_ = reverse;
             transition_start_ = t;
             transition_duration_ = duration;
         }
@@ -150,6 +156,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         navigation_.to = index;
         navigation_.kind = kind;
         navigation_.backward = backward;
+        navigation_.reverse = reverse;
         navigation_.cut = !animate;
         navigation_.duration = animate ? duration : 0.0;
         navigated_ = true;
@@ -525,7 +532,11 @@ Canvas Presenter::compose() {
             if (p >= 1.0 || !transition_from_.same_size(frame)) {
                 transition_active_ = false;
             } else {
-                Canvas mixed = apply_transition(transition_kind_, transition_from_, frame, p, seed_);
+                // In reverse the left slide's own transition runs backwards: from the new slide
+                // to the old one, its progress going from 1 down to 0.
+                Canvas mixed = transition_reverse_
+                                   ? apply_transition(transition_kind_, frame, transition_from_, 1.0 - p, seed_)
+                                   : apply_transition(transition_kind_, transition_from_, frame, p, seed_);
                 // The footer and progress bar are not part of the slide content: show the target
                 // slide's chrome straight away instead of letting it wipe/slide/dissolve along.
                 for (int y = frame.height() - cur.chrome_rows; y < frame.height(); ++y) {
