@@ -401,8 +401,10 @@ auto-step: 1           // every second
 auto-step: 2.5         // every 2.5 seconds (0.1–60)
 ```
 
-- The interval counts from when the previous step **finished appearing**, after the slide's
-  transition and the step's text animation, so a typewriter step is never cut short.
+- The interval counts from when the previous step **started** to appear, whatever its text
+  animation: `auto-step: true` is a step every half second. A step still animating when the
+  next one comes jumps to its end, so give slow animations (a long typewriter step) more time.
+- The first step waits for the slide's transition to finish.
 - A key press still reveals the next step at once, and the timer starts again from there.
 - Going back a step stops the automatic reveals until you step forward again.
 - When the last step is shown, it stops. Moving on to the next slide is always up to you.

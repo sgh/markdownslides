@@ -129,10 +129,11 @@ private:
     double animation_start_ = 0.0;
     int animation_base_step_ = -1;  // -1: animate from the empty slide, else from that build step
 
-    // auto-step: the next step is revealed auto_step seconds after the current one has settled
-    // (its transition and animation finished). Going back stops it until the next step forward.
+    // auto-step: the next step is revealed auto_step seconds after the current one started to
+    // appear (for the first, once the slide's transition is over), whatever its animation. Going
+    // back stops it until the next step forward.
     bool auto_on_ = false;
-    double settled_at_ = -1.0;  // when the current step finished appearing; -1: not yet
+    double step_shown_at_ = 0.0;  // when the current step started to appear
 
     Canvas last_frame_;
     std::vector<Graphic> graphics_;
