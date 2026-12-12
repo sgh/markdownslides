@@ -64,7 +64,7 @@ telnetslides -p 4000 -b :: talk.md           # IPv6, port 4000
 telnetslides --local talk.md                 # preview: backend + viewer on this machine
 telnetslides --local talk.md -- --fullscreen # ...with options for the viewer
 telnetslides --check talk.md                 # list slides + warnings
-telnetslides --text talk.md                  # text only: no pictures or animations
+telnetslides --text talk.md                  # text, tables and colours only
 telnetslides --still talk.md                 # serve with no motion at all
 telnetslides --export out talk.md -- --size 1920x1080  # every slide as out/slide-NN.png
 ```
@@ -78,7 +78,7 @@ telnetslides --export out talk.md -- --size 1920x1080  # every slide as out/slid
 | `-f, --fps` | animation frame rate (default 30) |
 | `-l, --local` | serve on 127.0.0.1 only (a free port, no telnet) and open `telnetslides-view` on it; closing the viewer stops the backend. Arguments after `--` go to the viewer |
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
-| `--text` | text only: slides render as usual and still (as with `--still`), without pictures, frame animations and scenes. Works with `--local` and `--export` |
+| `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
 | `--still` | no motion: slides cut without transitions or text animations; backgrounds, effects, pulses, scenes, frame animations, marquees and auto-steps stand still; a crawl's content is shown flat |
 | `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the backend with `--still` and the GPU viewer locally, which saves each slide and exits. Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size |
 

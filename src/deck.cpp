@@ -1808,13 +1808,28 @@ void make_still(Deck& deck) {
 
 void make_text(Deck& deck) {
     make_still(deck);
+    // No shader effects at all: no background effect, content effects, effect sections, pulses
+    // or keys that change their properties. The theme's colours stay.
+    std::vector<SlideSettings*> all;
+    all.push_back(&deck.defaults);
     for (Slide& slide : deck.slides) {
+        all.push_back(&slide.settings);
+    }
+    for (SlideSettings* s : all) {
+        s->backdrop.clear();
+        s->effects = 0;
+        s->bindings.clear();
+    }
+    for (Slide& slide : deck.slides) {
+        slide.effect_sections.clear();
         std::vector<Block> blocks;
         int steps = 0;
         for (Block& b : slide.blocks) {
             if (b.kind == BlockKind::Image || b.kind == BlockKind::Animation || b.kind == BlockKind::Scene) {
                 continue;
             }
+            b.fx = 0;
+            b.pulse = 0;
             steps = std::max(steps, b.step);
             blocks.push_back(std::move(b));
         }

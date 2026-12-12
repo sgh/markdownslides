@@ -44,7 +44,7 @@ struct Options {
     bool check = false;
     bool still = false;        // --still: no motion at all (see ts::make_still)
     std::string export_dir;    // --export: every slide as a PNG, through a local GPU viewer
-    bool text = false;         // --text: still, without pictures and animations (ts::make_text)
+    bool text = false;         // --text: still; only text, tables and colours (ts::make_text)
 };
 
 void print_usage() {
@@ -68,7 +68,8 @@ void print_usage() {
         "                         crawls are shown flat\n"
         "      --export DIR       save every slide, fully built and still, as DIR/slide-01.png ... with\n"
         "                         the GPU viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
-        "      --text             like --still, and without pictures, frame animations and scenes\n"
+        "      --text             text, tables and colours only: like --still, without pictures, frame\n"
+        "                         animations, scenes, backgrounds or effects\n"
         "  -h, --help             show this help\n"
         "\n"
         "transitions: {}\n"
@@ -154,6 +155,25 @@ int run_check(const ts::Deck& deck) {
                      s.settings.animation, s.steps + 1, s.settings.theme,
                      s.settings.auto_step > 0.0 && s.steps > 0 ? std::format(" auto-step={}s", s.settings.auto_step)
                                                               : std::string{});
+        std::string fx;
+        if (!s.settings.backdrop.empty()) {
+            fx += " background=" + s.settings.backdrop;
+        }
+        std::string names;
+        for (int e = 1; e <= 16; ++e) {
+            if ((s.settings.effects & (1u << (e - 1))) != 0 && !ts::content_effect_name(e).empty()) {
+                names += (names.empty() ? "" : ",") + std::string(ts::content_effect_name(e));
+            }
+        }
+        if (!names.empty()) {
+            fx += " effect=" + names;
+        }
+        if (!s.effect_sections.empty()) {
+            fx += std::format(" effect-sections={}", s.effect_sections.size());
+        }
+        if (!fx.empty()) {
+            std::println("       {:<40}{}", "", fx);
+        }
     }
     for (const std::string& w : deck.warnings) {
         std::println("warning: {}", w);

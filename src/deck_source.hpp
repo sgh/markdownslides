@@ -15,8 +15,8 @@ namespace ts {
 // Owns the current deck and reloads it when the file on disk changes. Shared by all sessions.
 class DeckSource {
 public:
-    // `still`: every version of the deck is made still (make_still); `text`: still and without
-    // pictures and animations (make_text).
+    // `still`: every version of the deck is made still (make_still); `text`: still, and only
+    // text, tables and colours (make_text).
     explicit DeckSource(std::string path, bool still = false, bool text = false);
 
     bool load(std::string& error);

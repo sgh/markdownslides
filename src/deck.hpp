@@ -180,7 +180,8 @@ void load_deck_themes(Deck& deck, const std::string& base_dir);
 // backgrounds, effects, pulses and marquees stand still; a crawl's content is shown as ordinary
 // content. Front ends show still decks at time 0 (scenes and frame animations hold their start).
 void make_still(Deck& deck);
-// --text: the deck made still (make_still), without pictures, frame animations and scenes.
+// --text: the deck made still (make_still), without pictures, frame animations, scenes and any
+// shader effect (backgrounds, content effects, effect sections, pulses): text, tables and colours.
 void make_text(Deck& deck);
 // Reads, parses and loads the images of a deck file.
 bool load_deck_file(const std::string& path, Deck& deck, std::string& error);

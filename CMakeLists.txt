@@ -184,6 +184,14 @@ set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
+# --text leaves no background or shader effect on any slide (--check lists them otherwise).
+add_test(NAME text_mode_skips_effects
+         COMMAND telnetslides --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "14 slide"
+                     FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
+add_test(NAME check_lists_effects
+         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,shine")
 # --text renders the slide as usual, without its picture.
 add_test(NAME text_mode_skips_images
          COMMAND render_dump 9 --text --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
