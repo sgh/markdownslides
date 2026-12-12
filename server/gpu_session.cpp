@@ -20,7 +20,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -265,7 +265,7 @@ void GpuSession::handle_message(proto::MsgType type, const std::string& payload)
         case proto::MsgType::Hello: {
             proto::ViewSize v;
             if (!proto::parse_hello(payload, v)) {
-                log_message("gpu viewer: bad hello (protocol version mismatch?)");
+                log_message("viewer: bad hello (protocol version mismatch?)");
                 closed_ = true;
                 return;
             }
@@ -323,7 +323,7 @@ void GpuSession::sync_fonts() {
         std::unique_ptr<FontSet> fs = std::make_unique<FontSet>();
         std::string error;
         if (!fs->init(deck.font, deck.code_font, error)) {
-            log_message("gpu viewer: " + error);
+            log_message("viewer: " + error);
             if (fonts_) {
                 return;  // keep the fonts we have
             }
@@ -725,7 +725,7 @@ void GpuSession::run(std::stop_token stop) {
                     handle_message(type, payload);
                 }
                 if (error) {
-                    log_message("gpu viewer: malformed message stream");
+                    log_message("viewer: malformed message stream");
                     break;
                 }
             } else if ((pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0) {
@@ -817,4 +817,4 @@ void GpuSession::run(std::stop_token stop) {
     flush();
 }
 
-}  // namespace ts
+}  // namespace mds

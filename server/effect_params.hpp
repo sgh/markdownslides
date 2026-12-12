@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace ts {
+namespace mds {
 
 struct EffectParam {
     std::string_view name;  // empty: the slot is unused
@@ -44,4 +44,4 @@ std::string param_label(int slot, int backdrop);
 // Every property, for --help and error messages: "glow: strength radius pulse; ...".
 std::string effect_param_names();
 
-}  // namespace ts
+}  // namespace mds

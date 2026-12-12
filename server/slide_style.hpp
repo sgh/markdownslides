@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace ts {
+namespace mds {
 
 struct Theme {
     Style base;
@@ -58,12 +58,12 @@ bool table_row_is_separator(std::u32string_view row);
 // Resolves a slide's background effect. Returns false if it has none.
 bool backdrop_for(const SlideSettings& settings, Backdrop& out);
 
-// A picture drawn at full resolution by GPU viewers over the (blank) cells it occupies.
+// A picture the viewer draws at full resolution in the area the layout gave it.
 struct Graphic {
     enum class Kind { Image, Scene };
     Kind kind = Kind::Image;
     const Block* block = nullptr;  // owns the Image / Scene; valid while the deck is alive
-    double x = 0.0;                // area in cells; the picture keeps its aspect ratio inside it
+    double x = 0.0;                // area in layer pixels; the picture keeps its aspect ratio inside it
     double y = 0.0;
     double w = 0.0;
     double h = 0.0;
@@ -71,4 +71,4 @@ struct Graphic {
     double t = 0.0;             // seconds since the slide appeared (scene animation clock)
 };
 
-}  // namespace ts
+}  // namespace mds

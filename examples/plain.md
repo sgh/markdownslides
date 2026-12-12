@@ -2,7 +2,7 @@ Project Report
 ==============
 
 A plain Markdown file, written for any Markdown viewer. It has no slide syntax at all: no deck
-header, no slide breaks, no `:::` blocks. telnetslides should still show it as a slideshow.
+header, no slide breaks, no `:::` blocks. markdownslides should still show it as a slideshow.
 
 ## Goals
 

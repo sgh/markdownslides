@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <iterator>
 
-namespace ts {
+namespace mds {
 
 std::u32string utf8_decode(std::string_view in) {
     std::u32string out;
@@ -202,4 +202,4 @@ bool color_to_rgb(Color c, int& r, int& g, int& b) {
     return true;
 }
 
-}  // namespace ts
+}  // namespace mds

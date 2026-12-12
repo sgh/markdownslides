@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // Owns the current deck and reloads it when the file on disk changes. Shared by all sessions.
 class DeckSource {
@@ -39,4 +39,4 @@ private:
     std::chrono::steady_clock::time_point last_check_{};
 };
 
-}  // namespace ts
+}  // namespace mds

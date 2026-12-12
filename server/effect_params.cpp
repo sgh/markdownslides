@@ -4,7 +4,7 @@
 
 #include <format>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -209,4 +209,4 @@ std::string effect_param_names() {
     return out;
 }
 
-}  // namespace ts
+}  // namespace mds

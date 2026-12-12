@@ -1,6 +1,6 @@
-// mono: no colours at all: the terminal's defaults, with bold, dim and reverse video instead.
+// mono: no colours: light grey on near-black throughout, with bold and dim for emphasis.
 // Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
-// (the terminal's own colour). See manual.md, "Custom themes".
+// (light grey for text, near-black for backgrounds). See manual.md, "Custom themes".
 
 text:            default   // body text
 background:      default   // slide background

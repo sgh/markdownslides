@@ -1,9 +1,9 @@
-// A tour of the 3D stage. Best viewed with the GPU viewer:
-//   telnetslides examples/stage3d.md
-//   telnetslides-view localhost
-// Press o (or Tab) for the overview. Telnet viewers get flat stand-ins for the 3D transitions.
+// A tour of the 3D stage:
+//   mdslides-server examples/stage3d.md
+//   mdslides-view localhost
+// Press o (or Tab) for the overview.
 title: The 3D Stage
-author: telnetslides
+author: markdownslides
 theme: night
 layout: helix
 transition: fly
@@ -60,5 +60,5 @@ transition: dissolve
 
 ## Flat transitions still work
 
-Cell transitions such as `dissolve` are drawn into the slide itself,
+Flat transitions such as `dissolve` are shaders over the two slides,
 so they combine freely with the 3D ones.

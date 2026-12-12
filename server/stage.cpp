@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -475,4 +475,4 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
     }
 }
 
-}  // namespace ts
+}  // namespace mds

@@ -8,7 +8,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-namespace tsv {
+namespace mdsv {
 
 // Fonts the server laid the slides out with, by id. Faces arrive as file data (so metrics match
 // the server's exactly); a face sent without data is looked up locally by family name.
@@ -83,4 +83,4 @@ private:
     std::unordered_map<std::uint64_t, Glyph> cache_;
 };
 
-}  // namespace tsv
+}  // namespace mdsv

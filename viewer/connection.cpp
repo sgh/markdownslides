@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace tsv {
+namespace mdsv {
 
 Connection::~Connection() {
     if (thread_.joinable()) {
@@ -88,7 +88,7 @@ bool Connection::take(std::vector<Message>& out, std::string& error) {
 }
 
 void Connection::reader(std::stop_token stop) {
-    ts::proto::MessageReader splitter;
+    mds::proto::MessageReader splitter;
     char buf[65536];
     std::string why;
     while (!stop.stop_requested()) {
@@ -146,4 +146,4 @@ void Connection::reader(std::stop_token stop) {
     }
 }
 
-}  // namespace tsv
+}  // namespace mdsv

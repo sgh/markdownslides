@@ -19,7 +19,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -106,7 +106,7 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
         port = bound.ss_family == AF_INET6 ? ntohs(reinterpret_cast<const sockaddr_in6*>(&bound)->sin6_port)
                                            : ntohs(reinterpret_cast<const sockaddr_in*>(&bound)->sin_port);
     }
-    log_message(std::format("serving on {}:{}  (connect with: telnetslides-view <host> {})", options.bind_address,
+    log_message(std::format("serving on {}:{}  (connect with: mdslides-view <host> {})", options.bind_address,
                             port, port));
     if (options.bound_port != nullptr) {
         options.bound_port->store(port);
@@ -163,4 +163,4 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
     return 0;
 }
 
-}  // namespace ts
+}  // namespace mds

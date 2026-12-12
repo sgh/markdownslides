@@ -18,10 +18,10 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
-// One GPU viewer. The backend does all the work of deciding what to show: it renders every slide
-// into its own cell layer, places the layers on a 3D stage and plans camera and layer motion for
+// One viewer. The server does all the work of deciding what to show: it lays every slide out
+// into its own layer, places the layers on a 3D stage and plans camera and layer motion for
 // transitions. The viewer only draws what it is sent (see protocol.hpp).
 class GpuSession {
 public:
@@ -46,7 +46,7 @@ private:
     void send_slide(int index, const RichOutput& out);
     // Sends the slide's animated background, if it differs from what the viewer has.
     void send_backdrop(int index);
-    // Sends the native graphics of a layer laid out on a grid_w x grid_h cell grid (if changed).
+    // Sends the native graphics (pictures, scenes) of a slide layer, if they changed.
     void send_graphics(int index, const std::vector<Graphic>& graphics);
     // Bitmap ids, sending the pixels first if the viewer does not have them yet. Vector images
     // are rendered at `w` x `h` (the size they will be shown at); bitmaps are sent as they are.
@@ -94,4 +94,4 @@ private:
     std::string out_;  // queued messages of the current batch
 };
 
-}  // namespace ts
+}  // namespace mds

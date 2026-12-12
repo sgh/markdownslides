@@ -1,12 +1,12 @@
 #pragma once
 
-// Binary protocol between the slideshow server and the viewer ("TSG").
+// Binary protocol between mdslides-server and mdslides-view ("MDS").
 //
 // Every message is   u32 length | u8 type | payload   where length counts type + payload.
 // All integers are little-endian, floats are IEEE-754 binary32.
 //
 // Viewer -> server
-//   Hello   u32 magic 'TSG1', u16 version, ViewSize
+//   Hello   u32 magic 'MDS1', u16 version, ViewSize
 //   Resize  ViewSize
 //   Key     u8 KeyCode, u32 code point
 // ViewSize = u16 view_w, u16 view_h (the window, in pixels), u16 text_px (the viewer's text size)
@@ -52,9 +52,9 @@
 #include <string_view>
 #include <vector>
 
-namespace ts::proto {
+namespace mds::proto {
 
-inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
+inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
 inline constexpr std::uint16_t kVersion = 13;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
@@ -198,7 +198,7 @@ bool parse_stage(std::string_view payload, std::vector<TrackUpdate>& tracks);
 // computed for it (see scene.cpp). The viewer tests every pixel against the shape exactly as the
 // server-side rasteriser does, at the viewer's resolution.
 struct ShapeInstance {
-    std::uint8_t kind = 0;    // ts::ShapeKind
+    std::uint8_t kind = 0;    // mds::ShapeKind
     std::uint32_t color = 0;  // RGBA, resolved (no theme defaults left)
     std::uint32_t color2 = 0; // wheel hub, gear hole, belt marks
     float x = 0, y = 0, x2 = 0, y2 = 0, w = 0, h = 0, r = 0, thickness = 0;
@@ -231,12 +231,12 @@ std::string graphics(std::uint16_t layer, const std::vector<GraphicItem>& items)
 bool parse_graphics(std::string_view payload, std::uint16_t& layer, std::vector<GraphicItem>& items);
 
 struct BackdropSpec {
-    std::uint8_t effect = 0;  // ts::backdrop_index(), 0 = none
+    std::uint8_t effect = 0;  // mds::backdrop_index(), 0 = none
     std::int32_t key = 0;     // Color
     std::uint8_t rgb[3][3] = {};
     float speed = 1, scale = 1, intensity = 1;
     // Content effects (fragment-shader passes over the slide's own text and shapes): bit
-    // (1 << n) for ts::content_effect_index() == n + 1.
+    // (1 << n) for mds::content_effect_index() == n + 1.
     std::uint16_t effects = 0;
     float fx_intensity = 1, fx_speed = 1;
     // Every property of the background and the content effects (layout: effect_params.hpp).
@@ -374,4 +374,4 @@ bool parse_reload(std::string_view payload, ReloadSpec& spec);
 std::string forget(const std::vector<std::uint32_t>& bitmaps);
 bool parse_forget(std::string_view payload, std::vector<std::uint32_t>& bitmaps);
 
-}  // namespace ts::proto
+}  // namespace mds::proto

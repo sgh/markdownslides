@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -139,4 +139,4 @@ bool is_3d_transition(TransitionKind kind) {
     }
 }
 
-}  // namespace ts
+}  // namespace mds

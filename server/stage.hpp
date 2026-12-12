@@ -7,7 +7,7 @@
 
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // Sizes that tie the 3D stage to the viewer's window.
 struct StageGeometry {
@@ -26,7 +26,7 @@ Pose framing(const Pose& slide, const StageGeometry& geo);
 // Camera pose that shows every slide at once.
 Pose overview_framing(const std::vector<Pose>& slides, const StageGeometry& geo);
 
-// Plans camera and slide-layer motion on the 3D stage for one GPU viewer, and keeps a mirror of
+// Plans camera and slide-layer motion on the 3D stage for one viewer, and keeps a mirror of
 // the viewer's tracks so every new motion starts exactly where the viewer currently is.
 class StageDirector {
 public:
@@ -72,4 +72,4 @@ private:
     Pose overview_camera_;  // where the overview camera ends up
 };
 
-}  // namespace ts
+}  // namespace mds

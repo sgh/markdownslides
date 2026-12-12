@@ -1,6 +1,6 @@
-// default: the terminal's own text and background colours, with blue headings.
+// default: light grey on near-black, with blue headings.
 // Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
-// (the terminal's own colour). See manual.md, "Custom themes".
+// (light grey for text, near-black for backgrounds). See manual.md, "Custom themes".
 
 text:            default   // body text
 background:      default   // slide background

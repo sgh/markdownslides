@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace ts {
+namespace mds {
 
 // Small deterministic integer hash used for reproducible "random" effects.
 constexpr std::uint32_t hash32(std::uint32_t a, std::uint32_t b = 0, std::uint32_t c = 0) noexcept {
@@ -22,4 +22,4 @@ constexpr double hash01(std::uint32_t a, std::uint32_t b = 0, std::uint32_t c = 
     return static_cast<double>(hash32(a, b, c)) / 4294967296.0;
 }
 
-}  // namespace ts
+}  // namespace mds

@@ -9,14 +9,14 @@
 #include <thread>
 #include <vector>
 
-namespace tsv {
+namespace mdsv {
 
 struct Message {
-    ts::proto::MsgType type{};
+    mds::proto::MsgType type{};
     std::string payload;
 };
 
-// TCP connection to the backend. A reader thread splits incoming bytes into messages and wakes
+// TCP connection to mdslides-server. A reader thread splits incoming bytes into messages and wakes
 // the render loop; everything else happens on the caller's thread.
 class Connection {
 public:
@@ -48,4 +48,4 @@ private:
     std::jthread thread_;  // declared last: stopped and joined first
 };
 
-}  // namespace tsv
+}  // namespace mdsv

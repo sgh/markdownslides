@@ -9,7 +9,7 @@
 //
 // The files in themes/ are compiled in as the built-in themes. A deck can use its own: `theme:
 // NAME` looks for themes/NAME.theme next to the deck, then in the user's configuration directory
-// ($XDG_CONFIG_HOME or ~/.config, then telnetslides/themes/NAME.theme), then among the built-in
+// ($XDG_CONFIG_HOME or ~/.config, then markdownslides/themes/NAME.theme), then among the built-in
 // ones; `theme: some/path.theme` names a file (relative to the deck).
 
 #include "cells.hpp"
@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // The colours a theme sets; every style of a slide is derived from them.
 struct ThemeColors {
@@ -55,4 +55,4 @@ bool builtin_theme_colors(std::string_view name, ThemeColors& out);
 bool load_theme(const std::string& name, const std::string& deck_dir, ThemeColors& out,
                 std::vector<std::string>& files, std::vector<std::string>& warnings, std::string& error);
 
-}  // namespace ts
+}  // namespace mds

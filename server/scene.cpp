@@ -10,7 +10,7 @@
 #include <format>
 #include <numbers>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -757,4 +757,4 @@ Rgba element_color2(const SceneElement& e, Rgba ink) {
     }
 }
 
-}  // namespace ts
+}  // namespace mds

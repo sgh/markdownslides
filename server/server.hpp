@@ -5,7 +5,7 @@
 #include <atomic>
 #include <string>
 
-namespace ts {
+namespace mds {
 
 struct ServerOptions {
     std::string bind_address = "0.0.0.0";
@@ -15,7 +15,7 @@ struct ServerOptions {
     int fps = 30;
 };
 
-// Accepts viewers (telnetslides-view) until `shutdown` becomes true. Returns a process exit code.
+// Accepts viewers (mdslides-view) until `shutdown` becomes true. Returns a process exit code.
 int run_server(DeckSource& source, const ServerOptions& options, const std::atomic<bool>& shutdown);
 
-}  // namespace ts
+}  // namespace mds

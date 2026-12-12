@@ -1,12 +1,12 @@
-# telnetslides
+# markdownslides
 
-An animated slideshow server written in C++23. Write slides in a Markdown/YAML-flavoured
-text file, start the server, and let your audience connect with the GPU viewer, or with plain
-telnet:
+An animated slideshow written in C++23. Write slides in Markdown (with a few extras), start
+the server, and let your audience connect with the viewer:
 
 ```sh
-telnetslides-view your-host        # OpenGL viewer: 3D stage, real fonts, crisp graphics
-telnet your-host 2323              # any terminal: the same deck as text
+mdslides-server talk.md            # serve the deck on port 2323
+mdslides-view your-host            # OpenGL viewer: 3D stage, real fonts, crisp graphics
+mdslides-server --local talk.md    # or both on this machine, to preview or present
 ```
 
 Every viewer gets an independent session with page transitions, content animations,
@@ -14,23 +14,18 @@ colours, emoji and live reload when the slide file changes.
 
 ## Architecture
 
-The **backend** (`telnetslides`) does all the work: it parses the deck, lays out and renders
-every slide, runs transitions and animations, and directs the 3D stage. It serves two
-protocols at once:
+The **server** (`mdslides-server`) does all the work: it parses the deck, lays out every
+slide, runs transitions and animations, and directs the 3D stage. It speaks **MDS1**, a compact
+binary protocol, to its viewers. It lays slides out like presentation software: proportional
+fonts measured with FreeType, at the viewer's pixel size. Each slide becomes a zlib-compressed
+*display list*: text runs with exact glyph positions, and rounded rectangles for code panels,
+tables, boxes, bullets, rules and the progress bar. The font files go to the viewer once, so it
+draws exactly what was measured. Each slide is a *layer* with a pose in 3D space. Camera and
+layer motions are sent as keyframed tracks that the viewer animates itself, so a 3D flight costs
+a few hundred bytes and not a video stream. Images go across as bitmaps (SVG is rasterised at the
+displayed size). Scene shapes go across as their geometry plus a pose for each frame.
 
-- **telnet** (port 2323): slides rendered into a character grid and sent as ANSI escapes.
-- **TSG1** (the same port, 2323): a compact binary protocol for `telnetslides-view`. For GPU viewers
-  the backend lays slides out like presentation software, not like a terminal. It uses
-  proportional fonts measured with FreeType, at the viewer's pixel size. Each slide becomes a
-  zlib-compressed *display list*: text runs with exact glyph positions, and rounded rectangles
-  for code panels, tables, boxes, bullets, rules and the progress bar. The font files go to the
-  viewer once, so it draws exactly what was measured. Each slide is a *layer* with a pose in 3D
-  space. Camera and layer motions are sent as keyframed tracks that the viewer animates itself,
-  so a 3D flight costs a few hundred bytes and not a video stream. Images go across as bitmaps
-  (SVG is rasterised at the displayed size). Scene shapes go across as their geometry plus a
-  pose for each frame.
-
-The **viewer** (`telnetslides-view`) is thin and contains no deck logic. It renders each layer
+The **viewer** (`mdslides-view`) is thin and contains no deck logic. It renders each layer
 in two passes:
 1. **Content:** rectangles as signed distance fields, glyphs from a FreeType atlas, and
    pictures, drawn over transparency.
@@ -46,7 +41,7 @@ dissolve, iris, matrix…) run as shaders that blend the two slides' textures.
 Requires CMake ≥ 3.28, Ninja, a C++23 compiler (GCC 14+ / Clang 18+), zlib, FreeType and
 Fontconfig. Linux/POSIX. The viewer also needs OpenGL 3.3 and GLFW 3. SVG support needs librsvg
 (`librsvg-2.0`); it is optional and detected through pkg-config. Configure with
-`-DTELNETSLIDES_VIEWER=OFF` to build only the backend, for example on a headless server.
+`-DMDSLIDES_VIEWER=OFF` to build only the server, for example on a headless machine.
 
 ```sh
 cmake --preset release          # or: cmake --preset debug  (ASan + UBSan)
@@ -54,44 +49,38 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-The binaries end up in `build/release/` (`telnetslides` and `telnetslides-view`).
+The binaries end up in `build/release/` (`mdslides-server` and `mdslides-view`).
 
 ## Running
 
 ```sh
-telnetslides examples/demo.md                # serve on 0.0.0.0:2323
-telnetslides -p 4000 -b :: talk.md           # IPv6, port 4000
-telnetslides --local talk.md                 # preview: backend + viewer on this machine
-telnetslides --local talk.md -- --fullscreen # ...with options for the viewer
-telnetslides --check talk.md                 # list slides + warnings
-telnetslides --text talk.md                  # text, tables and colours only
-telnetslides --still talk.md                 # serve with no motion at all
-telnetslides --export out talk.md -- --size 1920x1080  # every slide as out/slide-NN.png
+mdslides-server examples/demo.md                # serve on 0.0.0.0:2323
+mdslides-server -p 4000 -b :: talk.md           # IPv6, port 4000
+mdslides-server --local talk.md                 # preview: server + viewer on this machine
+mdslides-server --local talk.md -- --fullscreen # ...with options for the viewer
+mdslides-server --check talk.md                 # list slides + warnings
+mdslides-server --text talk.md                  # text, tables and colours only
+mdslides-server --still talk.md                 # serve with no motion at all
+mdslides-server --export out talk.md -- --size 1920x1080  # every slide as out/slide-NN.png
 ```
 
 | Option | Meaning |
 |---|---|
-| `-p, --port` | telnet port (default 2323) |
-| `-g, --gpu-port` | port for GPU viewers (default: the telnet port; the server tells telnet clients and viewers apart by their first bytes); `--no-gpu` disables it |
+| `-p, --port` | port for viewers (default 2323) |
 | `-b, --bind` | bind address (default `0.0.0.0`) |
 | `-m, --max-clients` | simultaneous viewers (default 64) |
 | `-f, --fps` | animation frame rate (default 30) |
-| `-l, --local` | serve on 127.0.0.1 only (a free port, no telnet) and open `telnetslides-view` on it; closing the viewer stops the backend. Arguments after `--` go to the viewer |
+| `-l, --local` | serve on 127.0.0.1 only (a free port) and open `mdslides-view` on it; closing the viewer stops the server. Arguments after `--` go to the viewer |
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
 | `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
 | `--still` | no motion: slides cut without transitions or text animations; backgrounds, effects, pulses, scenes, frame animations, marquees and auto-steps stand still; a crawl's content is shown flat |
-| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the backend with `--still` and the GPU viewer locally, which draws off screen (no window appears), saves each slide and exits: a second or two for 30 slides. Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size (any size, also larger than the screen; text at 100 %) |
+| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the server with `--still` and the viewer locally, which draws off screen (no window appears), saves each slide and exits: a second or two for 30 slides. Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size (any size, also larger than the screen; text at 100 %) |
 
-Clients: any telnet client works (`telnet`, PuTTY, `busybox telnet`). The server negotiates
-character mode and window size (NAWS). Raw clients also work:
-`stty raw -echo; nc host 2323; stty sane` — the size is then detected with a cursor-position
-query.
-
-### The GPU viewer
+### The viewer
 
 ```sh
-telnetslides-view                          # localhost 2323
-telnetslides-view talk.example.org --fullscreen --font-size 22
+mdslides-view                          # localhost 2323
+mdslides-view talk.example.org --fullscreen --font-size 22
 ```
 
 | Option | Meaning |
@@ -171,18 +160,18 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `transition-time` | seconds | `0.6` |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
 | `animation-speed` | multiplier | `1.0` |
-| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/telnetslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
+| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/markdownslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
-| `background` | a colour, or an animated background (GPU viewer): `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours; terminals show a still gradient in them | from theme |
-| `effect` | GPU viewer: shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
+| `background` | a colour, or an animated background: `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours | from theme |
+| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
 | `bind` | `LETTER PROPERTY STEP`: a letter that changes an effect property while presenting, e.g. `bind: w glow.radius *1.25`. The lowercase letter raises it by STEP (`+N`, or `*N` with N > 1), the capital lowers it by the same step. Repeat for more letters; in the deck header it applies to every slide | |
-| `font`, `code-font` | deck header only, GPU viewer: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
+| `font`, `code-font` | deck header only: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
 | `valign` | `middle`, `top` | `middle` |
 | `footer` | `true`/`false` — progress bar and page counter | `true` |
 | `build` | `true`/`false` — reveal top-level list items one per key press | `false` |
 | `auto-step` | `true` (0.5 s), seconds (0.1–60; `0` is off) or `false`: build steps reveal themselves, each that long after the previous one started to appear (the first once the slide's transition is over); an animation still running then jumps to its end. A key press still reveals the next one at once; going back stops it until the next step forward | `false` |
-| `font-size` | GPU viewer: text size on this slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` |
+| `font-size` | text size on this slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` |
 | `layout` | deck header only: how slides are arranged in 3D — `line` `grid` `circle` `helix` `stack` `scatter` | `line` |
 | `position` | slide header only: `x, y, z` in slide widths/heights, overrides the layout | |
 | `rotation` | slide header only: `x, y, z` in degrees | `0, 0, 0` |
@@ -193,18 +182,18 @@ forward. The exceptions are `explode` and `melt`: going back blows up or melts t
 Unless the slide itself sets `transition-time`, an explosion takes 2 seconds and a melt 1.6 (a
 `transition-time` in the deck header is for the other transitions). 3D camera moves run the other way.
 
-**3D stage.** In the GPU viewer every slide has a place in space (from `layout`, or
-`position`/`rotation`), and changing slides moves the camera:
+**3D stage.** Every slide has a place in space (from `layout`, or `position`/`rotation`), and
+changing slides moves the camera:
 
-| Transition | In the viewer | In a terminal |
-|---|---|---|
-| `none` | the camera cuts to the next slide | as usual |
-| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint; `zoom-in` sends the old slide rushing towards you, blurred, uncovering the new one, and `zoom-out` brings the new one in from larger, settling into place) | as usual |
-| `fly` | a curved flight with a lift | `slide-left` |
-| `zoom` | pulls far back, then dives in | `iris` |
-| `cube` | the next slide sits on a cube face and the camera orbits 90° to it | `slide-left` |
-| `flip` | the next slide is on the back of this one, and the camera orbits 180° | `blinds` |
-| `fall` | the old slide tips towards the viewer about its bottom edge and fades | `wipe-down` |
+| Transition | What happens |
+|---|---|
+| `none` | the camera cuts to the next slide |
+| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint; `zoom-in` sends the old slide rushing towards you, blurred, uncovering the new one, and `zoom-out` brings the new one in from larger, settling into place) |
+| `fly` | a curved flight with a lift |
+| `zoom` | pulls far back, then dives in |
+| `cube` | the next slide sits on a cube face and the camera orbits 90° to it |
+| `flip` | the next slide is on the back of this one, and the camera orbits 180° |
+| `fall` | the old slide tips towards the viewer about its bottom edge and fades |
 
 Animations play once the transition has finished, and again on each build step for the
 newly revealed content. Navigation never waits: a key press during a transition cuts
@@ -282,7 +271,7 @@ step never gets stuck at zero: raising from 0 starts at a fifth of the property'
 lowering snaps to 0 once the value is tiny. They glide
 to the new value instead of jumping, and a changed speed only alters how fast things move from
 then on. The new value is shown briefly at the bottom of the screen.
-`telnetslides --help` lists every property.
+`mdslides-server --help` lists every property.
 
 Effects can also apply to part of a slide: wrap any content (lists, paragraphs, code, tables) in
 an `::: effect` section, which takes the same words as `effect:`. Each section gets its own
@@ -303,14 +292,13 @@ Key bindings tune the slide's own effects, not a section's.
 
 `examples/effects.md` shows every effect and background: on each slide `a`/`A` and `b`/`B`
 tune two of the effect's properties, and `v`/`V` the background's speed. Content animations
-(`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs in the
-GPU viewer.
+(`typewriter`, `lines`, `scramble`, `rain`, `slide-in`, `glow`) move individual glyphs.
 
 ### Blocks
 
 | Syntax | Result |
 |---|---|
-| `# Title` | huge block-letter heading (falls back to bold text if it does not fit) |
+| `# Title` | title: the largest heading, with an accent bar under it |
 | `## Heading`, `### Sub` | headings |
 | `- item`, `* item`, `+ item` | bullets; indent by 2 spaces to nest |
 | `1. item` | numbered list |
@@ -323,7 +311,7 @@ GPU viewer.
 | `![caption](path.png)` | image (see below) |
 | `::: scene` … `:::` | animated vector drawing (see below) |
 | `::: pulse` … `:::` | ordinary blocks inside (text, lists, quotes, code) pulse together as one section |
-| `::: effect NAME…` … `:::` | GPU viewer: the content inside gets shader effects of its own (see Shader effects) |
+| `::: effect NAME…` … `:::` | the content inside gets shader effects of its own (see Shader effects) |
 | `::: crawl` … `:::` | an opening crawl: ordinary content (headings, paragraphs, lists, tables, code) rises from the bottom edge into the distance on a tilted plane (see below) |
 
 Fenced `:::` blocks:
@@ -340,7 +328,7 @@ Fenced `:::` blocks:
  <('-'<)
 :::
 
-::: marquee speed=14 color=gold     speed in columns per second (default 8)
+::: marquee speed=14 color=gold     speed in characters per second (default 8)
 Text that scrolls across the full width of the screen
 :::
 
@@ -356,7 +344,7 @@ It is a period of slides...
 :::
 ```
 
-The crawl runs in the GPU viewer at full frame rate. It starts when its slide comes into view and
+The crawl runs in the viewer at full frame rate. It starts when its slide comes into view and
 starts over when you come back to it. `speed` is in lines per second (default 0.8), `tilt` is how far
 the text plane leans back (10 to 80 degrees, default 60). Far text fades out; with `loop=true` the
 crawl then starts again. `color` sets the colour of its text (headings keep theirs).
@@ -365,7 +353,7 @@ What is inside is laid out by the usual layout, in a column of its own: headings
 lists, tables, code, inline markup with its pills and highlights. The viewer then carries every
 glyph and shape of it onto the plane, corner by corner. Pictures are left out. It takes no room
 among the slide's other blocks, so it is usually alone on its slide, over a dark or `stars`
-background. The terminal shows the content flat, like any other.
+background. With `--still` the content is shown flat, like any other.
 
 ### Images
 
@@ -375,37 +363,28 @@ background. The terminal shows the content flat, like any other.
 ![Logo](logo.svg){height=12}
 ```
 
-PNG, JPEG, GIF (first frame), BMP and SVG files are supported. In the GPU viewer images are
-drawn at full resolution with mipmapped filtering. SVG is rasterised by the backend (librsvg)
-at exactly the size it is shown at, and again when the window is resized, so it stays sharp at
-any size. A vector image is enlarged to fill the space it is given.
-
-In a terminal, images are drawn with half-block characters: each
-character cell shows two vertically stacked pixels (`▀` with the top pixel as foreground
-colour and the bottom pixel as background colour). This works in any terminal with 24-bit
-colour, over plain telnet and inside tmux, and images take part in transitions like
-everything else. Paths are relative to the deck file.
+PNG, JPEG, GIF (first frame), BMP and SVG files are supported. Images are drawn at full
+resolution with mipmapped filtering. SVG is rasterised by the server (librsvg) at exactly the
+size it is shown at, and again when the window is resized, so it stays sharp at any size. A
+vector image is enlarged to fill the space it is given. Paths are relative to the deck file.
 
 - **Size:** by default an image fits the content width and the height left over by the rest
-  of the slide, and is never enlarged beyond one pixel per cell. `{width=…}` and `{height=…}`
-  take columns/rows (`40`) or a percentage of the content area (`60%`); with either one set,
-  the image is scaled up or down to that size, keeping its aspect ratio.
-- **Transparency** is blended onto the theme background. With themes that use the terminal's
-  default background (`default`, `mono`), mostly transparent pixels are left empty instead.
+  of the slide, and a bitmap is never enlarged beyond its own size. `{width=…}` and
+  `{height=…}` take characters / lines of body text (`40`) or a percentage of the content area
+  (`60%`); with either one set, the image is scaled up or down to that size, keeping its
+  aspect ratio.
+- **Transparency** shows the slide behind the image.
 - **Captions** are shown in small italics under the image.
 - A missing or unreadable file shows a placeholder and a warning (see `--check`).
 - Image files are watched for live reload too.
-
-Resolution is modest (an 80-column slide shows at most 80 pixels across), so logos,
-diagrams, charts and screenshots with large shapes work best.
 
 ### Animated scenes
 
 A `::: scene` block is a small vector drawing whose shapes can move continuously:
 conveyor belts, wheels, gears, swinging arms, bouncing balls. Shapes are drawn in order
-(later ones on top), scaled to fit the slide and anti-aliased. The GPU viewer draws them as
-true vector shapes at screen resolution (4×4 supersampled per pixel); the backend sends only
-each shape's pose for the current frame. Terminals get the same half-block pixels as images.
+(later ones on top), scaled to fit the slide and anti-aliased. The viewer draws them as true
+vector shapes at screen resolution (4×4 supersampled per pixel); the server sends only each
+shape's pose for the current frame.
 
 ```text
 ::: scene size=200x70 fps=20
@@ -471,20 +450,19 @@ See a moment of an animation as a still with `--still` (scenes hold their start)
 | `{red}text{/}` | colour; tags nest and `{/}` closes the most recent one |
 | `{#208}text{/}` | 256-colour palette index |
 | `{#ff8800}text{/}` | 24-bit truecolour |
-| `{b}` `{i}` `{u}` `{dim}` `{blink}` `{rev}` | attributes |
+| `{b}` `{i}` `{u}` `{dim}` `{rev}` | attributes |
 | `{rainbow}text{/}` | per-character rainbow |
-| `{pulse}text{/}` | the text beats: swells a little and brightens, again and again (GPU viewer) |
+| `{pulse}text{/}` | the text beats: swells a little and brightens, again and again |
 | `\*` | escape a formatting character |
 
 Named colours: `black red green yellow blue magenta cyan white gray orange pink purple lime teal brown gold silver`.
 
-### Emoji and wide characters
+### Emoji and other scripts
 
-Emoji and CJK text take two terminal columns and are laid out accordingly (wrapping,
-tables, centring, transitions). Variation selectors, zero-width joiners and skin-tone
-modifiers are dropped so the server and terminal agree on widths; ZWJ sequences
-therefore display as their individual emoji. Width tables follow Unicode 15; a few
-terminals render some symbols differently, which may shift a line by one column.
+Characters the deck's fonts lack (emoji, CJK, symbols) are drawn with fallback fonts that
+Fontconfig finds, in colour for colour emoji fonts; the server sends those font files to the
+viewer too. Variation selectors, zero-width joiners and skin-tone modifiers are dropped, so
+ZWJ sequences display as their individual emoji.
 
 ### Live reload
 
@@ -492,7 +470,7 @@ The server checks the deck file, and the images it uses, once a second. When it 
 every connected viewer sees the new version immediately, on the same slide. Parse warnings
 are logged to stderr; a file that cannot be read leaves the previous version in place.
 
-In the GPU viewer a reload is seamless: the screen never goes blank, and only what changed is
+A reload is seamless: the screen never goes blank, and only what changed is
 sent. After editing one slide, that slide's display list (typically about a kilobyte) is all
 that crosses the network; fonts, images and unchanged slides stay as they are. A visible slide
 that changed crossfades to its new version over 0.3 s. Resizing the window or zooming the text
@@ -500,45 +478,44 @@ takes the same path.
 
 ## Source layout
 
-Three directories: `common/` is what the server and the GPU viewer share (the viewer sees nothing
-else of the server), `server/` is the `telnetslides` program, and `viewer/` is `telnetslides-view`.
+Three directories: `common/` is what the server and the viewer share (the viewer sees nothing
+else of the server), `server/` is `mdslides-server`, and `viewer/` is `mdslides-view`.
 
 | File | Purpose |
 |---|---|
-| `common/protocol.*` | the TSG wire format |
+| `common/protocol.*` | the MDS1 wire format |
 | `common/keys.hpp`, `common/effect_slots.hpp` | key codes, and where each background and effect property travels (the slots the shaders read) |
-| `common/canvas.*` | cell grid, UTF-8 and character-width handling |
+| `common/cells.*` | colours, styled characters (themes and code highlighting describe text with them) and UTF-8 |
+| `common/pause.hpp` | how animations come to rest when paused (the `p` key), shared by server and viewer |
 | `common/stage_math.hpp` | vectors, quaternions, poses and motion tracks for the 3D stage |
 | `server/deck.*` | parser for the slide format and inline markup |
-| `server/render.*` | styles from a theme's colours, layout and slide rendering into a `Canvas` |
+| `server/slide_style.*` | a slide's styles from its theme and settings, its background, code highlighting and table rows |
 | `server/theme.*`, `themes/*.theme` | colour themes: the built-in theme files (compiled in) and finding and reading custom ones |
-| `server/font.*` | 5-row block font for `#` titles |
-| `server/effects.*` | transitions and content animations |
-| `server/terminal.*` | diff-based ANSI output (only changed cells are sent) |
-| `server/telnet.*`, `server/input.*` | telnet protocol (NAWS, IAC) and decoding terminal input into keys |
-| `server/presenter.*` | per-viewer state machine shared by both front ends: navigation, timing, overlays |
-| `server/session.*` | terminal viewer: telnet I/O around a `Presenter` |
-| `server/gpu_session.*` | GPU viewer: fonts, display lists, stage tracks, transitions, bitmaps and graphics over TSG1 |
-| `server/rich.*` | slide layout for GPU viewers: real fonts in pixels, vector panels, glyph animations |
+| `server/font.*` | 5-row pixel font for scene `text` shapes |
+| `server/effects.*` | names and kinds of transitions and content animations |
+| `server/presenter.*` | per-viewer state machine: navigation, timing, pause, overlays |
+| `server/gpu_session.*` | one viewer's session: fonts, display lists, stage tracks, transitions, bitmaps and graphics over MDS1 |
+| `server/rich.*` | slide layout: real fonts in pixels, vector panels, glyph animations |
 | `server/effect_params.*` | properties of backgrounds and effects: names, defaults, ranges, key bindings |
 | `server/fonts.*` | Fontconfig/FreeType font set: faces, fallbacks for emoji/CJK, metrics |
 | `server/stage.*` | 3D layouts, camera framing, 3D transitions |
-| `server/server.*` | TCP accept loops, one `std::jthread` per viewer |
+| `server/server.*` | TCP accept loop, one `std::jthread` per viewer |
 | `server/deck_source.*` | shared deck with hot reload |
-| `server/scene.*` | animated vector scenes: parsing, motion and anti-aliased rasterising |
-| `server/image.*` | image decoding (`third_party/stb/stb_image.h`, librsvg for SVG) and half-block conversion |
+| `server/scene.*` | animated vector scenes: parsing and motion |
+| `server/image.*` | image decoding (`third_party/stb/stb_image.h`, librsvg for SVG) |
 | `viewer/main.cpp` | window, input, message handling |
 | `viewer/connection.*` | TCP client with a reader thread |
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
 | `viewer/renderer.*` | OpenGL: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay |
 | `viewer/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
 | `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
+| `tests/` | `protocol_test` (wire format, pause math) and `render_dump` (a slide's laid-out text, for the deck tests in `CMakeLists.txt`) |
 
 The shader files are joined into two fragment shaders when the viewer is built (CMake writes
 `generated/shader_data.cpp`); each defines functions that `main.glsl` calls. A new background or
 effect also needs its name in `server/deck.cpp`, its properties in `server/effect_params.cpp` and its
 number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `server/effects.*`,
-its number in `server/protocol.hpp` and `server/gpu_session.cpp`, and a line in `quad/main.glsl`.
+its number in `common/protocol.hpp` and `server/gpu_session.cpp`, and a line in `quad/main.glsl`.
 
 `examples/stage3d.md` shows the 3D stage, and `examples/graphics.md` shows type
 styles, font sizes, SVG, scenes and bitmaps.

@@ -12,7 +12,7 @@
 #include <fontconfig/fontconfig.h>
 #include FT_OUTLINE_H
 
-namespace tsv {
+namespace mdsv {
 
 FontStore::FontStore() {
     FT_Init_FreeType(&library_);
@@ -56,8 +56,8 @@ bool FontStore::add(int id, std::uint8_t flags, const std::string& family, int i
     if (face == nullptr) {
         // Not sent (or unusable): find the family here.
         FcPattern* pat = FcNameParse(reinterpret_cast<const FcChar8*>(family.empty() ? "sans-serif" : family.c_str()));
-        FcPatternAddInteger(pat, FC_WEIGHT, (flags & ts::proto::kFontBold) != 0 ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
-        FcPatternAddInteger(pat, FC_SLANT, (flags & ts::proto::kFontItalic) != 0 ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+        FcPatternAddInteger(pat, FC_WEIGHT, (flags & mds::proto::kFontBold) != 0 ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR);
+        FcPatternAddInteger(pat, FC_SLANT, (flags & mds::proto::kFontItalic) != 0 ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
         FcConfigSubstitute(nullptr, pat, FcMatchPattern);
         FcDefaultSubstitute(pat);
         FcResult result = FcResultNoMatch;
@@ -78,8 +78,8 @@ bool FontStore::add(int id, std::uint8_t flags, const std::string& family, int i
         return false;
     }
     f.face = face;
-    f.synthetic_bold = (flags & ts::proto::kFontSyntheticBold) != 0;
-    f.synthetic_italic = (flags & ts::proto::kFontSyntheticItalic) != 0;
+    f.synthetic_bold = (flags & mds::proto::kFontSyntheticBold) != 0;
+    f.synthetic_italic = (flags & mds::proto::kFontSyntheticItalic) != 0;
     if (!FT_IS_SCALABLE(face) && face->num_fixed_sizes > 0) {
         int best = 0;
         for (int i = 1; i < face->num_fixed_sizes; ++i) {
@@ -277,4 +277,4 @@ bool TextAtlas::glyph(FontStore& fonts, int font, char32_t ch, int px, Glyph& ou
     return true;
 }
 
-}  // namespace tsv
+}  // namespace mdsv

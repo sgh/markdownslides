@@ -37,20 +37,20 @@ extern "C" void on_signal(int /*sig*/) {
 
 struct Options {
     std::string file;
-    ts::ServerOptions server;
+    mds::ServerOptions server;
     bool local = false;
-    std::vector<std::string> viewer_args;  // after "--", passed to telnetslides-view with --local
+    std::vector<std::string> viewer_args;  // after "--", passed to mdslides-view with --local
     bool check = false;
-    bool still = false;        // --still: no motion at all (see ts::make_still)
+    bool still = false;        // --still: no motion at all (see mds::make_still)
     std::string export_dir;    // --export: every slide as a PNG, through a local viewer
-    bool text = false;         // --text: still; only text, tables and colours (ts::make_text)
+    bool text = false;         // --text: still; only text, tables and colours (mds::make_text)
 };
 
 void print_usage() {
     std::println(
-        "usage: telnetslides [options] <deck.md>\n"
+        "usage: mdslides-server [options] <deck.md>\n"
         "\n"
-        "Serves an animated slideshow to telnetslides-view viewers.\n"
+        "Serves a Markdown slideshow to mdslides-view viewers.\n"
         "\n"
         "options:\n"
         "  -p, --port PORT        port to listen on for viewers (default 2323)\n"
@@ -76,8 +76,8 @@ void print_usage() {
         "backgrounds: {}\n"
         "effects:     {}\n"
         "properties:  {}",
-        ts::transition_names(), ts::animation_names(), ts::theme_names(), ts::layout_names(), ts::backdrop_names(),
-        ts::content_effect_names(), ts::effect_param_names());
+        mds::transition_names(), mds::animation_names(), mds::theme_names(), mds::layout_names(), mds::backdrop_names(),
+        mds::content_effect_names(), mds::effect_param_names());
 }
 
 bool parse_int(std::string_view s, int& out) {
@@ -132,13 +132,13 @@ bool parse_args(int argc, char** argv, Options& o) {
     return !o.file.empty();
 }
 
-int run_check(const ts::Deck& deck) {
+int run_check(const mds::Deck& deck) {
     std::println("{} slide(s){}{}  (layout: {})", deck.slides.size(), deck.title.empty() ? "" : " — ",
-                 ts::utf8_encode(deck.title), deck.layout);
+                 mds::utf8_encode(deck.title), deck.layout);
     for (std::size_t i = 0; i < deck.slides.size(); ++i) {
-        const ts::Slide& s = deck.slides[i];
+        const mds::Slide& s = deck.slides[i];
         std::println("  {:>3}. {:<40} transition={} animation={} steps={} theme={}{}", i + 1,
-                     ts::utf8_encode(s.title.empty() ? U"(untitled)" : s.title), s.settings.transition,
+                     mds::utf8_encode(s.title.empty() ? U"(untitled)" : s.title), s.settings.transition,
                      s.settings.animation, s.steps + 1, s.settings.theme,
                      s.settings.auto_step > 0.0 && s.steps > 0 ? std::format(" auto-step={}s", s.settings.auto_step)
                                                               : std::string{});
@@ -148,8 +148,8 @@ int run_check(const ts::Deck& deck) {
         }
         std::string names;
         for (int e = 1; e <= 16; ++e) {
-            if ((s.settings.effects & (1u << (e - 1))) != 0 && !ts::content_effect_name(e).empty()) {
-                names += (names.empty() ? "" : ",") + std::string(ts::content_effect_name(e));
+            if ((s.settings.effects & (1u << (e - 1))) != 0 && !mds::content_effect_name(e).empty()) {
+                names += (names.empty() ? "" : ",") + std::string(mds::content_effect_name(e));
             }
         }
         if (!names.empty()) {
@@ -168,35 +168,35 @@ int run_check(const ts::Deck& deck) {
     return deck.warnings.empty() ? 0 : 2;
 }
 
-// Path of telnetslides-view: next to this executable, else found on PATH.
+// Path of mdslides-view: next to this executable, else found on PATH.
 std::string viewer_path() {
     std::error_code ec;
     const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
     if (!ec) {
-        const std::filesystem::path candidate = self.parent_path() / "telnetslides-view";
+        const std::filesystem::path candidate = self.parent_path() / "mdslides-view";
         if (std::filesystem::exists(candidate, ec)) {
             return candidate.string();
         }
     }
-    return "telnetslides-view";
+    return "mdslides-view";
 }
 
-// Local preview: the backend serves viewers on loopback only (an ephemeral port), and the
-// viewer is started against it. Closing the viewer stops the backend.
-int run_local(ts::DeckSource& source, const Options& options) {
-    ts::ServerOptions server = options.server;
+// Local preview: the server serves viewers on loopback only (an ephemeral port), and the
+// viewer is started against it. Closing the viewer stops the server.
+int run_local(mds::DeckSource& source, const Options& options) {
+    mds::ServerOptions server = options.server;
     server.bind_address = "127.0.0.1";
     server.port = "0";
     std::atomic<int> bound_port{0};
     server.bound_port = &bound_port;
-    std::jthread backend(ts::run_server, std::ref(source), server, std::cref(g_shutdown));
+    std::jthread serving(mds::run_server, std::ref(source), server, std::cref(g_shutdown));
 
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (bound_port.load() == 0 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (bound_port.load() <= 0) {
-        std::println(stderr, "error: the backend did not start");
+        std::println(stderr, "error: the server did not start");
         g_shutdown.store(true);
         return 1;
     }
@@ -237,14 +237,14 @@ int main(int argc, char** argv) {
         return 64;
     }
 
-    ts::DeckSource source(options.file, options.still, options.text);
+    mds::DeckSource source(options.file, options.still, options.text);
     std::string error;
     if (!source.load(error)) {
         std::println(stderr, "error: {}", error);
         return 1;
     }
     std::uint64_t generation = 0;
-    const std::shared_ptr<const ts::Deck> deck = source.current(generation);
+    const std::shared_ptr<const mds::Deck> deck = source.current(generation);
 
     if (options.check) {
         return run_check(*deck);
@@ -254,10 +254,10 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, on_signal);
 
     for (const std::string& w : deck->warnings) {
-        ts::log_message("warning: " + w);
+        mds::log_message("warning: " + w);
     }
     if (options.local) {
         return run_local(source, options);
     }
-    return ts::run_server(source, options.server, g_shutdown);
+    return mds::run_server(source, options.server, g_shutdown);
 }

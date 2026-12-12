@@ -1,6 +1,6 @@
 #pragma once
 
-// 3D math shared by the backend (which plans camera and slide motion) and the GPU viewer (which
+// 3D math shared by the server (which plans camera and slide motion) and the viewer (which
 // plays it back). Both sides evaluate motions with exactly this code, so the server always knows
 // where the client's camera is and can start the next motion from there.
 //
@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 inline constexpr double kPi = 3.14159265358979323846;
 
@@ -231,4 +231,4 @@ private:
     std::vector<Motion> motions_;
 };
 
-}  // namespace ts
+}  // namespace mds

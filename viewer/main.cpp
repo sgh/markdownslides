@@ -1,4 +1,4 @@
-// telnetslides-view: thin GPU client for the telnetslides backend.
+// mdslides-view: the viewer of markdownslides. It draws what mdslides-server sends it.
 //
 // It knows nothing about decks or layouts. It reports its window size and zoom, forwards key
 // presses, and draws what the server sends: fonts, display lists, pictures, backgrounds, motion
@@ -51,11 +51,11 @@ struct Options {
 struct App {
     Options options;
     GLFWwindow* window = nullptr;
-    tsv::Connection connection;
-    tsv::Renderer renderer;
+    mdsv::Connection connection;
+    mdsv::Renderer renderer;
     std::set<std::uint16_t> layers;  // layers the server has sent
-    std::map<std::uint16_t, ts::Track> tracks;
-    ts::proto::ViewSize sent_view;
+    std::map<std::uint16_t, mds::Track> tracks;
+    mds::proto::ViewSize sent_view;
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     double last_frame_at = -1.0;   // when a frame was last swapped
     double last_applied_at = -1.0; // when a batch of messages from the server was last applied
@@ -91,9 +91,9 @@ struct App {
 
 void print_usage() {
     std::println(
-        "usage: telnetslides-view [options] [host [port]]\n"
+        "usage: mdslides-view [options] [host [port]]\n"
         "\n"
-        "GPU viewer for a telnetslides server (default localhost 2323).\n"
+        "Viewer for an mdslides-server (default localhost 2323).\n"
         "\n"
         "options:\n"
         "      --font-size N      text zoom, 18 = 100 % (default 18)\n"
@@ -111,7 +111,7 @@ void print_usage() {
         "      --stats            print frames per second and frame times (vsync off)\n"
         "  -h, --help             show this help\n"
         "\n"
-        "keys: as in the terminal, plus o / Tab for the 3D overview, Ctrl +/-/0 to zoom text,\n"
+        "keys: ? shows them on screen; o / Tab for the 3D overview, Ctrl +/-/0 to zoom text,\n"
         "F11 or Alt+Enter for full screen.");
 }
 
@@ -194,11 +194,11 @@ void frame_size(const App& app, int& w, int& h) {
     glfwGetFramebufferSize(app.window, &w, &h);
 }
 
-ts::proto::ViewSize current_view(const App& app) {
+mds::proto::ViewSize current_view(const App& app) {
     int w = 0;
     int h = 0;
     frame_size(app, w, h);
-    ts::proto::ViewSize v;
+    mds::proto::ViewSize v;
     // The zoom travels as the text size (18 = 100 %); the server scales its text by it.
     v.text_px = std::max(6, static_cast<int>(app.font_size * app.content_scale + 0.5));
     v.view_w = std::max(1, w);
@@ -206,11 +206,11 @@ ts::proto::ViewSize current_view(const App& app) {
     return v;
 }
 
-void send_key(App& app, ts::KeyCode code, char32_t ch = 0) {
-    ts::KeyEvent ev;
+void send_key(App& app, mds::KeyCode code, char32_t ch = 0) {
+    mds::KeyEvent ev;
     ev.code = code;
     ev.ch = ch;
-    app.connection.send(ts::proto::key(ev));
+    app.connection.send(mds::proto::key(ev));
 }
 
 bool load_font(App& app) {
@@ -228,25 +228,25 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     if (fw <= 0 || fh <= 0) {
         return false;
     }
-    std::vector<tsv::LayerInstance> instances;
+    std::vector<mdsv::LayerInstance> instances;
     for (const auto& [id, track] : app.tracks) {
-        if (id == ts::proto::kCameraTrack || app.layers.find(id) == app.layers.end()) {
+        if (id == mds::proto::kCameraTrack || app.layers.find(id) == app.layers.end()) {
             continue;
         }
-        tsv::LayerInstance inst;
+        mdsv::LayerInstance inst;
         inst.id = id;
         inst.pose = track.at(t);
         instances.push_back(inst);
     }
-    ts::Pose camera;
-    const auto cam = app.tracks.find(ts::proto::kCameraTrack);
+    mds::Pose camera;
+    const auto cam = app.tracks.find(mds::proto::kCameraTrack);
     if (cam != app.tracks.end()) {
         camera = cam->second.at(t);
     }
     // While the window changes size the slides are still laid out for the old one: the margin
     // shows the slide's background, never the space behind the slides.
     const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
-    app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, resizing);
+    app.renderer.draw(camera, std::move(instances), mds::proto::kHudLayer, fw, fh, t, resizing);
     return true;
 }
 
@@ -254,11 +254,11 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
 void send_keys(App& app, const std::string& keys) {
     for (char c : keys) {
         if (c == '\n') {
-            send_key(app, ts::KeyCode::Enter);
+            send_key(app, mds::KeyCode::Enter);
         } else if (c == '\x1b') {
-            send_key(app, ts::KeyCode::Escape);
+            send_key(app, mds::KeyCode::Escape);
         } else {
-            send_key(app, ts::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
+            send_key(app, mds::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
         }
     }
 }
@@ -268,14 +268,14 @@ void send_keys(App& app, const std::string& keys) {
 // Pong says it has all arrived. Returns the Ping's id.
 std::uint32_t export_show(App& app, int index, std::uint32_t last_ping) {
     if (index == 0) {
-        send_key(app, ts::KeyCode::Home);
-        send_key(app, ts::KeyCode::PageUp);
+        send_key(app, mds::KeyCode::Home);
+        send_key(app, mds::KeyCode::PageUp);
     } else {
-        send_key(app, ts::KeyCode::Escape);  // drops a half-typed slide number
+        send_key(app, mds::KeyCode::Escape);  // drops a half-typed slide number
         send_keys(app, std::to_string(index) + "\n");
-        send_key(app, ts::KeyCode::PageDown);
+        send_key(app, mds::KeyCode::PageDown);
     }
-    app.connection.send(ts::proto::ping(last_ping + 1));
+    app.connection.send(mds::proto::ping(last_ping + 1));
     return last_ping + 1;
 }
 
@@ -372,26 +372,26 @@ void on_key(GLFWwindow* window, int key, int /*scancode*/, int action, int mods)
             app.font_size = app.options.font_size;
             load_font(app);
         } else if (key == GLFW_KEY_C) {
-            send_key(app, ts::KeyCode::Interrupt);
+            send_key(app, mds::KeyCode::Interrupt);
         } else if (key == GLFW_KEY_L) {
-            send_key(app, ts::KeyCode::Char, U'\x0c');
+            send_key(app, mds::KeyCode::Char, U'\x0c');
         }
         return;
     }
     switch (key) {
-        case GLFW_KEY_RIGHT: send_key(app, ts::KeyCode::Right); break;
-        case GLFW_KEY_LEFT: send_key(app, ts::KeyCode::Left); break;
-        case GLFW_KEY_UP: send_key(app, ts::KeyCode::Up); break;
-        case GLFW_KEY_DOWN: send_key(app, ts::KeyCode::Down); break;
-        case GLFW_KEY_PAGE_UP: send_key(app, ts::KeyCode::PageUp); break;
-        case GLFW_KEY_PAGE_DOWN: send_key(app, ts::KeyCode::PageDown); break;
-        case GLFW_KEY_HOME: send_key(app, ts::KeyCode::Home); break;
-        case GLFW_KEY_END: send_key(app, ts::KeyCode::End); break;
+        case GLFW_KEY_RIGHT: send_key(app, mds::KeyCode::Right); break;
+        case GLFW_KEY_LEFT: send_key(app, mds::KeyCode::Left); break;
+        case GLFW_KEY_UP: send_key(app, mds::KeyCode::Up); break;
+        case GLFW_KEY_DOWN: send_key(app, mds::KeyCode::Down); break;
+        case GLFW_KEY_PAGE_UP: send_key(app, mds::KeyCode::PageUp); break;
+        case GLFW_KEY_PAGE_DOWN: send_key(app, mds::KeyCode::PageDown); break;
+        case GLFW_KEY_HOME: send_key(app, mds::KeyCode::Home); break;
+        case GLFW_KEY_END: send_key(app, mds::KeyCode::End); break;
         case GLFW_KEY_ENTER:
-        case GLFW_KEY_KP_ENTER: send_key(app, ts::KeyCode::Enter); break;
-        case GLFW_KEY_BACKSPACE: send_key(app, ts::KeyCode::Backspace); break;
-        case GLFW_KEY_ESCAPE: send_key(app, ts::KeyCode::Escape); break;
-        case GLFW_KEY_TAB: send_key(app, ts::KeyCode::Char, U'\t'); break;
+        case GLFW_KEY_KP_ENTER: send_key(app, mds::KeyCode::Enter); break;
+        case GLFW_KEY_BACKSPACE: send_key(app, mds::KeyCode::Backspace); break;
+        case GLFW_KEY_ESCAPE: send_key(app, mds::KeyCode::Escape); break;
+        case GLFW_KEY_TAB: send_key(app, mds::KeyCode::Char, U'\t'); break;
         default: break;
     }
 }
@@ -401,7 +401,7 @@ void on_char(GLFWwindow* window, unsigned int codepoint) {
     if (app.exporting) {
         return;
     }
-    send_key(app, ts::KeyCode::Char, static_cast<char32_t>(codepoint));
+    send_key(app, mds::KeyCode::Char, static_cast<char32_t>(codepoint));
 }
 
 void on_framebuffer_size(GLFWwindow* window, int /*w*/, int /*h*/) {
@@ -422,70 +422,70 @@ void on_refresh(GLFWwindow* window) {
 }
 
 // Applies one server message. Returns false if the connection should be dropped.
-bool apply_message(App& app, const tsv::Message& m) {
+bool apply_message(App& app, const mdsv::Message& m) {
     switch (m.type) {
-        case ts::proto::MsgType::Welcome: {
+        case mds::proto::MsgType::Welcome: {
             std::string title;
-            if (!ts::proto::parse_welcome(m.payload, title)) {
+            if (!mds::proto::parse_welcome(m.payload, title)) {
                 std::println(stderr, "server speaks a different protocol version");
                 return false;
             }
-            glfwSetWindowTitle(app.window, title.empty() ? "telnetslides" : title.c_str());
+            glfwSetWindowTitle(app.window, title.empty() ? "markdownslides" : title.c_str());
             return true;
         }
-        case ts::proto::MsgType::Reset:
+        case mds::proto::MsgType::Reset:
             app.layers.clear();
             app.tracks.clear();
             app.renderer.clear_layers();
             return true;
-        case ts::proto::MsgType::Reload: {
+        case mds::proto::MsgType::Reload: {
             app.relayout_pending = false;  // the new layout follows in this batch
-            ts::proto::ReloadSpec spec;
-            if (!ts::proto::parse_reload(m.payload, spec)) {
+            mds::proto::ReloadSpec spec;
+            if (!mds::proto::parse_reload(m.payload, spec)) {
                 std::println(stderr, "bad reload message from server");
                 return false;
             }
             // Keep everything on screen; the new content replaces it as it arrives.
             for (auto it = app.layers.begin(); it != app.layers.end();) {
-                it = (*it != ts::proto::kHudLayer && *it >= spec.slides) ? app.layers.erase(it) : std::next(it);
+                it = (*it != mds::proto::kHudLayer && *it >= spec.slides) ? app.layers.erase(it) : std::next(it);
             }
             for (auto it = app.tracks.begin(); it != app.tracks.end();) {
-                const bool slide = it->first != ts::proto::kHudLayer && it->first != ts::proto::kCameraTrack;
+                const bool slide = it->first != mds::proto::kHudLayer && it->first != mds::proto::kCameraTrack;
                 it = (slide && it->first >= spec.slides) ? app.tracks.erase(it) : std::next(it);
             }
             app.renderer.begin_reload(spec, app.now());
             return true;
         }
-        case ts::proto::MsgType::Forget: {
+        case mds::proto::MsgType::Forget: {
             std::vector<std::uint32_t> ids;
-            if (!ts::proto::parse_forget(m.payload, ids)) {
+            if (!mds::proto::parse_forget(m.payload, ids)) {
                 std::println(stderr, "bad forget message from server");
                 return false;
             }
             app.renderer.forget_bitmaps(ids);
             return true;
         }
-        case ts::proto::MsgType::Draw: {
+        case mds::proto::MsgType::Draw: {
             std::uint16_t id = 0;
-            ts::proto::DrawList list;
-            if (!ts::proto::parse_draw(m.payload, id, list)) {
+            mds::proto::DrawList list;
+            if (!mds::proto::parse_draw(m.payload, id, list)) {
                 std::println(stderr, "bad display list from server");
                 return false;
             }
             app.renderer.set_draw(id, std::move(list), app.now());
             app.layers.insert(id);
-            if (id != ts::proto::kHudLayer) {
+            if (id != mds::proto::kHudLayer) {
                 app.got_layer = true;
             }
             return true;
         }
-        case ts::proto::MsgType::Font: {
+        case mds::proto::MsgType::Font: {
             std::uint8_t id = 0;
             std::uint8_t flags = 0;
             std::string family;
             int index = 0;
             std::string bytes;
-            if (!ts::proto::parse_font(m.payload, id, flags, family, index, bytes)) {
+            if (!mds::proto::parse_font(m.payload, id, flags, family, index, bytes)) {
                 std::println(stderr, "bad font from server");
                 return false;
             }
@@ -500,74 +500,74 @@ bool apply_message(App& app, const tsv::Message& m) {
             // that uses them.
             return true;
         }
-        case ts::proto::MsgType::Transition: {
-            ts::proto::TransitionSpec spec;
-            if (!ts::proto::parse_transition(m.payload, spec)) {
+        case mds::proto::MsgType::Transition: {
+            mds::proto::TransitionSpec spec;
+            if (!mds::proto::parse_transition(m.payload, spec)) {
                 std::println(stderr, "bad transition from server");
                 return false;
             }
             app.renderer.start_transition(spec, app.now());
             return true;
         }
-        case ts::proto::MsgType::Stage: {
-            std::vector<ts::proto::TrackUpdate> updates;
-            if (!ts::proto::parse_stage(m.payload, updates)) {
+        case mds::proto::MsgType::Stage: {
+            std::vector<mds::proto::TrackUpdate> updates;
+            if (!mds::proto::parse_stage(m.payload, updates)) {
                 std::println(stderr, "bad stage message from server");
                 return false;
             }
             const double t = app.now();
-            for (ts::proto::TrackUpdate& u : updates) {
-                for (ts::Motion& motion : u.motions) {
+            for (mds::proto::TrackUpdate& u : updates) {
+                for (mds::Motion& motion : u.motions) {
                     motion.start += t;
                 }
                 app.tracks[u.id].set(u.motions, t);
             }
             return true;
         }
-        case ts::proto::MsgType::Bitmap: {
+        case mds::proto::MsgType::Bitmap: {
             std::uint32_t id = 0;
             int w = 0;
             int h = 0;
             std::vector<std::uint8_t> rgba;
-            if (!ts::proto::parse_bitmap(m.payload, id, w, h, rgba)) {
+            if (!mds::proto::parse_bitmap(m.payload, id, w, h, rgba)) {
                 std::println(stderr, "bad bitmap from server");
                 return false;
             }
             app.renderer.set_bitmap(id, w, h, rgba);
             return true;
         }
-        case ts::proto::MsgType::Graphics: {
+        case mds::proto::MsgType::Graphics: {
             std::uint16_t layer = 0;
-            std::vector<ts::proto::GraphicItem> items;
-            if (!ts::proto::parse_graphics(m.payload, layer, items)) {
+            std::vector<mds::proto::GraphicItem> items;
+            if (!mds::proto::parse_graphics(m.payload, layer, items)) {
                 std::println(stderr, "bad graphics from server");
                 return false;
             }
             app.renderer.set_graphics(layer, std::move(items));
             return true;
         }
-        case ts::proto::MsgType::Backdrop: {
+        case mds::proto::MsgType::Backdrop: {
             std::uint16_t layer = 0;
-            ts::proto::BackdropSpec spec;
-            if (!ts::proto::parse_backdrop(m.payload, layer, spec)) {
+            mds::proto::BackdropSpec spec;
+            if (!mds::proto::parse_backdrop(m.payload, layer, spec)) {
                 std::println(stderr, "bad backdrop from server");
                 return false;
             }
             app.renderer.set_backdrop(layer, spec);
             return true;
         }
-        case ts::proto::MsgType::Bye: app.bye = true; return true;
-        case ts::proto::MsgType::Sync: return true;
-        case ts::proto::MsgType::Pause: {
+        case mds::proto::MsgType::Bye: app.bye = true; return true;
+        case mds::proto::MsgType::Sync: return true;
+        case mds::proto::MsgType::Pause: {
             bool paused = false;
-            if (ts::proto::parse_pause(m.payload, paused)) {
+            if (mds::proto::parse_pause(m.payload, paused)) {
                 app.renderer.set_paused(paused, app.now());
             }
             return true;
         }
-        case ts::proto::MsgType::Pong: {
+        case mds::proto::MsgType::Pong: {
             std::uint32_t id = 0;
-            if (ts::proto::parse_ping_id(m.payload, id)) {
+            if (mds::proto::parse_ping_id(m.payload, id)) {
                 app.pong = id;
             }
             return true;
@@ -643,7 +643,7 @@ bool write_png(const std::string& path, int w, int h, const std::vector<std::uin
 int slide_count(const App& app) {
     int n = 0;
     for (const auto& [id, track] : app.tracks) {
-        n += (id != ts::proto::kHudLayer && id != ts::proto::kCameraTrack) ? 1 : 0;
+        n += (id != mds::proto::kHudLayer && id != mds::proto::kCameraTrack) ? 1 : 0;
     }
     return n;
 }
@@ -672,7 +672,7 @@ int run(App& app) {
         // An export draws off screen: its window only carries the GL context and is never shown.
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     }
-    app.window = glfwCreateWindow(o.width, o.height, "telnetslides", nullptr, nullptr);
+    app.window = glfwCreateWindow(o.width, o.height, "markdownslides", nullptr, nullptr);
     if (app.window == nullptr) {
         std::println(stderr, "cannot create an OpenGL 3.3 window");
         glfwTerminate();
@@ -725,7 +725,7 @@ int run(App& app) {
     }
 
     app.sent_view = current_view(app);
-    app.connection.send(ts::proto::hello(app.sent_view));
+    app.connection.send(mds::proto::hello(app.sent_view));
     app.view_sent = true;
     app.resize_at = -1.0;
     app.connection.start(wake_main_loop);
@@ -745,21 +745,21 @@ int run(App& app) {
     int stats_frames = 0;
     double stats_total = 0.0;
     double stats_worst = 0.0;
-    std::vector<tsv::Message> inbox;
-    std::vector<tsv::Message> batch;  // received, waiting for the Sync that completes its batch
+    std::vector<mdsv::Message> inbox;
+    std::vector<mdsv::Message> batch;  // received, waiting for the Sync that completes its batch
     double batch_since = -1.0;
     while (glfwWindowShouldClose(app.window) == GLFW_FALSE && !app.bye) {
         std::string error;
         inbox.clear();
         const bool open = app.connection.take(inbox, error);
-        for (tsv::Message& m : inbox) {
+        for (mdsv::Message& m : inbox) {
             batch.push_back(std::move(m));
         }
         // Apply whole batches only: a slide change (camera, content, transition) must land in
         // one frame. A batch still incomplete after a quarter of a second is applied anyway.
         std::size_t ready = 0;
         for (std::size_t i = 0; i < batch.size(); ++i) {
-            if (batch[i].type == ts::proto::MsgType::Sync) {
+            if (batch[i].type == mds::proto::MsgType::Sync) {
                 ready = i + 1;
             }
         }
@@ -793,12 +793,12 @@ int run(App& app) {
         const double t = app.now();
         if (app.resize_at >= 0.0 && t >= app.resize_at) {
             app.resize_at = -1.0;
-            const ts::proto::ViewSize v = current_view(app);
+            const mds::proto::ViewSize v = current_view(app);
             if (v.text_px != app.sent_view.text_px || v.view_w != app.sent_view.view_w ||
                 v.view_h != app.sent_view.view_h) {
                 app.sent_view = v;
                 app.relayout_pending = true;
-                app.connection.send(ts::proto::resize(v));
+                app.connection.send(mds::proto::resize(v));
             }
         }
         if ((!o.keys.empty() || o.resize_w > 0) && keys_sent_at < 0.0 && app.got_layer && t > o.keys_delay) {

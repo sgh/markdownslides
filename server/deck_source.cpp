@@ -5,7 +5,7 @@
 #include <format>
 #include <system_error>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -111,4 +111,4 @@ void DeckSource::poll() {
     ++generation_;
 }
 
-}  // namespace ts
+}  // namespace mds

@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -133,4 +133,4 @@ bool render_big_text(std::u32string_view text, std::vector<std::u32string>& rows
     return true;
 }
 
-}  // namespace ts
+}  // namespace mds

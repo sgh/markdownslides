@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // A run of inline-formatted text (result of parsing **bold**, *italic*, `code`, {red}...{/}).
 struct Span {
@@ -60,7 +60,7 @@ struct Block {
     Color color = kDefaultColor;
     double fps = 4.0;
     bool loop = true;
-    double speed = 8.0;   // marquee speed in columns per second; crawl: lines per second
+    double speed = 8.0;   // marquee speed in characters per second; crawl: lines per second
     double tilt = 60.0;   // crawl: how far the text plane leans back, in degrees
     // Image blocks: `text` holds the caption.
     std::string src;                     // path as written in the deck
@@ -114,12 +114,11 @@ struct SlideSettings {
     Color foreground = kUnsetColor;
     Color background = kUnsetColor;
     Color accent = kUnsetColor;
-    // Animated background (GPU viewers): an effect name (see is_backdrop_name), empty for none.
+    // Animated background: an effect name (see is_backdrop_name), empty for none.
     // Colours left unset come from the theme: base = background, then the accent colours.
-    // Terminals show a still gradient in the same colours.
     std::string backdrop;
     std::array<Color, 3> backdrop_colors{kUnsetColor, kUnsetColor, kUnsetColor};
-    // Content effects (GPU viewers): bit n set for content_effect_index() == n + 1.
+    // Content effects: bit n set for content_effect_index() == n + 1.
     std::uint16_t effects = 0;
     double effect_intensity = 1.0;
     double effect_speed = 1.0;
@@ -127,11 +126,10 @@ struct SlideSettings {
     // deck; keys bound with `bind:` change them while presenting.
     EffectParams fx_params = default_effect_params(0);
     std::vector<KeyBinding> bindings;
-    // Placement on the 3D stage (GPU viewers). position is in slide units (x: slide widths,
+    // Placement on the 3D stage. position is in slide units (x: slide widths,
     // y: slide heights, upwards, z: slide heights, towards the viewer) and replaces the deck
     // layout's position; rotation (degrees about x, y, z) is added to the layout's rotation.
-    // Text size on GPU viewers, relative to the viewer's font (1 = as is, 2 = twice as large).
-    // The slide is laid out on a correspondingly smaller cell grid. Terminals ignore it.
+    // Text size relative to the viewer's font (1 = as is, 2 = twice as large).
     double font_size = 1.0;
     bool has_position = false;
     std::array<double, 3> position{};
@@ -161,8 +159,8 @@ struct Deck {
     std::u32string author;
     SlideSettings defaults;
     std::string layout = "line";
-    std::string font = "sans-serif";      // GPU viewers: family for text
-    std::string code_font = "monospace";  // GPU viewers: family for code, art and tables of figures  // how slides are arranged on the 3D stage, see is_layout_name
+    std::string font = "sans-serif";      // family for text
+    std::string code_font = "monospace";  // family for code, art and tables of figures  // how slides are arranged on the 3D stage, see is_layout_name
     std::vector<Slide> slides;
     std::vector<std::string> warnings;
     std::vector<std::string> dependencies;  // image and theme files the deck uses (watched for live reload)
@@ -207,4 +205,4 @@ std::u32string plain_text(std::u32string_view text);
 // Accepts names (red, orange, ...), palette indices (#196) and truecolour (#ff8800).
 bool color_by_name(std::string_view name, Color& color);
 
-}  // namespace ts
+}  // namespace mds

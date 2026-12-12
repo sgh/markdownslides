@@ -12,7 +12,7 @@
 #include <map>
 #include <sstream>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -109,7 +109,7 @@ std::vector<std::u32string> split_lines(std::string_view source) {
             const std::size_t spaces = 4 - (cur.size() % 4);
             cur.append(spaces, U' ');
         } else if (c < 0x20 || (c >= 0x7F && c < 0xA0)) {
-            continue;  // strip control characters; they would corrupt client terminals
+            continue;  // strip control characters
         } else {
             cur.push_back(c);
         }
@@ -1002,7 +1002,7 @@ void BodyParser::apply_image_attr(Block& block, std::u32string_view token, std::
         return;
     }
     if (!ok) {
-        warn(line_index, std::format("invalid value '{}' for '{}' (use columns/rows like 40, or a percentage like 60%)",
+        warn(line_index, std::format("invalid value '{}' for '{}' (use characters/lines like 40, or a percentage like 60%)",
                                      value, key));
     }
 }
@@ -2075,4 +2075,4 @@ void load_deck_images(Deck& deck, const std::string& base_dir) {
     }
 }
 
-}  // namespace ts
+}  // namespace mds

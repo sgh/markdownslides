@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 enum Attr : std::uint8_t {
     kAttrBold = 1u << 0,
@@ -20,7 +20,7 @@ enum Attr : std::uint8_t {
     kAttrStrike = 1u << 6,
 };
 
-// Colour encoding: -1 = terminal default, 0..255 = xterm palette index,
+// Colour encoding: -1 = default (the theme decides), 0..255 = xterm palette index,
 // kRgbFlag | 0xRRGGBB = 24-bit truecolour.
 using Color = std::int32_t;
 inline constexpr Color kDefaultColor = -1;
@@ -36,7 +36,8 @@ constexpr bool is_rgb(Color c) noexcept {
 // The right half of a double-width character (emoji, CJK) is stored as a cell holding kWideTail.
 inline constexpr char32_t kWideTail = U'\0';
 
-// Terminal column width of a code point: 0 (combining / zero-width), 1, or 2 (wide / emoji).
+// Column width of a code point: 0 (combining / zero-width), 1, or 2 (wide / emoji). Code panels
+// and ASCII art are laid out in such columns.
 int char_width(char32_t cp) noexcept;
 
 // A cell style: colours (see Color) plus attributes.
@@ -64,4 +65,4 @@ std::string utf8_encode(std::u32string_view in);
 std::vector<Cell> text_to_cells(std::u32string_view text, Style style);
 void append_char_cells(std::vector<Cell>& out, char32_t ch, Style style);
 
-}  // namespace ts
+}  // namespace mds

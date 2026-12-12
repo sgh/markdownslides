@@ -6,7 +6,7 @@
 
 #include <zlib.h>
 
-namespace ts::proto {
+namespace mds::proto {
 
 namespace {
 
@@ -206,7 +206,7 @@ bool parse_key(std::string_view payload, KeyEvent& ev) {
     Reader r(payload);
     const std::uint32_t code = r.u8();
     const std::uint32_t ch = r.u32();
-    if (!r.ok() || code > static_cast<std::uint32_t>(KeyCode::Interrupt)) {  // SizeReport is internal
+    if (!r.ok() || code > static_cast<std::uint32_t>(KeyCode::Interrupt)) {
         return false;
     }
     ev = KeyEvent{};
@@ -719,4 +719,4 @@ bool parse_graphics(std::string_view payload, std::uint16_t& layer, std::vector<
     return r.ok() && r.remaining() == 0;
 }
 
-}  // namespace ts::proto
+}  // namespace mds::proto

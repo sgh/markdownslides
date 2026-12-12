@@ -11,7 +11,7 @@
 #include <memory>
 #include <string>
 
-namespace ts {
+namespace mds {
 
 // A change of slide, reported to front ends that stage slides in 3D.
 struct Navigation {
@@ -142,4 +142,4 @@ private:
     double toast_until_ = 0.0;
 };
 
-}  // namespace ts
+}  // namespace mds

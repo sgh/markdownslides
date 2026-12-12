@@ -9,7 +9,7 @@
 #include <cmath>
 #include <format>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -68,7 +68,7 @@ Palette palette_for(const Theme& th) {
     p.rule = to_rgb(th.rule.fg, soft);
     p.dim = to_rgb(th.footer.fg, soft);
     p.code_fg = to_rgb(th.code.fg, p.text);
-    // A code background equal to the slide's (or the terminal default) would vanish: tint it.
+    // A code background equal to the slide's (or the default) would vanish: tint it.
     const Color code_bg = th.code.bg;
     p.code_bg = (code_bg == th.base.bg || code_bg == kDefaultColor) ? mix(p.bg, p.text, 0.08)
                                                                     : to_rgb(code_bg, mix(p.bg, p.text, 0.08));
@@ -1564,4 +1564,4 @@ proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichVie
     return list;
 }
 
-}  // namespace ts
+}  // namespace mds

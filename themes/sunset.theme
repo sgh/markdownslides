@@ -1,6 +1,6 @@
 // sunset: warm cream on deep purple, orange and pink headings.
 // Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
-// (the terminal's own colour). See manual.md, "Custom themes".
+// (light grey for text, near-black for backgrounds). See manual.md, "Custom themes".
 
 text:            #ffecd6   // body text
 background:      #2b1033   // slide background

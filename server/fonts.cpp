@@ -6,7 +6,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -255,4 +255,4 @@ double FontSet::descender(int id) const {
     return f.face->descender < 0 ? static_cast<double>(-f.face->descender) / f.units_per_em : 0.2;
 }
 
-}  // namespace ts
+}  // namespace mds

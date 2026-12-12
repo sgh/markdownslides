@@ -13,7 +13,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace tsv {
+namespace mdsv {
 
 namespace {
 
@@ -142,7 +142,7 @@ void main() {
 }
 )";
 
-// Native graphics are drawn over a layer's cells in layer pixels (y down from the top edge).
+// Native graphics are drawn over a layer in layer pixels (y down from the top edge).
 constexpr const char* kRectVs = R"(#version 330 core
 layout(location = 0) in vec2 a_pos;
 uniform vec4 u_rect;   // x, y (from the top), width, height in layer pixels
@@ -348,10 +348,10 @@ Mat4 mul(const Mat4& a, const Mat4& b) {
     return r;
 }
 
-Mat4 rotation_matrix(const ts::Quat& q) {
-    const ts::Vec3 x = ts::rotate(q, {1, 0, 0});
-    const ts::Vec3 y = ts::rotate(q, {0, 1, 0});
-    const ts::Vec3 z = ts::rotate(q, {0, 0, 1});
+Mat4 rotation_matrix(const mds::Quat& q) {
+    const mds::Vec3 x = mds::rotate(q, {1, 0, 0});
+    const mds::Vec3 y = mds::rotate(q, {0, 1, 0});
+    const mds::Vec3 z = mds::rotate(q, {0, 0, 1});
     Mat4 r;
     r.m[0] = static_cast<float>(x.x);
     r.m[1] = static_cast<float>(x.y);
@@ -365,7 +365,7 @@ Mat4 rotation_matrix(const ts::Quat& q) {
     return r;
 }
 
-Mat4 model_matrix(const ts::Pose& p) {
+Mat4 model_matrix(const mds::Pose& p) {
     Mat4 r = rotation_matrix(p.rotation);
     for (int i = 0; i < 3; ++i) {
         r.m[i] *= static_cast<float>(p.width);
@@ -389,7 +389,7 @@ float distance_from_centre(const Mat4& mvp) {
 }
 
 // The colour a slide's background reads as: its backdrop's base colour, or its clear colour.
-void background_colour(const ts::proto::BackdropSpec& backdrop, std::uint32_t clear, float out[3]) {
+void background_colour(const mds::proto::BackdropSpec& backdrop, std::uint32_t clear, float out[3]) {
     if (backdrop.effect != 0) {
         for (int i = 0; i < 3; ++i) {
             out[i] = static_cast<float>(backdrop.rgb[0][i]) / 255.0f;
@@ -502,10 +502,10 @@ bool quad_on_screen(const Mat4& mvp) {
 
 // Inverse of the camera's rigid transform. Computed in double precision relative to the camera, so
 // large world coordinates do not cost precision near the slide being viewed.
-Mat4 view_matrix(const ts::Pose& cam) {
-    const ts::Quat inv = ts::conjugate(cam.rotation);
+Mat4 view_matrix(const mds::Pose& cam) {
+    const mds::Quat inv = mds::conjugate(cam.rotation);
     Mat4 r = rotation_matrix(inv);
-    const ts::Vec3 t = ts::rotate(inv, cam.position * -1.0);
+    const mds::Vec3 t = mds::rotate(inv, cam.position * -1.0);
     r.m[12] = static_cast<float>(t.x);
     r.m[13] = static_cast<float>(t.y);
     r.m[14] = static_cast<float>(t.z);
@@ -728,16 +728,16 @@ void Renderer::clear_layers() {
     bitmaps_.clear();
 }
 
-void Renderer::begin_reload(const ts::proto::ReloadSpec& spec, double now) {
+void Renderer::begin_reload(const mds::proto::ReloadSpec& spec, double now) {
     for (auto it = layers_.begin(); it != layers_.end();) {
-        if (it->first != ts::proto::kHudLayer && it->first >= spec.slides) {
+        if (it->first != mds::proto::kHudLayer && it->first >= spec.slides) {
             destroy_layer(it->second);
             transitions_.erase(it->first);
             it = layers_.erase(it);
             continue;
         }
         Layer& l = it->second;
-        l.fade_pending = it->first != ts::proto::kHudLayer && l.color_tex != 0 && spec.fade > 0.0f;
+        l.fade_pending = it->first != mds::proto::kHudLayer && l.color_tex != 0 && spec.fade > 0.0f;
         l.fade_ready = false;
         ++it;
     }
@@ -806,7 +806,7 @@ void Renderer::snapshot(Layer& layer) {
 // Content effects whose look changes over time (glass and shadow only follow the background).
 constexpr std::uint16_t kMovingEffects = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
 
-void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) {
+void Renderer::set_draw(std::uint16_t id, mds::proto::DrawList list, double now) {
     Layer& layer = layers_[id];
     if (layer.fade_pending) {
         layer.fade_pending = false;
@@ -824,16 +824,16 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
     layer.scrolling = false;
     layer.fx_moving = false;
     layer.fx_clocks.resize(layer.list.fx_groups.size());
-    for (const ts::proto::DrawOp& op : layer.list.ops) {
+    for (const mds::proto::DrawOp& op : layer.list.ops) {
         layer.crawling = layer.crawling || (op.crawl && layer.list.crawl_speed > 0.0f);
         layer.scrolling = layer.scrolling || op.marquee != 0;
         if (op.fx_group != 0 && op.fx_group <= layer.list.fx_groups.size()) {
-            const ts::proto::FxGroup& g = layer.list.fx_groups[op.fx_group - 1u];
+            const mds::proto::FxGroup& g = layer.list.fx_groups[op.fx_group - 1u];
             layer.fx_moving = layer.fx_moving || ((g.effects & kMovingEffects) != 0 && g.speed != 0.0f);
         }
         layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
-            const ts::proto::OpAnim& a = op.anim;
+            const mds::proto::OpAnim& a = op.anim;
             layer.anim_running = true;
             layer.anim_end = std::max({layer.anim_end, static_cast<double>(a.delay + a.duration),
                                        static_cast<double>(a.noise_until),
@@ -851,7 +851,7 @@ void Renderer::invalidate_layers() {
     }
 }
 
-void Renderer::start_transition(const ts::proto::TransitionSpec& spec, double now) {
+void Renderer::start_transition(const mds::proto::TransitionSpec& spec, double now) {
     transitions_[spec.to] = Transition{spec, now};
 }
 
@@ -890,10 +890,10 @@ void Renderer::set_paused(bool paused, double time) {
     }
     if (paused) {
         glide_at_ = glide_clock(time);
-        glide_rate_ = paused_before_ ? ts::resume_speed(time - resume_time_) : 1.0;
+        glide_rate_ = paused_before_ ? mds::resume_speed(time - resume_time_) : 1.0;
     } else {
         bool moving = false;
-        glide_rest_ = ts::paused_glide(glide_at_, time - pause_time_, glide_rate_, moving);
+        glide_rest_ = mds::paused_glide(glide_at_, time - pause_time_, glide_rate_, moving);
         paused_before_ = true;
     }
     paused_ = paused;
@@ -906,17 +906,17 @@ void Renderer::set_paused(bool paused, double time) {
         return;
     }
     pause_time_ = time;
-    pause_horizon_ = std::max(ts::kPauseRewindTime, ts::kPauseGlideTime);
+    pause_horizon_ = std::max(mds::kPauseRewindTime, mds::kPauseGlideTime);
     for (auto& entry : layers_) {
         Layer& l = entry.second;
         take_pause_snapshot(l);
         const Layer::PauseFrom& f = l.pause_from;
-        pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.ripple_t, kRipplePeriod, f.ripple_rate));
-        pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.shine_t, kShinePeriod, f.shine_rate));
+        pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.ripple_t, kRipplePeriod, f.ripple_rate));
+        pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.shine_t, kShinePeriod, f.shine_rate));
         for (std::size_t i = 0; i < f.sections.size() && i < f.section_rates.size(); ++i) {
-            pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.sections[i].ripple_t, kRipplePeriod,
+            pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.sections[i].ripple_t, kRipplePeriod,
                                                                          f.section_rates[i].ripple_t));
-            pause_horizon_ = std::max(pause_horizon_, ts::pause_duration(f.sections[i].shine_t, kShinePeriod,
+            pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.sections[i].shine_t, kShinePeriod,
                                                                          f.section_rates[i].shine_t));
         }
     }
@@ -937,20 +937,20 @@ void Renderer::take_pause_snapshot(Layer& layer) const {
     f.bg_rate = 0.0;
     f.cloud_rate = 0.0;
     if (layer.shown_valid) {
-        const ts::EffectParams& p = layer.shown.params;
+        const mds::EffectParams& p = layer.shown.params;
         // As fast as they run now (still picking up speed, if a pause has only just ended).
-        const double pickup = ts::resume_speed(last_draw_time_ - resume_time_);
-        f.bg_rate = p[ts::backdrop_slot(0)] * pickup;
-        f.cloud_rate = p[ts::backdrop_slot(4)] * pickup;
-        f.ripple_rate = layer.shown.fx_speed * p[ts::content_effect_slot(4, 2)];
-        f.shine_rate = layer.shown.fx_speed / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
+        const double pickup = mds::resume_speed(last_draw_time_ - resume_time_);
+        f.bg_rate = p[mds::backdrop_slot(0)] * pickup;
+        f.cloud_rate = p[mds::backdrop_slot(4)] * pickup;
+        f.ripple_rate = layer.shown.fx_speed * p[mds::content_effect_slot(4, 2)];
+        f.shine_rate = layer.shown.fx_speed / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
     }
     f.sections = layer.fx_clocks;
     f.section_rates.assign(layer.fx_clocks.size(), Layer::FxClock{});
     for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
-        const ts::proto::FxGroup& g = layer.list.fx_groups[i];
-        f.section_rates[i].ripple_t = g.speed * g.params[ts::content_effect_slot(4, 2)];
-        f.section_rates[i].shine_t = g.speed / std::max(0.01f, g.params[ts::content_effect_slot(3, 2)]);
+        const mds::proto::FxGroup& g = layer.list.fx_groups[i];
+        f.section_rates[i].ripple_t = g.speed * g.params[mds::content_effect_slot(4, 2)];
+        f.section_rates[i].shine_t = g.speed / std::max(0.01f, g.params[mds::content_effect_slot(3, 2)]);
     }
 }
 
@@ -970,53 +970,53 @@ void Renderer::settle_paused(Layer& layer) {
     const Layer::PauseFrom& f = layer.pause_from;
     const double since = std::max(0.0, last_draw_time_ - pause_time_);
     bool moving = false;
-    layer.bg_t = ts::paused_glide(f.bg_t, since, f.bg_rate, moving);
-    layer.cloud_t = ts::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
-    layer.fx_t = ts::paused_clock(f.fx_t, since, 0.0, 0.0, moving);
+    layer.bg_t = mds::paused_glide(f.bg_t, since, f.bg_rate, moving);
+    layer.cloud_t = mds::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
+    layer.fx_t = mds::paused_clock(f.fx_t, since, 0.0, 0.0, moving);
     layer.glitch_t = f.glitch_t;  // held: the glitch fades out instead (paused_params)
-    layer.ripple_t = ts::paused_clock(f.ripple_t, since, kRipplePeriod, f.ripple_rate, moving);
-    layer.shine_t = ts::paused_clock(f.shine_t, since, kShinePeriod, f.shine_rate, moving);
+    layer.ripple_t = mds::paused_clock(f.ripple_t, since, kRipplePeriod, f.ripple_rate, moving);
+    layer.shine_t = mds::paused_clock(f.shine_t, since, kShinePeriod, f.shine_rate, moving);
     if (layer.crawl_origin >= 0.0) {
-        layer.crawl_t = ts::paused_clock(f.crawl_t, since, 0.0, 0.0, moving);
+        layer.crawl_t = mds::paused_clock(f.crawl_t, since, 0.0, 0.0, moving);
     }
     for (std::size_t i = 0; i < layer.fx_clocks.size() && i < f.sections.size() && i < f.section_rates.size(); ++i) {
         Layer::FxClock& c = layer.fx_clocks[i];
         const Layer::FxClock& a = f.sections[i];
-        c.fx_t = ts::paused_clock(a.fx_t, since, 0.0, 0.0, moving);
+        c.fx_t = mds::paused_clock(a.fx_t, since, 0.0, 0.0, moving);
         c.glitch_t = a.glitch_t;
-        c.ripple_t = ts::paused_clock(a.ripple_t, since, kRipplePeriod, f.section_rates[i].ripple_t, moving);
-        c.shine_t = ts::paused_clock(a.shine_t, since, kShinePeriod, f.section_rates[i].shine_t, moving);
+        c.ripple_t = mds::paused_clock(a.ripple_t, since, kRipplePeriod, f.section_rates[i].ripple_t, moving);
+        c.shine_t = mds::paused_clock(a.shine_t, since, kShinePeriod, f.section_rates[i].shine_t, moving);
     }
     // Pulse beats and marquees slow to a stop in draw_list (glide_clock), and ripple and glitch
     // fade out (paused_params): redraw until all have arrived.
-    const bool fading = since < ts::kPauseRewindTime + 0.05 && layer.shown_valid && layer.shown.effects != 0;
+    const bool fading = since < mds::kPauseRewindTime + 0.05 && layer.shown_valid && layer.shown.effects != 0;
     if (moving || fading || (since < pause_horizon_ + 0.05 && (layer.pulsing || layer.scrolling))) {
         layer.dirty = true;
     }
 }
 
-ts::EffectParams Renderer::paused_params(const ts::EffectParams& params) const {
+mds::EffectParams Renderer::paused_params(const mds::EffectParams& params) const {
     const double since = last_draw_time_ - (paused_ ? pause_time_ : resume_time_);
-    const double u = std::clamp(since / ts::kPauseRewindTime, 0.0, 1.0);
+    const double u = std::clamp(since / mds::kPauseRewindTime, 0.0, 1.0);
     const double eased = u * u * (3.0 - 2.0 * u);
     const float k = static_cast<float>(paused_ ? 1.0 - eased : eased);
-    ts::EffectParams out = params;
-    out[static_cast<std::size_t>(ts::content_effect_slot(4, 0))] *= k;  // ripple.amplitude
-    out[static_cast<std::size_t>(ts::content_effect_slot(5, 0))] *= k;  // glitch.amount
+    mds::EffectParams out = params;
+    out[static_cast<std::size_t>(mds::content_effect_slot(4, 0))] *= k;  // ripple.amplitude
+    out[static_cast<std::size_t>(mds::content_effect_slot(5, 0))] *= k;  // glitch.amount
     return out;
 }
 
 double Renderer::glide_clock(double time) const {
     if (paused_) {
         bool moving = false;
-        return ts::paused_glide(glide_at_, time - pause_time_, glide_rate_, moving);
+        return mds::paused_glide(glide_at_, time - pause_time_, glide_rate_, moving);
     }
     if (!paused_before_) {
         return time;
     }
     // Picking up speed evenly over kPauseGlideTime, then at full speed.
     const double x = std::max(0.0, time - resume_time_);
-    const double d = ts::kPauseGlideTime;
+    const double d = mds::kPauseGlideTime;
     return glide_rest_ + (x < d ? x * x / (2.0 * d) : x - 0.5 * d);
 }
 
@@ -1027,14 +1027,14 @@ bool Renderer::animated(const Layer& layer) const {
     constexpr std::uint16_t kMoving = kMovingEffects;
     // Speeds below zero run backwards: only 0 stands still.
     const bool backdrop = layer.backdrop.effect != 0 &&
-                          (layer.backdrop.speed != 0.0f || layer.backdrop.params[ts::backdrop_slot(4)] != 0.0f);
+                          (layer.backdrop.speed != 0.0f || layer.backdrop.params[mds::backdrop_slot(4)] != 0.0f);
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
     return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling || layer.fx_moving;
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
     // The crawl's clock runs at crawl.speed, which glides to a new value like the others.
-    const float crawl_goal = layer.backdrop_set ? layer.backdrop.params[ts::kCrawlSlot] : 1.0f;
+    const float crawl_goal = layer.backdrop_set ? layer.backdrop.params[mds::kCrawlSlot] : 1.0f;
     layer.crawl_rate += (crawl_goal - layer.crawl_rate) * static_cast<float>(1.0 - std::exp(-dt / 0.08));
     if (std::abs(crawl_goal - layer.crawl_rate) <= 1e-4f) {
         layer.crawl_rate = crawl_goal;
@@ -1046,16 +1046,16 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     }
     // ::: effect sections: their own clocks, at their own speeds and properties.
     for (std::size_t i = 0; !paused_ && i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
-        const ts::proto::FxGroup& g = layer.list.fx_groups[i];
+        const mds::proto::FxGroup& g = layer.list.fx_groups[i];
         Layer::FxClock& c = layer.fx_clocks[i];
         const double fx = dt * g.speed;
         c.fx_t += fx;
-        c.ripple_t += fx * g.params[ts::content_effect_slot(4, 2)];
-        c.shine_t += fx / std::max(0.01f, g.params[ts::content_effect_slot(3, 2)]);
-        c.glitch_t += fx * g.params[ts::content_effect_slot(5, 1)];
+        c.ripple_t += fx * g.params[mds::content_effect_slot(4, 2)];
+        c.shine_t += fx / std::max(0.01f, g.params[mds::content_effect_slot(3, 2)]);
+        c.glitch_t += fx * g.params[mds::content_effect_slot(5, 1)];
     }
-    const ts::proto::BackdropSpec& target = layer.backdrop;
-    ts::proto::BackdropSpec& s = layer.shown;
+    const mds::proto::BackdropSpec& target = layer.backdrop;
+    mds::proto::BackdropSpec& s = layer.shown;
     if (target.effect == 0 && target.effects == 0) {
         layer.shown_valid = false;
         layer.easing = false;
@@ -1068,10 +1068,10 @@ void Renderer::advance_effects(Layer& layer, double dt) {
         layer.shown_valid = true;
         layer.easing = false;
     } else {
-        const ts::EffectParams goal = target.params;
+        const mds::EffectParams goal = target.params;
         const float goal_intensity = target.fx_intensity;
         const float goal_speed = target.fx_speed;
-        const ts::EffectParams from = s.params;
+        const mds::EffectParams from = s.params;
         const float from_intensity = s.fx_intensity;
         const float from_speed = s.fx_speed;
         s = target;  // colours and flags are taken as they are
@@ -1108,16 +1108,16 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     if (paused_) {
         return;  // the clocks were set by settle_paused
     }
-    const ts::EffectParams& p = s.params;
+    const mds::EffectParams& p = s.params;
     const double fx = dt * s.fx_speed;
     // After a pause the background gets up to speed again from where it stopped.
-    const double pickup = ts::resume_speed(last_draw_time_ - resume_time_);
-    layer.bg_t += dt * p[ts::backdrop_slot(0)] * pickup;
-    layer.cloud_t += dt * p[ts::backdrop_slot(4)] * pickup;
+    const double pickup = mds::resume_speed(last_draw_time_ - resume_time_);
+    layer.bg_t += dt * p[mds::backdrop_slot(0)] * pickup;
+    layer.cloud_t += dt * p[mds::backdrop_slot(4)] * pickup;
     layer.fx_t += fx;
-    layer.ripple_t += fx * p[ts::content_effect_slot(4, 2)];
-    layer.shine_t += fx / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
-    layer.glitch_t += fx * p[ts::content_effect_slot(5, 1)];
+    layer.ripple_t += fx * p[mds::content_effect_slot(4, 2)];
+    layer.shine_t += fx / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
+    layer.glitch_t += fx * p[mds::content_effect_slot(5, 1)];
 }
 
 bool Renderer::needs_animation(double time) const {
@@ -1214,7 +1214,7 @@ void unpack(std::uint32_t c, float out[4]) {
     out[3] = static_cast<float>(c >> 24) / 255.0f;
 }
 
-// One op's content animation at a moment of its timeline (see ts::proto::OpAnim).
+// One op's content animation at a moment of its timeline (see mds::proto::OpAnim).
 struct OpState {
     float dx = 0.0f;
     float dy = 0.0f;
@@ -1236,12 +1236,12 @@ float pulse_y(const OpState& st, float y) {
     return st.cy + (y - st.cy) * st.scale;
 }
 
-float ease_value(ts::proto::Ease ease, float e) {
-    if (ease == ts::proto::Ease::Out) {
+float ease_value(mds::proto::Ease ease, float e) {
+    if (ease == mds::proto::Ease::Out) {
         const float k = 1.0f - e;
         return 1.0f - k * k * k;
     }
-    if (ease == ts::proto::Ease::Bounce) {
+    if (ease == mds::proto::Ease::Bounce) {
         if (e < 1.0f / 2.75f) {
             return 7.5625f * e * e;
         }
@@ -1259,7 +1259,7 @@ float ease_value(ts::proto::Ease ease, float e) {
     return e;
 }
 
-void op_state(const ts::proto::OpAnim& a, double t, OpState& st) {
+void op_state(const mds::proto::OpAnim& a, double t, OpState& st) {
     const float tf = static_cast<float>(t);
     float e = 0.0f;
     if (a.duration > 0.0f) {
@@ -1407,7 +1407,7 @@ void push_rect_on_plane(std::vector<float>& v, const CrawlPlane& c, float x, flo
 
 }  // namespace
 
-bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op, float alpha, float width,
+bool Renderer::draw_crawl_op(std::vector<float>& v, const mds::proto::DrawOp& op, float alpha, float width,
                              float height, float top, float risen, float k, float far, float horizon) {
     // Every op of the crawl, laid out flat by the slide's layout like any other content, is
     // carried onto the plane corner by corner: text, its decorations, panels, pills, table rules.
@@ -1421,7 +1421,7 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
     c.horizon = horizon;
     c.alpha = alpha;
     c.res = render_scale_;
-    if (op.kind == ts::proto::OpKind::Rect) {
+    if (op.kind == mds::proto::OpKind::Rect) {
         push_rect_on_plane(v, c, op.x, op.y, op.w, op.h, op.radius, op.fill, op.stroke, op.stroke_w);
         return true;
     }
@@ -1457,16 +1457,16 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
                       (g.x + g.w + bd) * inv, (g.y + g.h + bd) * inv, op.color, 0, rect, g.color ? 2.0f : 1.0f);
     }
     const float th = std::max(1.0f, op.size * 0.06f);
-    if ((op.deco & ts::proto::kDecoUnderline) != 0) {
+    if ((op.deco & mds::proto::kDecoUnderline) != 0) {
         push_rect_on_plane(v, c, op.x, op.y + op.size * 0.12f, op.w, th, th * 0.5f, op.color, 0, 0.0f);
     }
-    if ((op.deco & ts::proto::kDecoStrike) != 0) {
+    if ((op.deco & mds::proto::kDecoStrike) != 0) {
         push_rect_on_plane(v, c, op.x, op.y - op.size * 0.3f, op.w, th, th * 0.5f, op.color, 0, 0.0f);
     }
     return true;
 }
 
-bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width,
+bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, std::size_t end, float width,
                          float height, double anim_t, double pulse_t, double crawl_t) {
     std::vector<float> v;
     end = std::min(end, list.ops.size());
@@ -1477,7 +1477,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     // Pulse groups: each swells around the centre of its bounds, all on one beat.
     std::vector<float> bounds;  // per group: min x, min y, max x, max y
     for (std::size_t k = begin; k < end; ++k) {
-        const ts::proto::DrawOp& op = list.ops[k];
+        const mds::proto::DrawOp& op = list.ops[k];
         if (op.pulse == 0) {
             continue;
         }
@@ -1490,7 +1490,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
                 bounds[i + 2] = bounds[i + 3] = -1e30f;
             }
         }
-        const bool text = op.kind == ts::proto::OpKind::Text;
+        const bool text = op.kind == mds::proto::OpKind::Text;
         const float top = text ? op.y - 0.85f * op.size : op.y;
         const float bottom = text ? op.y + 0.25f * op.size : op.y + op.h;
         bounds[g] = std::min(bounds[g], op.x);
@@ -1507,10 +1507,10 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     float crawl_top = 1e30f;
     float crawl_bottom = -1e30f;
     for (std::size_t k = begin; k < end; ++k) {
-        const ts::proto::DrawOp& op = list.ops[k];
+        const mds::proto::DrawOp& op = list.ops[k];
         if (op.crawl) {
-            crawl_top = std::min(crawl_top, op.kind == ts::proto::OpKind::Text ? op.y - op.size : op.y);
-            crawl_bottom = std::max(crawl_bottom, op.kind == ts::proto::OpKind::Text ? op.y : op.y + op.h);
+            crawl_top = std::min(crawl_top, op.kind == mds::proto::OpKind::Text ? op.y - op.size : op.y);
+            crawl_bottom = std::max(crawl_bottom, op.kind == mds::proto::OpKind::Text ? op.y : op.y + op.h);
         }
     }
     const float crawl_k = 2.0f * std::sin(std::clamp(list.crawl_tilt, 10.0f, 80.0f) * 0.0174533f) / std::max(1.0f, height);
@@ -1522,7 +1522,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         crawl_risen = std::fmod(crawl_risen, total);
     }
     for (std::size_t k = begin; k < end; ++k) {
-        const ts::proto::DrawOp& src = list.ops[k];
+        const mds::proto::DrawOp& src = list.ops[k];
         if (draw_group_ >= 0 && src.fx_group != draw_group_) {
             continue;  // another ::: effect section's (drawn in its own pass)
         }
@@ -1535,7 +1535,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         }
         if (src.marquee != 0 && src.marquee <= list.marquees.size()) {
             // Marquees scroll left, a whole period at a time, on the viewer's clock.
-            const ts::proto::Marquee& m = list.marquees[src.marquee - 1];
+            const mds::proto::Marquee& m = list.marquees[src.marquee - 1];
             st.dx -= static_cast<float>(
                 std::fmod(glide_clock(pulse_t) * static_cast<double>(m.speed), static_cast<double>(m.period)));
         }
@@ -1546,7 +1546,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             st.cy = 0.5f * (bounds[g + 1] + bounds[g + 3]);
             st.flash = std::max(st.flash, glow);
         }
-        const ts::proto::DrawOp& op = src;
+        const mds::proto::DrawOp& op = src;
         if (op.crawl) {
             if (!draw_crawl_op(v, op, st.alpha, width, height, crawl_top, crawl_risen, crawl_k, crawl_far,
                                crawl_horizon)) {
@@ -1554,7 +1554,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             }
             continue;
         }
-        if (op.kind == ts::proto::OpKind::Rect) {
+        if (op.kind == mds::proto::OpKind::Rect) {
             std::uint32_t fill = scale_alpha(op.fill, st.alpha);
             std::uint32_t stroke = scale_alpha(op.stroke, st.alpha);
             if (op.pulse != 0) {
@@ -1628,11 +1628,11 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         }
         // Decorations: thin bars under or through the run.
         const float th = std::max(1.0f, op.size * 0.06f);
-        if ((op.deco & ts::proto::kDecoUnderline) != 0) {
+        if ((op.deco & mds::proto::kDecoUnderline) != 0) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy + op.size * 0.12f), op.w * st.scale,
                       th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
-        if ((op.deco & ts::proto::kDecoStrike) != 0) {
+        if ((op.deco & mds::proto::kDecoStrike) != 0) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy - op.size * 0.3f), op.w * st.scale,
                       th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
@@ -1716,7 +1716,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glBindFramebuffer(GL_FRAMEBUFFER, layer.fbo);
         glViewport(0, 0, w, h);
         const GLuint p = compose_program_;
-        const ts::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
+        const mds::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
         glUseProgram(p);
         float clear[4];
         unpack(layer.list.clear, clear);
@@ -1738,7 +1738,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1f(loc(p, "u_intensity"), bd.params[2]);
         glUniform1i(loc(p, "u_fx"), bd.effects);
         glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
-        const ts::EffectParams shown_params = paused_params(bd.params);
+        const mds::EffectParams shown_params = paused_params(bd.params);
         glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(shown_params.size()), shown_params.data());
         glUniform1i(loc(p, "u_content"), 0);
         glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
@@ -1755,9 +1755,9 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
             glUniform1i(loc(p, "u_under_mode"), 1);
             glUniform1i(loc(p, "u_under"), 1);
             for (std::size_t g = 0; g < layer.list.fx_groups.size(); ++g) {
-                const ts::proto::FxGroup& fg = layer.list.fx_groups[g];
+                const mds::proto::FxGroup& fg = layer.list.fx_groups[g];
                 bool used = false;
-                for (const ts::proto::DrawOp& op : layer.list.ops) {
+                for (const mds::proto::DrawOp& op : layer.list.ops) {
                     used = used || op.fx_group == g + 1;
                 }
                 if (!used) {
@@ -1788,7 +1788,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(clock.glitch_t));
                 glUniform1i(loc(p, "u_fx"), fg.effects);
                 glUniform1f(loc(p, "u_fx_intensity"), fg.intensity);
-                const ts::EffectParams section_params = paused_params(fg.params);
+                const mds::EffectParams section_params = paused_params(fg.params);
                 glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(section_params.size()), section_params.data());
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, layer.color_tex);
@@ -1825,7 +1825,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     layer.dirty = false;
 }
 
-void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances, std::uint16_t hud_id, int fb_w,
+void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instances, std::uint16_t hud_id, int fb_w,
                     int fb_h, double time, bool resizing) {
     const double aspect = static_cast<double>(fb_w) / std::max(1, fb_h);
     const double fov = camera.height > 0.01 ? camera.height : 0.7;
@@ -2024,9 +2024,9 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glUseProgram(sky_program_);
-    const ts::Vec3 right = ts::rotate(camera.rotation, {1, 0, 0});
-    const ts::Vec3 up = ts::rotate(camera.rotation, {0, 1, 0});
-    const ts::Vec3 forward = ts::rotate(camera.rotation, {0, 0, -1});
+    const mds::Vec3 right = mds::rotate(camera.rotation, {1, 0, 0});
+    const mds::Vec3 up = mds::rotate(camera.rotation, {0, 1, 0});
+    const mds::Vec3 forward = mds::rotate(camera.rotation, {0, 0, -1});
     glUniform3f(loc(sky_program_, "u_right"), static_cast<float>(right.x), static_cast<float>(right.y), static_cast<float>(right.z));
     glUniform3f(loc(sky_program_, "u_up"), static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z));
     glUniform3f(loc(sky_program_, "u_forward"), static_cast<float>(forward.x), static_cast<float>(forward.y),
@@ -2040,7 +2040,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     // Back to front, so fading slides blend over whatever is behind them.
     std::vector<std::pair<double, std::size_t>> order;
     for (std::size_t i = 0; i < instances.size(); ++i) {
-        order.emplace_back(ts::length(instances[i].pose.position - camera.position), i);
+        order.emplace_back(mds::length(instances[i].pose.position - camera.position), i);
     }
     std::sort(order.begin(), order.end());
     std::reverse(order.begin(), order.end());
@@ -2094,7 +2094,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
             // Reload: the old picture fades out over the new one.
             const double p = (time - it->second.fade_start) / std::max(0.01f, reload_fade_);
             if (p < 1.0 && it->second.snap_tex != 0) {
-                trans = static_cast<int>(ts::proto::FlatTransition::Fade);
+                trans = static_cast<int>(mds::proto::FlatTransition::Fade);
                 glUniform1f(loc(qp, "u_p"), static_cast<float>(std::max(0.0, p)));
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, it->second.snap_tex);
@@ -2153,9 +2153,9 @@ void Renderer::set_bitmap(std::uint32_t id, int width, int height, const std::ve
     // Only layers showing this bitmap change (bitmaps normally arrive before their layers).
     for (auto& entry : layers_) {
         bool uses = false;
-        for (const ts::proto::GraphicItem& g : entry.second.graphics) {
+        for (const mds::proto::GraphicItem& g : entry.second.graphics) {
             uses = uses || g.bitmap == id;
-            for (const ts::proto::ShapeInstance& sh : g.shapes) {
+            for (const mds::proto::ShapeInstance& sh : g.shapes) {
                 uses = uses || sh.bitmap == id;
             }
         }
@@ -2165,14 +2165,14 @@ void Renderer::set_bitmap(std::uint32_t id, int width, int height, const std::ve
     }
 }
 
-void Renderer::set_backdrop(std::uint16_t id, const ts::proto::BackdropSpec& spec) {
+void Renderer::set_backdrop(std::uint16_t id, const mds::proto::BackdropSpec& spec) {
     Layer& layer = layers_[id];
     layer.backdrop = spec;
     layer.backdrop_set = true;
     layer.dirty = true;
 }
 
-void Renderer::set_graphics(std::uint16_t id, std::vector<ts::proto::GraphicItem> items) {
+void Renderer::set_graphics(std::uint16_t id, std::vector<mds::proto::GraphicItem> items) {
     Layer& layer = layers_[id];
     layer.graphics = std::move(items);
     layer.dirty = true;
@@ -2185,7 +2185,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
     glEnable(GL_BLEND);
     glBindVertexArray(quad_vao_);
     glActiveTexture(GL_TEXTURE0);
-    for (const ts::proto::GraphicItem& g : layer.graphics) {
+    for (const mds::proto::GraphicItem& g : layer.graphics) {
         // The area in layer pixels, and the picture fitted into it with its own proportions.
         const float ax = g.x * 1.0f;
         const float ay = g.y * 1.0f;
@@ -2193,7 +2193,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         const float ah = g.h * 1.0f;
         float pw = 0.0f;
         float ph = 0.0f;
-        if (g.kind == ts::proto::GraphicKind::Image) {
+        if (g.kind == mds::proto::GraphicKind::Image) {
             const auto bm = bitmaps_.find(g.bitmap);
             if (bm == bitmaps_.end()) {
                 continue;
@@ -2213,7 +2213,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         const float fx = ax + (aw - fw) * 0.5f;
         const float fy = ay + (ah - fh) * 0.5f;
 
-        if (g.kind == ts::proto::GraphicKind::Image) {
+        if (g.kind == mds::proto::GraphicKind::Image) {
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glUseProgram(picture_program_);
             glUniform2f(loc(picture_program_, "u_layer"), width, height);
@@ -2247,7 +2247,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         glUniform2f(loc(p, "u_layer"), width, height);
         glUniform3f(loc(p, "u_map"), fx, fy, k);
         glUniform1i(loc(p, "u_bitmap"), 0);
-        for (const ts::proto::ShapeInstance& s : g.shapes) {
+        for (const mds::proto::ShapeInstance& s : g.shapes) {
             // Screen area the shape can touch: its bounds, within its clip and the scene frame.
             const float x0 = std::max({s.bounds[0], s.clip[0], 0.0f});
             const float y0 = std::max({s.bounds[1], s.clip[1], -overflow});
@@ -2305,4 +2305,4 @@ void Renderer::read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) c
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
-}  // namespace tsv
+}  // namespace mdsv

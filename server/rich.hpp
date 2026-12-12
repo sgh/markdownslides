@@ -10,9 +10,9 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
-// Slide layout for GPU viewers: real fonts, measured in pixels, and vector shapes in place of
+// Slide layout: real fonts, measured in pixels, and vector shapes in place of
 // box-drawing characters. The result is a display list the viewer draws as it is.
 struct RichView {
     double width = 1280.0;  // layer size in pixels (the viewer's window)
@@ -50,4 +50,4 @@ proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichVie
                                     const std::vector<std::u32string_view>& help, std::u32string_view prompt,
                                     FontSet& fonts);
 
-}  // namespace ts
+}  // namespace mds

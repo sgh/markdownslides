@@ -9,11 +9,11 @@
 struct FT_LibraryRec_;
 struct FT_FaceRec_;
 
-namespace ts {
+namespace mds {
 
 enum class FontRole { Sans = 0, Mono = 1 };
 
-// The fonts a GPU viewer's slides are laid out with. Text is measured here with FreeType, and the
+// The fonts a viewer's slides are laid out with. Text is measured here with FreeType, and the
 // same font files are sent to the viewer, so what it draws matches the layout exactly.
 //
 // Ids 0..7 are the main faces: role * 4 + (bold ? 1 : 0) + (italic ? 2 : 0). Fallback faces for
@@ -74,4 +74,4 @@ private:
     std::unordered_map<char32_t, int> fallback_by_char_;
 };
 
-}  // namespace ts
+}  // namespace mds

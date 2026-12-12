@@ -4,7 +4,7 @@
 #include <mutex>
 #include <print>
 
-namespace ts {
+namespace mds {
 
 namespace {
 std::mutex g_log_mutex;
@@ -20,4 +20,4 @@ void log_message(std::string_view message) {
     std::println(stderr, "[{}] {}", stamp, message);
 }
 
-}  // namespace ts
+}  // namespace mds

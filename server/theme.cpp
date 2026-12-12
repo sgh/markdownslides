@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -92,11 +92,11 @@ bool theme_line(std::string_view line, std::string& key, std::string& value) {
 std::string config_theme_dir() {
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
     if (xdg != nullptr && xdg[0] != '\0') {
-        return (std::filesystem::path(xdg) / "telnetslides" / "themes").string();
+        return (std::filesystem::path(xdg) / "markdownslides" / "themes").string();
     }
     const char* home = std::getenv("HOME");
     if (home != nullptr && home[0] != '\0') {
-        return (std::filesystem::path(home) / ".config" / "telnetslides" / "themes").string();
+        return (std::filesystem::path(home) / ".config" / "markdownslides" / "themes").string();
     }
     return {};
 }
@@ -262,4 +262,4 @@ bool load_theme(const std::string& name, const std::string& deck_dir, ThemeColor
     return true;
 }
 
-}  // namespace ts
+}  // namespace mds

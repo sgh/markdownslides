@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // A decoded picture (straight, non-premultiplied RGBA, 8 bits per channel), or an SVG rendered at
 // the size it is shown at; sent to the viewer as a bitmap.
@@ -49,4 +49,4 @@ private:
     mutable std::vector<RasterEntry> rasters_;
 };
 
-}  // namespace ts
+}  // namespace mds

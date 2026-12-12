@@ -1,4 +1,4 @@
-// Shader effects for the GPU viewer (telnetslides-view / telnetslides --local).
+// Shader effects: run it with mdslides-server --local effects.md.
 //
 //   background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]
 //       gradient aurora plasma waves stars bokeh grid clouds
@@ -7,15 +7,15 @@
 //   bind: LETTER PROPERTY STEP   STEP: +N or *N; the lowercase letter applies it,
 //                                the capital letter undoes it
 //
-// Every effect has properties (telnetslides --help lists them), e.g. glow.radius or
+// Every effect has properties (mdslides-server --help lists them), e.g. glow.radius or
 // aurora.height. Set them in the deck, or bind letters to change them live: on every slide
 // below, a / A raise and lower the first property, b / B the second, and v / V change the
 // background's speed everywhere. Press ? to see a slide's keys.
 //
 // Backgrounds are drawn behind the slide; effects run in a fragment shader over the slide's own
-// text and shapes, so they follow exactly what is on it. Terminals show a still gradient.
+// text and shapes, so they follow exactly what is on it.
 title: Shader effects
-author: telnetslides
+author: markdownslides
 theme: night
 layout: helix
 transition: fly
@@ -168,7 +168,7 @@ Wrap a word or a phrase: `{pulse}hot{/}` makes {pulse}{gold}this{/}{/} beat.
 > `::: pulse` … `:::` wraps whole blocks: this quote and its code pulse as one
 
 ```sh
-telnetslides --local effects.md
+mdslides-server --local effects.md
 ```
 :::
 ---
@@ -179,11 +179,11 @@ bind: c stars.clouds *1.5
 bind: s crawl.speed *1.5
 
 ::: crawl speed=1.2 color=gold loop=true
-# Episode GPU
+# Episode MD
 
 ## A NEW RENDERER
 
-The slides have left the terminal. Every glyph, panel and picture is now drawn by a fragment shader, crisp at any size.
+The slides are written in Markdown. Every glyph, panel and picture is drawn by a fragment shader, crisp at any size.
 
 A crawl is a `::: crawl` section around ordinary content: headings, paragraphs, lists, tables and code, laid out as usual and then sent into the distance.
 
@@ -201,7 +201,7 @@ background: gradient
 transition: fade
 animation: typewriter
 
-## Also new on the GPU
+## Also on the GPU
 
 - **real typography**: proportional fonts, kerning, emoji 🚀
 - *flat transitions* run on the GPU: wipes, slides, dissolve, iris, blinds, matrix

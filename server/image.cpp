@@ -2,7 +2,7 @@
 
 #include <stb/stb_image.h>
 
-#if TS_HAVE_SVG
+#if MDS_HAVE_SVG
 #include <cairo.h>
 #include <librsvg/rsvg.h>
 #endif
@@ -15,14 +15,14 @@
 #include <iterator>
 #include <memory>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
-// Bitmaps are shrunk to at most this many pixels per side on load: GPU viewers show them at
+// Bitmaps are shrunk to at most this many pixels per side on load: viewers show them at
 // full resolution, so keep enough for a 4K screen.
 constexpr int kMaxStoredSide = 4096;
-// Raster made for layout and terminal viewers from an SVG's intrinsic size.
+// Raster made for layout from an SVG's intrinsic size.
 constexpr int kMaxSvgBaseSide = 1024;
 constexpr int kMaxSvgRenderSide = 8192;
 constexpr std::size_t kMaxCacheEntries = 8;
@@ -86,7 +86,7 @@ bool looks_like_svg(const std::string& path, const std::vector<char>& data) {
 
 }  // namespace
 
-#if TS_HAVE_SVG
+#if MDS_HAVE_SVG
 namespace {
 
 // Renders an SVG document into a w x h straight-RGBA buffer.
@@ -144,7 +144,7 @@ bool rasterize_svg(const std::string& svg, int w, int h, std::vector<std::uint8_
 #endif
 
 bool Image::load_svg(const std::string& data, std::string& error) {
-#if TS_HAVE_SVG
+#if MDS_HAVE_SVG
     GError* gerr = nullptr;
     RsvgHandle* handle =
         rsvg_handle_new_from_data(reinterpret_cast<const guint8*>(data.data()), static_cast<gsize>(data.size()), &gerr);
@@ -193,7 +193,7 @@ bool Image::load_svg(const std::string& data, std::string& error) {
 }
 
 bool Image::render_vector(int w, int h, std::vector<std::uint8_t>& rgba) const {
-#if TS_HAVE_SVG
+#if MDS_HAVE_SVG
     if (svg_.empty() || w < 1 || h < 1 || w > kMaxSvgRenderSide || h > kMaxSvgRenderSide) {
         return false;
     }
@@ -265,4 +265,4 @@ bool Image::load(const std::string& path, std::string& error) {
     return true;
 }
 
-}  // namespace ts
+}  // namespace mds

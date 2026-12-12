@@ -3,13 +3,13 @@
 // Pausing (the p key): animations come to rest. One that repeats runs on at its own speed to the
 // end of its cycle (its start); one that does not (a crawl) eases its clock back to zero; a
 // background, marquees, pulse beats and scenes slow down and stop where they are (paused_glide);
-// the GPU viewer fades ripple and glitch out. The server applies this to what
-// it animates (frame animations, scenes), the GPU viewer to its own clocks.
+// the viewer fades ripple and glitch out. The server applies this to what it animates (frame
+// animations, scenes), the viewer to its own clocks.
 
 #include <algorithm>
 #include <cmath>
 
-namespace ts {
+namespace mds {
 
 // How long a clock without a cycle takes to rewind to zero.
 inline constexpr double kPauseRewindTime = 1.0;
@@ -76,4 +76,4 @@ inline double resume_speed(double since) {
     return std::clamp(since / kPauseGlideTime, 0.0, 1.0);
 }
 
-}  // namespace ts
+}  // namespace mds

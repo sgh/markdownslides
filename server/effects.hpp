@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace ts {
+namespace mds {
 
 enum class TransitionKind {
     None,
@@ -61,4 +61,4 @@ bool is_3d_transition(TransitionKind kind);
 bool is_one_way_transition(TransitionKind kind);
 // How long a transition takes when the deck does not say (seconds): some need longer to be seen.
 double default_transition_time(TransitionKind kind, double fallback);
-}  // namespace ts
+}  // namespace mds

@@ -1,12 +1,11 @@
-# telnetslides: the slide format
+# markdownslides: the slide format
 
 Everything needed to write a deck: the file layout, every setting and its values, all
 transitions, animations, themes, backgrounds, shader effects and their properties, blocks,
 inline formatting, images and animated scenes.
 
-Most of it works in both places a deck is shown: in a **terminal** (over telnet) and in the
-**GPU viewer** (`telnetslides-view`). Features marked *GPU viewer* only show there; a terminal
-ignores them or shows a simpler version.
+A deck is served by `mdslides-server` and shown by `mdslides-view`; see the
+[README](README.md) for running them.
 
 Contents:
 
@@ -83,8 +82,8 @@ Footnotes and HTML tags are shown as written. [examples/plain.md](examples/plain
 a file.
 
 **Live reload.** The server checks the deck and its images once a second. Edits appear in
-every connected viewer at once, on the same slide. In the GPU viewer a changed slide
-crossfades to its new version.
+every connected viewer at once, on the same slide. A changed slide crossfades to its new
+version.
 
 ---
 
@@ -105,7 +104,7 @@ header only. Values are case-insensitive.
 | `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6) | both |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
 | `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
-| `effect` (`effects`) | *GPU viewer:* [shader effects](#7-shader-effects), or `none` | none | both |
+| `effect` (`effects`) | [shader effects](#7-shader-effects), or `none` | none | both |
 | `bind` | `LETTER PROPERTY STEP` ([key bindings](#key-bindings)); repeat for more letters | | both |
 | `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` text and `::: pulse` sections. Period 0.1–30 s, amount 0–5 (1 = grows 6 %) | `1.2 1` | both |
 | `align` | `block` (a centred group of left-aligned text), `center` (`centre`), `left` | `block` | both |
@@ -113,12 +112,12 @@ header only. Values are case-insensitive.
 | `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
 | `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
 | `auto-step` | `true` (0.5 s apart), seconds (0.1–60; `0` is off), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
-| `font-size` (`text-size`) | *GPU viewer:* text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
-| `font` | *GPU viewer:* font family for text (a Fontconfig name) | `sans-serif` | deck |
-| `code-font` | *GPU viewer:* font family for code, tables of figures and ASCII art | `monospace` | deck |
-| `layout` | *GPU viewer:* how slides are placed in 3D: `line` `grid` `circle` `helix` `stack` `scatter` | `line` | deck |
-| `position` | *GPU viewer:* `x, y, z` in slide widths/heights; overrides the layout | | slide |
-| `rotation` | *GPU viewer:* `x, y, z` in degrees | `0, 0, 0` | slide |
+| `font-size` (`text-size`) | text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
+| `font` | font family for text (a Fontconfig name) | `sans-serif` | deck |
+| `code-font` | font family for code, tables of figures and ASCII art | `monospace` | deck |
+| `layout` | how slides are placed in 3D: `line` `grid` `circle` `helix` `stack` `scatter` | `line` | deck |
+| `position` | `x, y, z` in slide widths/heights; overrides the layout | | slide |
+| `rotation` | `x, y, z` in degrees | `0, 0, 0` | slide |
 
 Booleans accept `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0`. An invalid value is reported
 as a warning (see `--check`), and the setting keeps its previous value.
@@ -132,20 +131,19 @@ transition in reverse: an iris that opened closes again, so going back retraces 
 
 ### Flat transitions
 
-These blend the old slide into the new one. In the GPU viewer they are shaders; terminals
-show a character-cell version of each.
+These blend the old slide into the new one, as shaders.
 
 | Name | What happens |
 |---|---|
 | `none` (`cut`) | the new slide replaces the old one at once |
 | `wipe-left` `wipe-right` `wipe-up` `wipe-down` | an edge sweeps across in that direction, uncovering the new slide |
 | `slide-left` `slide-right` `slide-up` `slide-down` | the new slide pushes the old one out in that direction |
-| `dissolve` | the new slide appears pixel by pixel (cell by cell in a terminal) in random order |
+| `dissolve` | the new slide appears pixel by pixel in random order |
 | `fade` | the old slide fades out and the new one fades in |
 | `blinds` | horizontal slats turn to show the new slide |
 | `iris` | a circle opens from the centre |
 | `matrix` | digital rain: falling columns of glyphs uncover the new slide |
-| `explode` (`explosion`) | the old slide cracks into shards that are blown apart, spinning and fading, over the new one. A terminal scatters its characters. Takes 2 s by default |
+| `explode` (`explosion`) | the old slide cracks into shards that are blown apart, spinning and fading, over the new one. Takes 2 s by default |
 | `melt` | the old slide slides down in columns that start one after another, so its edge ripples like running paint. Takes 1.6 s by default |
 | `zoom-in` | the old slide rushes towards you, blurred, uncovering the new one |
 | `zoom-out` | the new slide comes in from larger and settles into place |
@@ -158,17 +156,16 @@ transitions.
 
 ### 3D transitions
 
-*GPU viewer:* every slide has a place in space (see [The 3D stage](#15-the-3d-stage)), and these
-move the camera between them. Going back flies the same way in reverse. Terminals show the
-flat transition in the last column.
+Every slide has a place in space (see [The 3D stage](#15-the-3d-stage)), and these move the
+camera between them. Going back flies the same way in reverse.
 
-| Name | In the GPU viewer | In a terminal |
-|---|---|---|
-| `fly` | a curved flight with a lift | `slide-left` |
-| `zoom` | pulls far back, then dives in | `iris` |
-| `cube` | the next slide sits on a cube face, and the camera orbits 90° to it | `slide-left` |
-| `flip` | the next slide is on the back of this one, and the camera orbits 180° | `blinds` |
-| `fall` | the old slide tips towards the viewer about its bottom edge and fades | `wipe-down` |
+| Name | What happens |
+|---|---|
+| `fly` | a curved flight with a lift |
+| `zoom` | pulls far back, then dives in |
+| `cube` | the next slide sits on a cube face, and the camera orbits 90° to it |
+| `flip` | the next slide is on the back of this one, and the camera orbits 180° |
+| `fall` | the old slide tips towards the viewer about its bottom edge and fades |
 
 With a flat transition (or `none`), the camera cuts to the next slide and the shader blends the two.
 
@@ -180,8 +177,8 @@ key press during a transition cuts straight to the target slide.
 ## 4. Text animations
 
 `animation:` animates the slide's content after it arrives, and again on each build step for
-the newly revealed content. `animation-speed: 2` plays it twice as fast. In the GPU viewer the
-animations move individual glyphs; terminals play a character-cell version.
+the newly revealed content. `animation-speed: 2` plays it twice as fast. The animations move
+individual glyphs.
 
 | Name | What happens |
 |---|---|
@@ -203,14 +200,14 @@ A theme sets the text, background, heading, bullet, accent, code and art colours
 
 | Theme | Look |
 |---|---|
-| `default` | the terminal's own foreground and background, with blue headings |
+| `default` | light grey on near-black, with blue headings |
 | `matrix` | green on black |
 | `amber` | amber on black, like an old monitor |
 | `ocean` | light cyan on deep blue |
 | `paper` | dark text on light cream |
 | `night` | light text on dark grey, violet and pink headings |
 | `sunset` | warm cream on deep purple, orange and pink headings |
-| `mono` | no colours at all: the terminal's defaults |
+| `mono` | no colours: light grey on near-black throughout |
 
 `foreground:`, `accent:` and `background:` override single colours of the theme.
 
@@ -242,12 +239,12 @@ code-background: #1a1a2e
 | `code-background` | code blocks and inline code |
 | `art` | `::: art` blocks |
 
-Values are [colours](#colours) or `default` (the terminal's own colour). `//` starts a comment.
+Values are [colours](#colours) or `default` (light grey for text, near-black for backgrounds). `//` starts a comment.
 
 `theme: NAME` looks for the theme in this order:
 
 1. `themes/NAME.theme` in the deck's folder
-2. `NAME.theme` in `~/.config/telnetslides/themes/` (or `$XDG_CONFIG_HOME/telnetslides/themes/`)
+2. `NAME.theme` in `~/.config/markdownslides/themes/` (or `$XDG_CONFIG_HOME/markdownslides/themes/`)
 3. the built-in themes
 
 `theme: path/to/file.theme` uses that file (relative to the deck). A file with a built-in
@@ -269,8 +266,7 @@ Anywhere a colour is expected (settings, `{…}` tags, `color=` parameters):
 
 ## 6. Animated backgrounds
 
-*GPU viewer.* Instead of a colour, `background:` can name an animated background. Terminals show
-a still gradient in its colours.
+Instead of a colour, `background:` can name an animated background.
 
 ```text
 background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I] [PROPERTY=V]
@@ -312,7 +308,7 @@ Properties can be written short (`height=0.1`) or in full (`aurora.height=0.1`,
 
 ## 7. Shader effects
 
-*GPU viewer.* `effect:` puts shader effects over the slide's **content** (text, shapes,
+`effect:` puts shader effects over the slide's **content** (text, shapes,
 pictures). The background is not affected, and neither is the footer: the progress bar, title
 and page counter stay on top and still.
 
@@ -393,11 +389,11 @@ in `background:`. Values outside the range make the setting invalid.
 | `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
-`telnetslides --help` also lists every property.
+`mdslides-server --help` also lists every property.
 
 ### Key bindings
 
-*GPU viewer.* `bind:` lets a letter change a property live while presenting:
+`bind:` lets a letter change a property live while presenting:
 
 ```text
 bind: LETTER PROPERTY STEP
@@ -430,7 +426,7 @@ bind: s crawl.speed *1.5          // the ::: crawl rises faster (s) or slower (S
 
 | Syntax | Result |
 |---|---|
-| `# Title` | a huge heading in block letters (bold text if it does not fit) |
+| `# Title` | title: the largest heading, with an accent bar under it |
 | `## Heading`, `### Sub` | headings |
 | `- item`, `* item`, `+ item` | bullets; indent by 2 spaces to nest |
 | `1. item` | numbered list |
@@ -488,7 +484,7 @@ The content beats as one: it swells a little and brightens, again and again, at 
 
 ### Effect sections
 
-*GPU viewer.* The content inside gets shader effects of its own. The header takes the same words
+The content inside gets shader effects of its own. The header takes the same words
 as `effect:`.
 
 ```text
@@ -528,8 +524,8 @@ It is a period of slides...
   in a column of its own, then projected onto the plane. Pictures are left out.
 - It takes no room among the slide's other blocks, so it is usually alone on its slide, over
   a dark or `stars` background.
-- *GPU viewer:* it runs at full frame rate. It starts when its slide comes into view and starts
-  over when you come back. Terminals show the content flat.
+- It runs at full frame rate. It starts when its slide comes into view and starts over when you
+  come back. With `--still` the content is shown flat.
 - To change its speed while presenting, bind a key to `crawl.speed` (a multiplier of `speed=`,
   0–10; 0 stops it): `bind: s crawl.speed *1.5`. The change glides, without a jump.
 
@@ -581,7 +577,7 @@ The lines are joined into one line of text that scrolls across the screen. `::: 
 
 | Parameter | Default | Range |
 |---|---|---|
-| `speed=` | 8 | columns per second, above 0, up to 500 |
+| `speed=` | 8 | characters per second, above 0, up to 500 |
 | `color=` | accent | a colour |
 
 ### Box
@@ -609,15 +605,16 @@ A framed callout with an optional title. `::: note` and `::: callout` are the sa
 | `[text](url)`, `<https://...>` | a link: the text (or the address) underlined; the URL is not shown |
 | `{red}text{/}` | a [colour](#colours): name, `{#ff8800}` or `{#208}` |
 | `{b}` `{i}` `{u}` | bold, italic, underline (`{bold}` `{italic}` `{underline}` also work) |
-| `{dim}` `{blink}` `{rev}` | dim, blink, reverse video (`{reverse}`) |
+| `{dim}` `{rev}` | dim, reverse video (`{reverse}`) |
 | `{rainbow}text{/}` | each character in another colour of the rainbow |
-| `{pulse}text{/}` | *GPU viewer:* the text beats at the slide's `pulse:` rate |
+| `{pulse}text{/}` | the text beats at the slide's `pulse:` rate |
 | `{/}` | closes the most recent tag; tags nest |
 | `\*` | a literal formatting character |
 
-**Emoji and wide characters.** Emoji and CJK text take two terminal columns and are laid out
-accordingly. Variation selectors, zero-width joiners and skin-tone modifiers are dropped, so
-ZWJ sequences show as their individual emoji.
+**Emoji and other scripts.** Characters the deck's fonts lack (emoji, CJK, symbols) come from
+fallback fonts that Fontconfig finds, in colour for colour emoji fonts. Variation selectors,
+zero-width joiners and skin-tone modifiers are dropped, so ZWJ sequences show as their
+individual emoji.
 
 ---
 
@@ -631,13 +628,12 @@ ZWJ sequences show as their individual emoji.
 
 - **Formats:** PNG, JPEG, GIF (first frame), BMP and SVG. Paths are relative to the deck file.
 - **Size:** by default an image fits the content width and the height left by the rest of
-  the slide. `{width=N}` / `{height=N}` take columns/rows (1–1000) or a percentage of the
-  content area (`60%`). With either set, the image is scaled to that size, keeping its aspect ratio.
+  the slide. `{width=N}` / `{height=N}` take characters / lines of body text (1–1000) or a
+  percentage of the content area (`60%`). With either set, the image is scaled to that size,
+  keeping its aspect ratio. Without them a bitmap is never enlarged beyond its own size.
 - **Captions** are shown in small italics under the image.
-- *GPU viewer:* images are drawn at full resolution. SVG is rasterised at exactly the size
-  shown, so it stays sharp.
-- *Terminal:* images are drawn with half-block characters, two pixels per cell, so logos,
-  diagrams and large shapes work best. Transparency is blended onto the theme background.
+- Images are drawn at full resolution. SVG is rasterised at exactly the size shown, so it
+  stays sharp. Transparency shows the slide behind.
 - A missing file shows a placeholder and a warning. Image files are watched for live reload.
 
 ---
@@ -711,7 +707,7 @@ Any shape, combined freely. Positive rotation is clockwise.
 
 ## 15. The 3D stage
 
-*GPU viewer.* Every slide has a place in space, and changing slides moves the camera
+Every slide has a place in space, and changing slides moves the camera
 (with a cut, or a [3D transition](#3d-transitions)).
 
 | `layout:` (deck header) | Arrangement |
@@ -751,24 +747,22 @@ follows it along the row, so the slides stay large enough to read.
 
 | Command | What it does |
 |---|---|
-| `telnetslides --check deck.md` | parses the deck, lists the slides with their settings, and prints every warning (with line numbers) |
-| `telnetslides --text deck.md` | serve only text, tables and colours (see below) |
-| `telnetslides --still deck.md` | serve the deck with no motion at all (see below) |
-| `telnetslides --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn off screen by the GPU viewer at exactly that size |
-| `telnetslides --local deck.md` | serves the deck on this machine only and opens the GPU viewer |
-| `telnetslides --help` | every transition, animation, theme, layout, background, effect and property name |
+| `mdslides-server --check deck.md` | parses the deck, lists the slides with their settings, and prints every warning (with line numbers) |
+| `mdslides-server --text deck.md` | serve only text, tables and colours (see below) |
+| `mdslides-server --still deck.md` | serve the deck with no motion at all (see below) |
+| `mdslides-server --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn off screen by the viewer at exactly that size |
+| `mdslides-server --local deck.md` | serves the deck on this machine only and opens the viewer |
+| `mdslides-server --help` | every transition, animation, theme, layout, background, effect and property name |
 
 **`--text`** shows only the text, tables and colours of a deck: every slide renders as usual, as
 with `--still`, but pictures, frame animations, scenes, background effects and shader effects
 (effect sections and pulses included) are left out; the theme's colours stay. Headings, lists, tables, code, quotes, boxes
-and ASCII art stay as they are. It works in the viewer and in terminals, and combines with
-`--local` and `--export`.
+and ASCII art stay as they are. It combines with `--local` and `--export`.
 
 **`--still`** takes every motion out of a deck. Slides cut, with no transitions and no text
 animations; backgrounds, effects, pulses, scenes, frame animations and marquees stand still;
 `auto-step` is off (build steps still work with the keys); a crawl's content is shown flat, as
-ordinary content. It works for telnet and the GPU viewer alike, and with `--local`. `--export`
-uses it too.
+ordinary content. It works with `--local` too, and `--export` uses it.
 
 ### Presenting
 
@@ -783,9 +777,9 @@ uses it too.
 | `r` / `Ctrl-L` | redraw |
 | `?` | help, including the slide's key bindings |
 | `q` / `Ctrl-C` | quit |
-| `o` / `Tab` | *GPU viewer:* 3D overview of the deck: arrows select a slide, `Enter` goes to it, `Esc` back |
-| `Ctrl +` / `Ctrl -` / `Ctrl 0` | *GPU viewer:* text zoom |
-| `F11` / `Alt+Enter` | *GPU viewer:* full screen (the mouse cursor hides after a second without movement) |
+| `o` / `Tab` | 3D overview of the deck: arrows select a slide, `Enter` goes to it, `Esc` back |
+| `Ctrl +` / `Ctrl -` / `Ctrl 0` | text zoom |
+| `F11` / `Alt+Enter` | full screen (the mouse cursor hides after a second without movement) |
 
 
 **Pause.** `p` brings every animation to rest, smoothly, and holds it there until `p` again:

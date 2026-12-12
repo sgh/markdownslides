@@ -11,7 +11,7 @@
 
 #include <array>
 
-namespace ts {
+namespace mds {
 
 inline constexpr int kParamsPerEffect = 4;
 inline constexpr int kBackdropCount = 8;
@@ -31,4 +31,4 @@ constexpr int content_effect_slot(int effect, int k) {
     return kParamsPerEffect * effect + k;
 }
 
-}  // namespace ts
+}  // namespace mds

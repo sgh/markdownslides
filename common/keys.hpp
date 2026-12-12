@@ -1,9 +1,8 @@
 #pragma once
 
-// Keys as the viewer sends them to the server (protocol Key messages) and the telnet input
-// decoder produces them.
+// Keys as the viewer sends them to the server (protocol Key messages).
 
-namespace ts {
+namespace mds {
 
 enum class KeyCode {
     Char,
@@ -19,14 +18,11 @@ enum class KeyCode {
     PageUp,
     PageDown,
     Interrupt,
-    SizeReport,  // cursor position report: a = rows, b = columns
 };
 
 struct KeyEvent {
     KeyCode code = KeyCode::Char;
     char32_t ch = 0;
-    int a = 0;
-    int b = 0;
 };
 
-}  // namespace ts
+}  // namespace mds

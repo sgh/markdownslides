@@ -1,6 +1,6 @@
 // night: light text on dark grey, violet and pink headings.
 // Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
-// (the terminal's own colour). See manual.md, "Custom themes".
+// (light grey for text, near-black for backgrounds). See manual.md, "Custom themes".
 
 text:            #253      // body text
 background:      #235      // slide background

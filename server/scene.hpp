@@ -8,10 +8,10 @@
 #include <string_view>
 #include <vector>
 
-namespace ts {
+namespace mds {
 
 // A small vector drawing with continuously animated shapes (`::: scene` blocks). Coordinates
-// are in scene pixels; the scene is scaled to fit the slide and drawn with half-block cells,
+// are in scene pixels; the scene is scaled to fit the slide, and the viewer draws its shapes
 // anti-aliased by supersampling.
 
 struct Rgba {
@@ -134,7 +134,7 @@ struct ElementPose {
     double t = 0.0;  // the element's own clock (belt marks)
 };
 
-// Poses of every drawable element at time t (unquantised: GPU viewers animate smoothly).
+// Poses of every drawable element at time t (unquantised: viewers animate smoothly).
 std::vector<ElementPose> pose_scene(const Scene& scene, double t);
 // The colours an element is drawn with: main, and secondary (wheel hub, gear hole, belt marks;
 // alpha 0 = see-through). `ink` is the theme's text colour, used when no colour is given.
@@ -143,4 +143,4 @@ Rgba element_color2(const SceneElement& e, Rgba ink);
 
 std::string scene_shape_names();
 
-}  // namespace ts
+}  // namespace mds

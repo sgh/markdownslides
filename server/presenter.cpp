@@ -7,7 +7,7 @@
 #include <cmath>
 #include <format>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -526,4 +526,4 @@ bool Presenter::take_repaint() {
     return r;
 }
 
-}  // namespace ts
+}  // namespace mds

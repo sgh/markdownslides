@@ -1,5 +1,5 @@
 // Deck header: settings here are defaults for every slide.
-title: Telnet Slides
+title: markdownslides
 author: a demo deck
 theme: default
 transition: slide-left
@@ -10,9 +10,9 @@ transition-time: 1.4
 animation: glow
 footer: false
 
-# Telnet Slides
+# markdownslides
 
-{gray}ASCII presentations, served over a TCP port{/}
+{gray}slides written in Markdown, served to a GPU viewer{/}
 
 {dim}press{/} {b}→{/} {dim}or{/} {b}space{/} {dim}to continue,{/} {b}?{/} {dim}for help{/}
 ---
@@ -20,10 +20,11 @@ animation: typewriter
 
 ## What is this? 🤔
 
-A slideshow server written in **C++23**. Point any telnet client at it:
+A slideshow server written in **C++23**. Point the viewer at it:
 
 ```sh
-telnet localhost 2323
+mdslides-server demo.md
+mdslides-view localhost
 ```
 
 Every viewer gets their own session, with *transitions*, *animations*
@@ -64,13 +65,13 @@ animation: lines
 
 | Thing     | Emoji      | Notes                  |
 |-----------|------------|------------------------|
-| Rocket    | 🚀         | double-width cell      |
+| Rocket    | 🚀         | a colour emoji font    |
 | Weather   | ☀️ 🌧️ ⛄    | variation selectors ok |
-| CJK       | 日本語     | also two columns wide  |
+| CJK       | 日本語     | from a fallback font   |
 | Danish    | æ ø å      | narrow, as usual       |
 
-Wide glyphs survive wrapping, transitions and animations without
-breaking the layout. 🎉
+Fallback fonts are found per character, and every glyph takes part
+in wrapping, transitions and animations. 🎉
 ---
 transition: iris
 animation: rain
@@ -83,7 +84,7 @@ theme: matrix
 
 int main() {
     // Highlighting for keywords, strings, numbers and comments
-    std::println("Hello, {}!", "telnet");
+    std::println("Hello, {}!", "slides");
     return 0;
 }
 ```
@@ -139,9 +140,9 @@ theme: night
 
 ## Images 🖼️
 
-![sunset.png, drawn with half-block characters](sunset.png){height=60%}
+![sunset.png, drawn at full resolution](sunset.png){height=60%}
 
-PNG, JPEG, GIF and BMP. Two pixels per character cell, full colour.
+PNG, JPEG, GIF and BMP, and SVG sharp at any size.
 ---
 transition: wipe-right
 theme: night

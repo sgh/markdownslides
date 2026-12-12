@@ -96,36 +96,36 @@ int main(int argc, char** argv) {
     if (slide < 1 || file.empty()) {
         return usage();
     }
-    ts::Deck deck;
+    mds::Deck deck;
     std::string error;
-    if (!ts::load_deck_file(file, deck, error)) {
+    if (!mds::load_deck_file(file, deck, error)) {
         std::println(stderr, "error: {}", error);
         return 1;
     }
     if (text) {
-        ts::make_text(deck);
+        mds::make_text(deck);
     } else if (still) {
-        ts::make_still(deck);
+        mds::make_still(deck);
     }
     const int index = slide - 1;
     if (index >= static_cast<int>(deck.slides.size())) {
         std::println(stderr, "error: the deck has only {} slide(s)", deck.slides.size());
         return 1;
     }
-    ts::FontSet fonts;
+    mds::FontSet fonts;
     if (!fonts.init(deck.font, deck.code_font, error)) {
         std::println(stderr, "error: {}", error);
         return 1;
     }
-    ts::RichView view;
+    mds::RichView view;
     view.width = width;
     view.height = height;
-    const ts::RichOutput out = ts::render_rich(deck, index, view, deck.slides[static_cast<std::size_t>(index)].steps,
-                                               at, ts::RichAnimation{}, fonts);
+    const mds::RichOutput out = mds::render_rich(deck, index, view, deck.slides[static_cast<std::size_t>(index)].steps,
+                                               at, mds::RichAnimation{}, fonts);
 
     std::vector<Item> items;
-    for (const ts::proto::DrawOp& op : out.list.ops) {
-        if (op.kind != ts::proto::OpKind::Text || op.text.empty()) {
+    for (const mds::proto::DrawOp& op : out.list.ops) {
+        if (op.kind != mds::proto::OpKind::Text || op.text.empty()) {
             continue;
         }
         Item it;
@@ -133,15 +133,15 @@ int main(int argc, char** argv) {
         it.x = op.x;
         it.size = op.size;
         it.right = op.x + op.w;
-        it.text = (colors ? "{" + hex(op.color) + "}" : std::string()) + ts::utf8_encode(op.text);
+        it.text = (colors ? "{" + hex(op.color) + "}" : std::string()) + mds::utf8_encode(op.text);
         items.push_back(std::move(it));
     }
-    for (const ts::Graphic& g : out.graphics) {
+    for (const mds::Graphic& g : out.graphics) {
         Item it;
         it.y = std::round(g.y + g.h);
         it.x = g.x;
         it.right = g.x + g.w;
-        it.text = g.kind == ts::Graphic::Kind::Scene ? "[scene]" : "[image]";
+        it.text = g.kind == mds::Graphic::Kind::Scene ? "[scene]" : "[image]";
         items.push_back(std::move(it));
     }
     std::sort(items.begin(), items.end(), item_before);

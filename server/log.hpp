@@ -2,9 +2,9 @@
 
 #include <string_view>
 
-namespace ts {
+namespace mds {
 
 // Thread-safe, timestamped log line on stderr.
 void log_message(std::string_view message);
 
-}  // namespace ts
+}  // namespace mds

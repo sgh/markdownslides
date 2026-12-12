@@ -4,7 +4,7 @@
 #include <cmath>
 #include <format>
 
-namespace ts {
+namespace mds {
 
 namespace {
 
@@ -282,7 +282,7 @@ bool backdrop_for(const SlideSettings& settings, Backdrop& out) {
     const Theme th = theme_for(settings);
     out.effect = effect;
     out.key = th.base.bg;
-    // Unset colours: the theme's background (a dark grey for the terminal default) and its two
+    // Unset colours: the theme's background (a dark grey for `default`) and its two
     // heading colours.
     const std::array<int, 3> base = resolve_rgb(th.base.bg, {19, 20, 26});
     out.colors[0] = resolve_rgb(settings.backdrop_colors[0], base);
@@ -294,4 +294,4 @@ bool backdrop_for(const SlideSettings& settings, Backdrop& out) {
     return true;
 }
 
-}  // namespace ts
+}  // namespace mds
