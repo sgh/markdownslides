@@ -541,32 +541,26 @@ void main() {
             c = vec4(hit.rgb + c.rgb * (1.0 - hit.a) + flash * c.a, hit.a + c.a * (1.0 - hit.a));
         } else if (u_trans == 16 || u_trans == 17) {
             // Zoom in (16): the old slide rushes towards the viewer, blurred along its motion,
-            // and fades; the new one grows into place from a little smaller. Zoom out (17): the
-            // old one shrinks away, the new one comes in from larger. Outside a shrunken slide
-            // there is the dark of the stage.
+            // and fades; the new one is there at full size behind it, its zoom blur settling.
+            // Zoom out (17) is the same backwards: the new slide comes in from larger and settles,
+            // the old one blurs and fades in place. Neither is ever smaller than the window, so
+            // no stage shows around them.
             bool zin = u_trans == 16;
-            float so = zin ? 1.0 + 1.6 * p : 1.0 - 0.45 * p;
-            float sn = zin ? 0.82 + 0.18 * p : 1.45 - 0.45 * p;
-            float blur = zin ? 0.10 * p : 0.10 * (1.0 - p);  // how far the zoom smears, at most
+            float so = zin ? 1.0 + 1.6 * p : 1.0;
+            float sn = zin ? 1.0 : 1.0 + 1.6 * (1.0 - p);
+            float bo = zin ? 0.10 * p : 0.06 * p;                  // how far each smears, at most
+            float bn = zin ? 0.06 * (1.0 - p) : 0.10 * (1.0 - p);
             vec2 d = uv - 0.5;
             vec4 olds = vec4(0.0);
             vec4 news = vec4(0.0);
             for (int i = 0; i < 8; ++i) {
                 float k = float(i) / 7.0;
-                vec2 qo = 0.5 + d / (so * (1.0 + (zin ? blur : 0.0) * k));
-                vec2 qn = 0.5 + d / (sn * (1.0 + (zin ? 0.0 : blur) * k));
-                float ino = step(0.0, qo.x) * step(qo.x, 1.0) * step(0.0, qo.y) * step(qo.y, 1.0);
-                float inn = step(0.0, qn.x) * step(qn.x, 1.0) * step(0.0, qn.y) * step(qn.y, 1.0);
-                olds += texture(u_from, qo) * ino;
-                news += texture(u_tex, qn) * inn;
+                olds += texture(u_from, 0.5 + d / (so * (1.0 + bo * k)));
+                news += texture(u_tex, 0.5 + d / (sn * (1.0 + bn * k)));
             }
             olds /= 8.0;
             news /= 8.0;
-            float fade_old = 1.0 - smoothstep(0.15, 0.7, p);
-            float fade_new = smoothstep(0.25, 0.85, p);
-            vec4 back = vec4(0.02, 0.02, 0.03, 1.0);
-            vec4 base = mix(back, news, fade_new * news.a);
-            c = mix(base, olds, fade_old * olds.a);
+            c = mix(news, olds, 1.0 - smoothstep(0.15, 0.75, p));
             c.a = 1.0;
         } else if (u_trans == 15) {
             // Melt: the old slide slides down in thin columns, each starting a little after its

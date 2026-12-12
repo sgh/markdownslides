@@ -182,7 +182,7 @@ Unless the slide itself sets `transition-time`, an explosion takes 2 seconds and
 | Transition | In the viewer | In a terminal |
 |---|---|---|
 | `none` | the camera cuts to the next slide | as usual |
-| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint; `zoom-in` sends the old slide rushing towards you, blurred, as the new one grows into place, and `zoom-out` shrinks the old one away as the new one comes in from larger) | as usual |
+| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint; `zoom-in` sends the old slide rushing towards you, blurred, uncovering the new one, and `zoom-out` brings the new one in from larger, settling into place) | as usual |
 | `fly` | a curved flight with a lift | `slide-left` |
 | `zoom` | pulls far back, then dives in | `iris` |
 | `cube` | the next slide sits on a cube face and the camera orbits 90° to it | `slide-left` |

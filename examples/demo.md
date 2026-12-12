@@ -213,10 +213,10 @@ theme: ocean
 ## Zoom 🔍
 
 This slide arrived with **zoom-in**: the last one rushed past you,
-blurred, while this one grew into place.
+blurred, uncovering this one.
 
 - `transition: zoom-in` in a slide's header
-- `transition: zoom-out` shrinks the old slide away instead
+- `transition: zoom-out` brings the new slide in from larger instead
 - going back plays it in reverse: a zoom-in becomes a zoom-out
 ---
 transition: random

@@ -225,15 +225,15 @@ Canvas transition_melt(const Canvas& from, const Canvas& to, double p, std::uint
     return out;
 }
 
-// Zoom in: the old slide grows towards the viewer and fades, the new one grows into place from a
-// little smaller; zoom out: the old one shrinks away, the new one comes in from larger.
+// Zoom in: the old slide grows towards the viewer, then the new one is there; zoom out: the new
+// one comes in from larger and settles. Neither is ever smaller than the screen.
 Canvas transition_zoom(bool in, const Canvas& from, const Canvas& to, double p) {
     Canvas out = to;
     const int w = to.width();
     const int h = to.height();
     const double e = p * p * (3.0 - 2.0 * p);
-    const double old_scale = in ? 1.0 + 1.5 * e : 1.0 - 0.5 * e;
-    const double new_scale = in ? 0.8 + 0.2 * e : 1.4 - 0.4 * e;
+    const double old_scale = in ? 1.0 + 3.0 * e : 1.0;
+    const double new_scale = in ? 1.0 : 1.0 + 3.0 * (1.0 - e);
     const bool old_on_top = e < 0.5;
     const double cx = (w - 1) * 0.5;
     const double cy = (h - 1) * 0.5;
