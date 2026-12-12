@@ -176,6 +176,8 @@ void test_display_messages() {
     list.crawl_tilt = 55.0f;
     list.crawl_loop = true;
     list.ops[0].crawl = true;
+    list.marquees = {ts::proto::Marquee{55.0f, 900.0f}, ts::proto::Marquee{30.0f, 400.0f}};
+    list.ops[1].marquee = 2;
     const std::string msg = ts::proto::draw(42, list);
     std::uint16_t layer = 0;
     ts::proto::DrawList back;
@@ -194,6 +196,9 @@ void test_display_messages() {
     check(back.crawl_speed == 90.0f && back.crawl_tilt == 55.0f && back.crawl_loop && back.ops[0].crawl &&
               !back.ops[1].crawl,
           "crawl");
+    check(back.marquees.size() == 2 && back.marquees[1].speed == 30.0f && back.marquees[1].period == 400.0f &&
+              back.ops[1].marquee == 2 && back.ops[0].marquee == 0 && back.ops[1].pulse == 3,
+          "marquee (and pulse group after it)");
 
     const std::string fmsg = ts::proto::font(5, ts::proto::kFontBold, "Noto Sans", 2, std::string(5000, 'x'));
     std::uint8_t id = 0;

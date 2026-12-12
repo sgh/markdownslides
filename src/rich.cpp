@@ -462,6 +462,7 @@ public:
     double crawl_speed = 0.0;
     double crawl_tilt = 60.0;
     bool crawl_loop = false;
+    std::vector<proto::Marquee> marquees;  // the slide's marquees, in order (ops refer to them)
 
 private:
     void add_box(const Block& b);
@@ -868,11 +869,21 @@ void RichLayout::add_marquee(const Block& b) {
     const TLine& line = one.front();
     const double gap = std::max(full_w_ * 0.25, 4.0 * size);
     const double period = line.width + gap;
-    const double offset = std::fmod(t_ * b.speed * 0.55 * size, period);
-    for (double x = -offset; x < full_w_; x += period) {
+    // Laid out once, with enough copies to cover the slide plus one period; the viewer scrolls
+    // them at its own frame rate (re-rendering it here at the server's rate made it jerky).
+    const std::size_t first = p.ops.size();
+    for (double x = 0.0; x < full_w_ + period; x += period) {
         emit_line(p.ops, line, x, kAscent * size, b.step);
     }
-    live_ = true;
+    if (marquees.size() < 255) {
+        proto::Marquee m;
+        m.speed = static_cast<float>(b.speed * 0.55 * size);
+        m.period = static_cast<float>(period);
+        marquees.push_back(m);
+        for (std::size_t k = first; k < p.ops.size(); ++k) {
+            p.ops[k].op.marquee = static_cast<std::uint8_t>(marquees.size());
+        }
+    }
     p.w = full_w_;
     p.h = kLineHeight * size;
 }
@@ -1339,6 +1350,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
             out.list.crawl_speed = static_cast<float>(layout.crawl_speed);
             out.list.crawl_tilt = static_cast<float>(layout.crawl_tilt);
             out.list.crawl_loop = layout.crawl_loop;
+            out.list.marquees = layout.marquees;
             if (pass == 0) {
                 if (layout.auto_pictures() == 0) {
                     break;

@@ -1037,8 +1037,10 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
     layer.pulsing = false;
     const bool had_crawl = layer.crawling;
     layer.crawling = false;
+    layer.scrolling = false;
     for (const ts::proto::DrawOp& op : layer.list.ops) {
         layer.crawling = layer.crawling || (op.crawl && layer.list.crawl_speed > 0.0f);
+        layer.scrolling = layer.scrolling || op.marquee != 0;
         layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
             const ts::proto::OpAnim& a = op.anim;
@@ -1069,7 +1071,7 @@ bool Renderer::animated(const Layer& layer) {
     // Speeds below zero run backwards: only 0 stands still.
     const bool backdrop = layer.backdrop.effect != 0 && layer.backdrop.speed != 0.0f;
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
-    return backdrop || fx || layer.pulsing || layer.crawling;
+    return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling;
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
@@ -1465,6 +1467,11 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             if (st.alpha <= 0.0f) {
                 continue;
             }
+        }
+        if (src.marquee != 0 && src.marquee <= list.marquees.size()) {
+            // Marquees scroll left, a whole period at a time, on the viewer's clock.
+            const ts::proto::Marquee& m = list.marquees[src.marquee - 1];
+            st.dx -= static_cast<float>(std::fmod(pulse_t * static_cast<double>(m.speed), static_cast<double>(m.period)));
         }
         if (src.pulse != 0 && 4 * src.pulse <= bounds.size()) {
             const std::size_t g = 4 * (src.pulse - 1);

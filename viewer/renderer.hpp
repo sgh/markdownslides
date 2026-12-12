@@ -77,6 +77,7 @@ private:
         bool anim_running = false;  // ops with timelines that have not settled yet
         bool pulsing = false;       // the list has pulse groups: redraw while it can be seen
         bool crawling = false;      // the list has a crawl: it moves while it can be seen
+        bool scrolling = false;     // the list has marquees: they move while it can be seen
         double crawl_origin = -1.0; // viewer time the crawl started (it restarts when back in view)
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled

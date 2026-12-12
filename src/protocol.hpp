@@ -261,6 +261,14 @@ struct DrawOp {
     // server uses wider private keys; on the wire it fits in 16 bits.
     std::uint32_t pulse = 0;
     bool crawl = false;  // part of the list's crawl (positions are in the flat column)
+    std::uint8_t marquee = 0;  // part of DrawList::marquees[marquee - 1] (0 = none)
+};
+
+// A marquee: ops that scroll left at `speed` layer pixels per second, repeating every `period`
+// pixels; the server lays out enough copies to cover the slide plus one period.
+struct Marquee {
+    float speed = 0;
+    float period = 1;
 };
 
 struct DrawList {
@@ -284,6 +292,7 @@ struct DrawList {
     float crawl_speed = 0.0f;
     float crawl_tilt = 60.0f;
     bool crawl_loop = false;
+    std::vector<Marquee> marquees;
 };
 
 std::string draw(std::uint16_t layer, const DrawList& list);
