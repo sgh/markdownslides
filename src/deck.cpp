@@ -747,6 +747,11 @@ void BodyParser::apply_param(Block& block, std::string_view kind, std::u32string
         }
     } else if (key == "loop") {
         ok = parse_bool_value(value, block.loop);
+    } else if (key == "tilt" && block.kind == BlockKind::Crawl) {
+        ok = parse_double_value(value, d) && d >= 10.0 && d <= 80.0;
+        if (ok) {
+            block.tilt = d;
+        }
     } else {
         warn(line_index, std::format("unknown parameter '{}' for ::: {}", key, kind));
         return;
@@ -945,6 +950,35 @@ std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, s
             } else {
                 block->frames.back().push_back(l);
             }
+        }
+    } else if (kind == "crawl") {
+        // Paragraphs (blank lines between them); a paragraph starting with # is a centred title.
+        block = &add(BlockKind::Crawl);
+        block->speed = 0.8;
+        block->loop = false;
+        std::u32string para;
+        for (const std::u32string& l : body) {
+            const std::u32string_view t = trim(l);
+            if (t.empty() || (t.front() == U'#' && !para.empty())) {
+                if (!para.empty()) {
+                    block->lines.push_back(para);
+                    para.clear();
+                }
+                if (t.empty()) {
+                    continue;
+                }
+            }
+            if (!para.empty()) {
+                para.push_back(U' ');
+            }
+            para.append(t);
+            if (t.front() == U'#') {
+                block->lines.push_back(para);  // a title is one line
+                para.clear();
+            }
+        }
+        if (!para.empty()) {
+            block->lines.push_back(para);
         }
     } else if (kind == "marquee" || kind == "ticker") {
         block = &add(BlockKind::Marquee);

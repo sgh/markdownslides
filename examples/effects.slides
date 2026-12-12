@@ -172,6 +172,21 @@ telnetslides --local effects.slides
 ```
 :::
 ---
+background: stars #000000 speed=0.3
+transition: fade
+footer: false
+
+::: crawl speed=1.2 color=gold loop=true
+# Episode GPU
+# A NEW RENDERER
+
+The slides have left the terminal. Every glyph, panel and picture is now drawn by a fragment shader, crisp at any size.
+
+A crawl is a ::: crawl block: paragraphs, and # titles, that rise from the bottom edge into the distance. Set speed= in lines per second, tilt= in degrees, color= and loop=.
+
+It starts when the slide comes into view, and starts over when you come back to it...
+:::
+---
 background: gradient
 transition: fade
 animation: typewriter

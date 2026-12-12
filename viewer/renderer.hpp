@@ -61,8 +61,10 @@ public:
     void invalidate_layers();
     [[nodiscard]] FontStore& fonts() noexcept { return fonts_; }
 
+    // layout_aspect: the aspect the stage was laid out for (0: the window's). A window that has
+    // been resized shows the old layout stretched until the new one arrives.
     void draw(const ts::Pose& camera, std::vector<LayerInstance> layers, std::uint16_t hud_id, int fb_w, int fb_h,
-              double time);
+              double time, double layout_aspect = 0.0);
     // True while something on screen moves by itself (the caller must keep drawing).
     [[nodiscard]] bool needs_animation(double time) const;
     // Reads the frame just drawn (RGB, bottom row first).
@@ -74,6 +76,8 @@ private:
         bool has_list = false;
         bool anim_running = false;  // ops with timelines that have not settled yet
         bool pulsing = false;       // the list has pulse groups: redraw while it can be seen
+        bool crawling = false;      // the list has a crawl: it moves while it can be seen
+        double crawl_origin = -1.0; // viewer time the crawl started (it restarts when back in view)
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
         std::vector<ts::proto::GraphicItem> graphics;
@@ -121,9 +125,15 @@ private:
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
     // Ops [begin, end) only.
     // `anim_t`: the content animation clock for the ops' timelines.
+    // One op of a crawl, stood up in perspective (see ts::proto::DrawList::crawl_speed): every
+    // glyph is drawn at its own projected size.
+    bool draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op, float alpha, float width, float height,
+                       float top, float risen, float k, float far, float horizon);
     // pulse_t: the clock of pulse groups (they beat forever, so any steady clock will do).
+    // crawl_t: seconds since the crawl started (negative: not yet; it waits below the edge).
     bool draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
-                   double anim_t, double pulse_t);
+                   double anim_t, double pulse_t,
+                   double crawl_t);
     void draw_graphics(const Layer& layer, float width, float height);
     void render_layer(Layer& layer, double time, bool overlay);
     // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.

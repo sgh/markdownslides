@@ -414,10 +414,15 @@ std::string draw(std::uint16_t layer, const DrawList& list) {
     body.u32(list.anim_serial);
     body.f32(list.pulse_period);
     body.f32(list.pulse_amount);
+    body.f32(list.crawl_speed);
+    body.f32(list.crawl_tilt);
+    body.u8(list.crawl_loop ? 1u : 0u);
     body.u32(static_cast<std::uint32_t>(list.ops.size()));
     for (const DrawOp& op : list.ops) {
-        // Flags in the kind byte: 0x80 a timeline follows, 0x40 a u16 pulse group follows.
-        body.u8(static_cast<std::uint32_t>(op.kind) | (op.animated ? 0x80u : 0u) | (op.pulse != 0 ? 0x40u : 0u));
+        // Flags in the kind byte: 0x80 a timeline follows, 0x40 a u16 pulse group follows,
+        // 0x20 the op is part of the crawl.
+        body.u8(static_cast<std::uint32_t>(op.kind) | (op.animated ? 0x80u : 0u) | (op.pulse != 0 ? 0x40u : 0u) |
+                (op.crawl ? 0x20u : 0u));
         if (op.pulse != 0) {
             body.u16(std::min<std::uint32_t>(op.pulse, 0xFFFFu));
         }
@@ -482,6 +487,9 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
     list.anim_serial = r.u32();
     list.pulse_period = static_cast<float>(r.f32());
     list.pulse_amount = static_cast<float>(r.f32());
+    list.crawl_speed = static_cast<float>(r.f32());
+    list.crawl_tilt = static_cast<float>(r.f32());
+    list.crawl_loop = r.u8() != 0;
     const std::uint32_t n = r.u32();
     if (!r.ok() || n > r.remaining()) {
         return false;
@@ -494,7 +502,8 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
         if ((kind & 0x40u) != 0) {
             op.pulse = r.u16();
         }
-        kind &= 0x3Fu;
+        op.crawl = (kind & 0x20u) != 0;
+        kind &= 0x1Fu;
         if (animated) {
             op.animated = true;
             float* fields[9] = {&op.anim.delay,      &op.anim.duration, &op.anim.dx,      &op.anim.dy,         &op.anim.alpha_from,

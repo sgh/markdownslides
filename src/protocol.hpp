@@ -260,6 +260,7 @@ struct DrawOp {
     // the group's centre, without end (see DrawList::pulse_period). While a slide is laid out the
     // server uses wider private keys; on the wire it fits in 16 bits.
     std::uint32_t pulse = 0;
+    bool crawl = false;  // part of the list's crawl (positions are in the flat column)
 };
 
 struct DrawList {
@@ -277,6 +278,12 @@ struct DrawList {
     // Pulse groups: seconds per beat, and strength (1 = grow by 6 %, brighten a little).
     float pulse_period = 1.2f;
     float pulse_amount = 1.0f;
+    // Crawl ops (DrawOp::crawl) are a column of text that rises from the bottom edge into the
+    // distance on a plane leaning back by crawl_tilt degrees, at crawl_speed layer pixels per
+    // second, from when the slide comes into view; crawl_loop starts it over once it is gone.
+    float crawl_speed = 0.0f;
+    float crawl_tilt = 60.0f;
+    bool crawl_loop = false;
 };
 
 std::string draw(std::uint16_t layer, const DrawList& list);

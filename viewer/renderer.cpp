@@ -1009,7 +1009,10 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
     layer.anim_end = 0.0;
     layer.anim_running = false;
     layer.pulsing = false;
+    const bool had_crawl = layer.crawling;
+    layer.crawling = false;
     for (const ts::proto::DrawOp& op : layer.list.ops) {
+        layer.crawling = layer.crawling || (op.crawl && layer.list.crawl_speed > 0.0f);
         layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
             const ts::proto::OpAnim& a = op.anim;
@@ -1018,6 +1021,9 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
                                        static_cast<double>(a.noise_until),
                                        a.flash_w > 0.0f ? static_cast<double>(a.flash_at + 2.5f * a.flash_w) : 0.0});
         }
+    }
+    if (!layer.crawling || !had_crawl) {
+        layer.crawl_origin = -1.0;  // a new crawl starts when the slide comes into view
     }
 }
 
@@ -1037,7 +1043,7 @@ bool Renderer::animated(const Layer& layer) {
     // Speeds below zero run backwards: only 0 stands still.
     const bool backdrop = layer.backdrop.effect != 0 && layer.backdrop.speed != 0.0f;
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
-    return backdrop || fx || layer.pulsing;
+    return backdrop || fx || layer.pulsing || layer.crawling;
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
@@ -1282,8 +1288,76 @@ void push_rect(std::vector<float>& v, float x, float y, float w, float h, float 
 
 }  // namespace
 
+bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op, float alpha, float width,
+                             float height, float top, float risen, float k, float far, float horizon) {
+    // A point of the flat column at height y (layer pixels) has risen `risen - (y - top)` along the
+    // plane past the bottom edge (it starts one line below it); there its scale is 1 / (1 + k d).
+    const float cx = width * 0.5f;
+    float scale = 0.0f;
+    float fade = 0.0f;
+    float sx = 0.0f;
+    float sy = 0.0f;
+    if (op.kind == ts::proto::OpKind::Rect) {
+        const float d = risen - (op.y + op.h - top) - 1.5f * op.h;
+        if (d < -height || d * k > 1.0f / far) {
+            return true;
+        }
+        scale = 1.0f / std::max(0.05f, 1.0f + k * d);
+        fade = std::clamp((scale - far) / (2.0f * far), 0.0f, 1.0f);
+        sx = cx + (op.x - cx) * scale;
+        sy = horizon + (height - horizon) * scale;
+        push_rect(v, sx, sy - op.h * scale, op.w * scale, op.h * scale, op.radius * scale,
+                  scale_alpha(op.fill, alpha * fade), scale_alpha(op.stroke, alpha * fade), op.stroke_w * scale);
+        return true;
+    }
+    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
+    const float none[4] = {0, 0, 0, 0};
+    const float rect[4] = {0, 0, 0, 0};
+    const float d = risen - (op.y - top) - 1.2f * op.size;
+    if (d < -height || d * k > 1.0f / far) {
+        return true;  // still below the bottom edge, or gone into the distance
+    }
+    scale = 1.0f / std::max(0.05f, 1.0f + k * d);
+    fade = std::clamp((scale - far) / (2.0f * far), 0.0f, 1.0f);
+    float color[4];
+    unpack(scale_alpha(op.color, alpha * fade), color);
+    if (color[3] <= 0.0f) {
+        return true;
+    }
+    sy = horizon + (height - horizon) * scale;
+    // Glyphs come from the atlas at the projected width, so far text stays crisp. Vertically they
+    // are foreshortened like the plane: their top and bottom edges are projected on their own.
+    const float want = op.size * scale;
+    const int px = std::max(4, static_cast<int>(std::lround(want)));
+    const float r = want / static_cast<float>(px);
+    const float plane = op.size / static_cast<float>(px);  // plane pixels per atlas pixel
+    for (std::size_t i = 0; i < op.text.size(); ++i) {
+        TextAtlas::Glyph g;
+        if (!atlas_.glyph(fonts_, op.font, op.text[i], px, g)) {
+            return false;
+        }
+        if (g.w == 0) {
+            continue;
+        }
+        sx = cx + (op.x + op.xs[i] - cx) * scale;
+        const float x0 = sx + static_cast<float>(g.left) * r;
+        const float up = static_cast<float>(g.top) * plane;
+        const float down = static_cast<float>(g.h - g.top) * plane;
+        const float y0 = horizon + (height - horizon) / std::max(0.05f, 1.0f + k * (d + up));
+        const float y1 = horizon + (height - horizon) / std::max(0.05f, 1.0f + k * (d - down));
+        push_quad(v, x0, y0, x0 + static_cast<float>(g.w) * r, y1, g.x * inv,
+                  g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
+    }
+    if ((op.deco & ts::proto::kDecoUnderline) != 0) {
+        const float th = std::max(1.0f, op.size * 0.06f) * scale;
+        push_rect(v, cx + (op.x - cx) * scale, sy + op.size * 0.12f * scale, op.w * scale, th, th * 0.5f,
+                  scale_alpha(op.color, alpha * fade), 0, 0.0f);
+    }
+    return true;
+}
+
 bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width,
-                         float height, double anim_t, double pulse_t) {
+                         float height, double anim_t, double pulse_t, double crawl_t) {
     std::vector<float> v;
     end = std::min(end, list.ops.size());
     v.reserve((end > begin ? end - begin : 0) * 6 * kOpsFloats * 4);
@@ -1317,6 +1391,24 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     const float beat = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * pulse_t / period));
     const float grow = 0.06f * list.pulse_amount * beat;
     const float glow = std::min(0.6f, 0.22f * list.pulse_amount * beat);
+    // The crawl: where its column starts and ends, and how far it has risen.
+    float crawl_top = 1e30f;
+    float crawl_bottom = -1e30f;
+    for (std::size_t k = begin; k < end; ++k) {
+        const ts::proto::DrawOp& op = list.ops[k];
+        if (op.crawl) {
+            crawl_top = std::min(crawl_top, op.kind == ts::proto::OpKind::Text ? op.y - op.size : op.y);
+            crawl_bottom = std::max(crawl_bottom, op.kind == ts::proto::OpKind::Text ? op.y : op.y + op.h);
+        }
+    }
+    const float crawl_k = 2.0f * std::sin(std::clamp(list.crawl_tilt, 10.0f, 80.0f) * 0.0174533f) / std::max(1.0f, height);
+    const float crawl_far = 0.12f;  // scale at which the text has faded out
+    const float crawl_horizon = 0.08f * height;
+    float crawl_risen = static_cast<float>(std::max(0.0, crawl_t) * list.crawl_speed);
+    if (list.crawl_loop && crawl_bottom > crawl_top) {
+        const float total = crawl_bottom - crawl_top + (1.0f / crawl_far - 1.0f) / crawl_k + 0.1f * height;
+        crawl_risen = std::fmod(crawl_risen, total);
+    }
     for (std::size_t k = begin; k < end; ++k) {
         const ts::proto::DrawOp& src = list.ops[k];
         OpState st;
@@ -1334,6 +1426,13 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             st.flash = std::max(st.flash, glow);
         }
         const ts::proto::DrawOp& op = src;
+        if (op.crawl) {
+            if (!draw_crawl_op(v, op, st.alpha, width, height, crawl_top, crawl_risen, crawl_k, crawl_far,
+                               crawl_horizon)) {
+                return false;
+            }
+            continue;
+        }
         if (op.kind == ts::proto::OpKind::Rect) {
             std::uint32_t fill = scale_alpha(op.fill, st.alpha);
             std::uint32_t stroke = scale_alpha(op.stroke, st.alpha);
@@ -1456,7 +1555,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     const std::size_t chrome = overlay ? n_ops : std::min<std::size_t>(layer.list.chrome_from, n_ops);
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
-                      time)) {
+                      time, layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
             break;
         }
         // The atlas is full: start it over (every other layer must then be drawn again too).
@@ -1511,7 +1610,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glClear(GL_COLOR_BUFFER_BIT);
         if (chrome < n_ops &&
             !draw_list(layer.list, chrome, n_ops, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
-                       time)) {
+                       time, -1.0)) {
             atlas_.reset();
             invalidate_layers();  // drawn again (whole) on the next pass
         }
@@ -1524,8 +1623,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
 }
 
 void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances, std::uint16_t hud_id, int fb_w,
-                    int fb_h, double time) {
-    const double aspect = static_cast<double>(fb_w) / std::max(1, fb_h);
+                    int fb_h, double time, double layout_aspect) {
+    const double aspect = layout_aspect > 0.0 ? layout_aspect : static_cast<double>(fb_w) / std::max(1, fb_h);
     const double fov = camera.height > 0.01 ? camera.height : 0.7;
     const double tan_half = std::tan(fov * 0.5);
     // A framed slide fills the window. When it differs from the window by an odd number of pixels,
@@ -1572,6 +1671,15 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
             const auto vis_it = visible.find(entry.first);
             const bool vis = vis_it != visible.end() && vis_it->second;
             if (pass == 0) {
+                if (l.crawling) {
+                    // The crawl runs while the slide can be seen, and starts over when it comes back.
+                    if (vis && l.crawl_origin < 0.0) {
+                        l.crawl_origin = time;
+                    } else if (!vis && l.crawl_origin >= 0.0) {
+                        l.crawl_origin = -1.0;
+                        l.dirty = true;  // back to the start: the text waits below the edge
+                    }
+                }
                 if (l.anim_running) {
                     // Text animations redraw the content every frame until the last op settles,
                     // and once more after that to leave it in its final state.

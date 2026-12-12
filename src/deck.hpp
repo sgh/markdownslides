@@ -35,6 +35,7 @@ enum class BlockKind {
     Art,
     Animation,
     Marquee,
+    Crawl,  // text receding into the distance on a tilted plane (::: crawl)
     Box,
     Image,
     Scene,
@@ -58,7 +59,8 @@ struct Block {
     Color color = kDefaultColor;
     double fps = 4.0;
     bool loop = true;
-    double speed = 12.0;  // marquee speed in columns per second
+    double speed = 12.0;  // marquee speed in columns per second; crawl: lines per second
+    double tilt = 60.0;   // crawl: how far the text plane leans back, in degrees
     // Image blocks: `text` holds the caption.
     std::string src;                     // path as written in the deck
     std::shared_ptr<const Image> image;  // decoded bitmap, null if loading failed

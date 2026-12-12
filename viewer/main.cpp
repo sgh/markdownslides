@@ -48,6 +48,12 @@ struct App {
     std::set<std::uint16_t> layers;  // layers the server has sent
     std::map<std::uint16_t, ts::Track> tracks;
     ts::proto::ViewSize sent_view;
+    // The view the slides on screen were laid out for. After a resize the window and the stage
+    // disagree until the server's new layout (its Reload) arrives; meanwhile the old layout is
+    // stretched to the window, so the space behind the slides never shows around them.
+    int layout_w = 0;
+    int layout_h = 0;
+    bool relayout_pending = false;
     bool view_sent = false;
     double resize_at = -1.0;  // debounce: send Resize at this time
     double content_scale = 1.0;
@@ -270,6 +276,11 @@ bool apply_message(App& app, const tsv::Message& m) {
             app.renderer.clear_layers();
             return true;
         case ts::proto::MsgType::Reload: {
+            if (app.relayout_pending) {
+                app.relayout_pending = false;  // the new layout follows in this batch
+                app.layout_w = app.sent_view.view_w;
+                app.layout_h = app.sent_view.view_h;
+            }
             ts::proto::ReloadSpec spec;
             if (!ts::proto::parse_reload(m.payload, spec)) {
                 std::println(stderr, "bad reload message from server");
@@ -464,6 +475,8 @@ int run(App& app) {
     }
 
     app.sent_view = current_view(app);
+    app.layout_w = app.sent_view.view_w;
+    app.layout_h = app.sent_view.view_h;
     app.connection.send(ts::proto::hello(app.sent_view));
     app.view_sent = true;
     app.resize_at = -1.0;
@@ -527,6 +540,7 @@ int run(App& app) {
                 v.cell_h != app.sent_view.cell_h || v.view_w != app.sent_view.view_w ||
                 v.view_h != app.sent_view.view_h) {
                 app.sent_view = v;
+                app.relayout_pending = true;
                 app.connection.send(ts::proto::resize(v));
             }
         }
@@ -568,7 +582,9 @@ int run(App& app) {
                 camera = cam->second.at(t);
             }
             if (fw > 0 && fh > 0) {
-                app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t);
+                const double layout_aspect =
+                    app.layout_w > 0 && app.layout_h > 0 ? static_cast<double>(app.layout_w) / app.layout_h : 0.0;
+                app.renderer.draw(camera, std::move(instances), ts::proto::kHudLayer, fw, fh, t, layout_aspect);
                 if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && (o.keys.empty() || keys_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
                 }

@@ -455,6 +455,15 @@ private:
     void add_art(const Block& b);
     void add_animation(const Block& b);
     void add_marquee(const Block& b);
+    void add_crawl(const Block& b);
+
+public:
+    // The slide's crawl, if it has one: layer pixels per second, tilt in degrees, loop.
+    double crawl_speed = 0.0;
+    double crawl_tilt = 60.0;
+    bool crawl_loop = false;
+
+private:
     void add_box(const Block& b);
     void add_picture(const Block& b, Graphic::Kind kind, double natural_w, double natural_h, bool enlarge);
     void add_image(const Block& b);
@@ -501,6 +510,7 @@ void RichLayout::add(const Block& b) {
         case BlockKind::Art: add_art(b); break;
         case BlockKind::Animation: add_animation(b); break;
         case BlockKind::Marquee: add_marquee(b); break;
+        case BlockKind::Crawl: add_crawl(b); break;
         case BlockKind::Box: add_box(b); break;
         case BlockKind::Image: add_image(b); break;
         case BlockKind::Scene: add_scene(b); break;
@@ -865,6 +875,65 @@ void RichLayout::add_marquee(const Block& b) {
     live_ = true;
     p.w = full_w_;
     p.h = kLineHeight * size;
+}
+
+// A crawl: a column of bold, justified paragraphs and centred titles. Laid out flat here and
+// marked as crawl ops; the viewer stands it up in perspective and moves it. It takes no room among
+// the slide's other blocks.
+void RichLayout::add_crawl(const Block& b) {
+    Piece& p = new_piece(b, 0.0);
+    p.full_width = true;
+    BaseStyle s;
+    s.bold = true;
+    s.color = b.color != kDefaultColor ? to_rgb(b.color, pal_.h1) : pal_.h1;
+    const double size = sz_.body * 1.45;
+    const double column = std::min(full_w_ * 0.64, 34.0 * size);
+    const double left = (full_w_ - column) * 0.5;
+    std::vector<POp> ops;
+    double y = 0.0;
+    for (std::size_t i = 0; i < b.lines.size(); ++i) {
+        std::u32string_view para = b.lines[i];
+        if (i > 0) {
+            y += 0.9 * size;
+        }
+        if (!para.empty() && para.front() == U'#') {
+            while (!para.empty() && (para.front() == U'#' || para.front() == U' ')) {
+                para.remove_prefix(1);
+            }
+            const double ts = size * 1.3;
+            y = emit_lines(ops, text_lines(para, s, ts, column), left, y, column, b.step);
+            continue;
+        }
+        std::vector<TLine> lines = text_lines(para, s, size, column);
+        // Justify every line but the paragraph's last: spread the slack over its spaces.
+        for (std::size_t li = 0; li + 1 < lines.size(); ++li) {
+            std::vector<G>& gs = lines[li].glyphs;
+            int spaces = 0;
+            for (std::size_t k = 1; k + 1 < gs.size(); ++k) {
+                spaces += gs[k].ch == U' ' ? 1 : 0;
+            }
+            const double used = gs.empty() ? 0.0 : gs.back().x + gs.back().adv;
+            const double slack = column - used;
+            if (spaces == 0 || slack <= 0.0 || slack > 0.2 * column) {
+                continue;
+            }
+            int seen = 0;
+            for (std::size_t k = 1; k < gs.size(); ++k) {
+                seen += gs[k - 1].ch == U' ' && k - 1 > 0 ? 1 : 0;
+                gs[k].x += slack * seen / spaces;
+            }
+        }
+        y = emit_lines(ops, lines, left, y, 0.0, b.step);
+    }
+    for (POp& op : ops) {
+        op.op.crawl = true;
+        p.ops.push_back(std::move(op));
+    }
+    crawl_speed = b.speed * kLineHeight * size;
+    crawl_tilt = b.tilt;
+    crawl_loop = b.loop;
+    p.w = full_w_;
+    p.h = 0.0;
 }
 
 void RichLayout::add_box(const Block& b) {
@@ -1267,6 +1336,9 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
                 total += gaps.back() + pieces[i].h;
             }
             out.live = layout.live();
+            out.list.crawl_speed = static_cast<float>(layout.crawl_speed);
+            out.list.crawl_tilt = static_cast<float>(layout.crawl_tilt);
+            out.list.crawl_loop = layout.crawl_loop;
             if (pass == 0) {
                 if (layout.auto_pictures() == 0) {
                     break;

@@ -172,6 +172,10 @@ void test_display_messages() {
     list.chrome_from = 1;
     list.pulse_period = 0.8f;
     list.pulse_amount = 2.5f;
+    list.crawl_speed = 90.0f;
+    list.crawl_tilt = 55.0f;
+    list.crawl_loop = true;
+    list.ops[0].crawl = true;
     const std::string msg = ts::proto::draw(42, list);
     std::uint16_t layer = 0;
     ts::proto::DrawList back;
@@ -187,6 +191,9 @@ void test_display_messages() {
     check(back.ops[0].pulse == 0 && back.ops[1].pulse == 3 && back.ops[1].animated && back.ops[1].anim.delay == 0.25f &&
               back.ops[1].anim.ease == ts::proto::Ease::Bounce,
           "pulse group and timeline together");
+    check(back.crawl_speed == 90.0f && back.crawl_tilt == 55.0f && back.crawl_loop && back.ops[0].crawl &&
+              !back.ops[1].crawl,
+          "crawl");
 
     const std::string fmsg = ts::proto::font(5, ts::proto::kFontBold, "Noto Sans", 2, std::string(5000, 'x'));
     std::uint8_t id = 0;
