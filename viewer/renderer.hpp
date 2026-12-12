@@ -17,6 +17,15 @@ struct LayerInstance {
     mds::Pose pose;
 };
 
+// The clocks of a set of content effects (a slide's, or a ::: effect section's): time times the
+// effect speed, and the phases of ripple, shine and glitch at the rates their properties set.
+struct EffectClock {
+    double fx_t = 0.0;
+    double ripple_t = 0.0;
+    double shine_t = 0.0;
+    double glitch_t = 0.0;
+};
+
 // Draws the 3D stage with OpenGL 3.3 core.
 //
 // Each layer (slide) is rendered into its own texture in two passes:
@@ -85,14 +94,7 @@ private:
         bool crawling = false;      // the list has a crawl: it moves while it can be seen
         bool scrolling = false;     // the list has marquees: they move while it can be seen
         bool fx_moving = false;     // a ::: effect section of it has effects that move
-        // Clocks of the list's ::: effect sections (as fx_t ... glitch_t for the slide's effects).
-        struct FxClock {
-            double fx_t = 0.0;
-            double ripple_t = 0.0;
-            double shine_t = 0.0;
-            double glitch_t = 0.0;
-        };
-        std::vector<FxClock> fx_clocks;
+        std::vector<EffectClock> fx_clocks;  // the list's ::: effect sections
         double crawl_origin = -1.0; // viewer time the crawl started (it restarts when back in view)
         double crawl_t = 0.0;       // the crawl's clock: seconds since it started, times crawl.speed
         float crawl_rate = 1.0f;    // crawl.speed as shown (gliding towards the server's value)
@@ -108,27 +110,20 @@ private:
         // Animation phases (time x speed, summed frame by frame).
         double bg_t = 0.0;
         double cloud_t = 0.0;  // the stars background's nebulae (stars.clouds)
-        double fx_t = 0.0;
-        double ripple_t = 0.0;
-        double shine_t = 0.0;
-        double glitch_t = 0.0;
+        EffectClock fx;        // the slide's effects
         // Paused (set_paused): the clocks as the pause found them, and the rates of those that
         // run on to the end of their cycle.
         struct PauseFrom {
             bool valid = false;
             double bg_t = 0.0;
             double cloud_t = 0.0;
-            double fx_t = 0.0;
-            double ripple_t = 0.0;
-            double shine_t = 0.0;
-            double glitch_t = 0.0;
             double crawl_t = 0.0;
             double bg_rate = 0.0;     // the background's clocks glide to a stop
             double cloud_rate = 0.0;
-            double ripple_rate = 0.0;
-            double shine_rate = 0.0;
-            std::vector<FxClock> sections;
-            std::vector<FxClock> section_rates;  // ripple_t and shine_t used as rates
+            EffectClock fx;           // the slide's effects, and their rates (cycle_rates)
+            EffectClock fx_rates;
+            std::vector<EffectClock> sections;
+            std::vector<EffectClock> section_rates;
         };
         PauseFrom pause_from;
         bool dirty = true;
@@ -195,6 +190,13 @@ private:
                    double anim_t, double pulse_t,
                    double crawl_t);
     void draw_graphics(const Layer& layer, float width, float height);
+    // Clears `fbo` (w x h) and draws ops [begin, end) of the layer's list into it. If the glyph
+    // atlas fills up, starts it over and draws once more; other layers are drawn again later.
+    void draw_content(Layer& layer, unsigned fbo, int w, int h, std::size_t begin, std::size_t end, double time,
+                      double crawl_t);
+    // The compose shader's uniforms for one set of content effects.
+    void set_effect_uniforms(unsigned program, const EffectClock& clock, int effects, float intensity,
+                             const mds::EffectParams& params) const;
     void render_layer(Layer& layer, double time, bool overlay);
     // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.
     void advance_effects(Layer& layer, double dt);

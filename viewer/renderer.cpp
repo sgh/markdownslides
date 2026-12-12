@@ -884,6 +884,39 @@ namespace {
 constexpr double kRipplePeriod = 2.0 * 3.14159265358979 / 3.2;
 constexpr double kShinePeriod = 1.0 / 0.22;
 
+// Runs effect clocks on by `fx` (seconds times the effects' speed), each at the rate the
+// effect properties `p` give it.
+void advance_clock(EffectClock& c, double fx, const mds::EffectParams& p) {
+    c.fx_t += fx;
+    c.ripple_t += fx * p[mds::content_effect_slot(4, 2)];
+    c.shine_t += fx / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
+    c.glitch_t += fx * p[mds::content_effect_slot(5, 1)];
+}
+
+// How fast the clocks that repeat (ripple and shine) run, for pausing: in ripple_t and shine_t.
+EffectClock cycle_rates(double speed, const mds::EffectParams& p) {
+    EffectClock r;
+    r.ripple_t = speed * p[mds::content_effect_slot(4, 2)];
+    r.shine_t = speed / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
+    return r;
+}
+
+// The clocks `since` seconds into a pause that found them at `from`, running at `rates`.
+EffectClock paused_clocks(const EffectClock& from, const EffectClock& rates, double since, bool& moving) {
+    EffectClock c;
+    c.fx_t = mds::paused_clock(from.fx_t, since, 0.0, 0.0, moving);
+    c.glitch_t = from.glitch_t;  // held: the glitch fades out instead (paused_params)
+    c.ripple_t = mds::paused_clock(from.ripple_t, since, kRipplePeriod, rates.ripple_t, moving);
+    c.shine_t = mds::paused_clock(from.shine_t, since, kShinePeriod, rates.shine_t, moving);
+    return c;
+}
+
+// How long those clocks take to come to rest.
+double clocks_pause_duration(const EffectClock& from, const EffectClock& rates) {
+    return std::max(mds::pause_duration(from.ripple_t, kRipplePeriod, rates.ripple_t),
+                    mds::pause_duration(from.shine_t, kShinePeriod, rates.shine_t));
+}
+
 }  // namespace
 
 void Renderer::set_paused(bool paused, double time) {
@@ -913,13 +946,9 @@ void Renderer::set_paused(bool paused, double time) {
         Layer& l = entry.second;
         take_pause_snapshot(l);
         const Layer::PauseFrom& f = l.pause_from;
-        pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.ripple_t, kRipplePeriod, f.ripple_rate));
-        pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.shine_t, kShinePeriod, f.shine_rate));
+        pause_horizon_ = std::max(pause_horizon_, clocks_pause_duration(f.fx, f.fx_rates));
         for (std::size_t i = 0; i < f.sections.size() && i < f.section_rates.size(); ++i) {
-            pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.sections[i].ripple_t, kRipplePeriod,
-                                                                         f.section_rates[i].ripple_t));
-            pause_horizon_ = std::max(pause_horizon_, mds::pause_duration(f.sections[i].shine_t, kShinePeriod,
-                                                                         f.section_rates[i].shine_t));
+            pause_horizon_ = std::max(pause_horizon_, clocks_pause_duration(f.sections[i], f.section_rates[i]));
         }
     }
 }
@@ -929,13 +958,9 @@ void Renderer::take_pause_snapshot(Layer& layer) const {
     f.valid = true;
     f.bg_t = layer.bg_t;
     f.cloud_t = layer.cloud_t;
-    f.fx_t = layer.fx_t;
-    f.ripple_t = layer.ripple_t;
-    f.shine_t = layer.shine_t;
-    f.glitch_t = layer.glitch_t;
+    f.fx = layer.fx;
     f.crawl_t = layer.crawl_origin >= 0.0 ? layer.crawl_t : 0.0;
-    f.ripple_rate = 0.0;
-    f.shine_rate = 0.0;
+    f.fx_rates = EffectClock{};
     f.bg_rate = 0.0;
     f.cloud_rate = 0.0;
     if (layer.shown_valid) {
@@ -944,15 +969,13 @@ void Renderer::take_pause_snapshot(Layer& layer) const {
         const double pickup = mds::resume_speed(last_draw_time_ - resume_time_);
         f.bg_rate = p[mds::backdrop_slot(0)] * pickup;
         f.cloud_rate = p[mds::backdrop_slot(4)] * pickup;
-        f.ripple_rate = layer.shown.fx_speed * p[mds::content_effect_slot(4, 2)];
-        f.shine_rate = layer.shown.fx_speed / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
+        f.fx_rates = cycle_rates(layer.shown.fx_speed, p);
     }
     f.sections = layer.fx_clocks;
-    f.section_rates.assign(layer.fx_clocks.size(), Layer::FxClock{});
+    f.section_rates.assign(layer.fx_clocks.size(), EffectClock{});
     for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
         const mds::proto::FxGroup& g = layer.list.fx_groups[i];
-        f.section_rates[i].ripple_t = g.speed * g.params[mds::content_effect_slot(4, 2)];
-        f.section_rates[i].shine_t = g.speed / std::max(0.01f, g.params[mds::content_effect_slot(3, 2)]);
+        f.section_rates[i] = cycle_rates(g.speed, g.params);
     }
 }
 
@@ -961,10 +984,11 @@ void Renderer::settle_paused(Layer& layer) {
         // A layer that came after the pause: it holds still where it is.
         take_pause_snapshot(layer);
         Layer::PauseFrom& f = layer.pause_from;
-        f.bg_t = f.cloud_t = f.fx_t = f.glitch_t = f.crawl_t = 0.0;
-        f.bg_rate = f.cloud_rate = f.ripple_rate = f.shine_rate = 0.0;
-        f.section_rates.assign(f.section_rates.size(), Layer::FxClock{});
-        for (Layer::FxClock& c : f.sections) {
+        f.bg_t = f.cloud_t = f.fx.fx_t = f.fx.glitch_t = f.crawl_t = 0.0;
+        f.bg_rate = f.cloud_rate = 0.0;
+        f.fx_rates = EffectClock{};
+        f.section_rates.assign(f.section_rates.size(), EffectClock{});
+        for (EffectClock& c : f.sections) {
             c.fx_t = 0.0;
             c.glitch_t = 0.0;
         }
@@ -974,20 +998,12 @@ void Renderer::settle_paused(Layer& layer) {
     bool moving = false;
     layer.bg_t = mds::paused_glide(f.bg_t, since, f.bg_rate, moving);
     layer.cloud_t = mds::paused_glide(f.cloud_t, since, f.cloud_rate, moving);
-    layer.fx_t = mds::paused_clock(f.fx_t, since, 0.0, 0.0, moving);
-    layer.glitch_t = f.glitch_t;  // held: the glitch fades out instead (paused_params)
-    layer.ripple_t = mds::paused_clock(f.ripple_t, since, kRipplePeriod, f.ripple_rate, moving);
-    layer.shine_t = mds::paused_clock(f.shine_t, since, kShinePeriod, f.shine_rate, moving);
+    layer.fx = paused_clocks(f.fx, f.fx_rates, since, moving);
     if (layer.crawl_origin >= 0.0) {
         layer.crawl_t = mds::paused_clock(f.crawl_t, since, 0.0, 0.0, moving);
     }
     for (std::size_t i = 0; i < layer.fx_clocks.size() && i < f.sections.size() && i < f.section_rates.size(); ++i) {
-        Layer::FxClock& c = layer.fx_clocks[i];
-        const Layer::FxClock& a = f.sections[i];
-        c.fx_t = mds::paused_clock(a.fx_t, since, 0.0, 0.0, moving);
-        c.glitch_t = a.glitch_t;
-        c.ripple_t = mds::paused_clock(a.ripple_t, since, kRipplePeriod, f.section_rates[i].ripple_t, moving);
-        c.shine_t = mds::paused_clock(a.shine_t, since, kShinePeriod, f.section_rates[i].shine_t, moving);
+        layer.fx_clocks[i] = paused_clocks(f.sections[i], f.section_rates[i], since, moving);
     }
     // Pulse beats and marquees slow to a stop in draw_list (glide_clock), and ripple and glitch
     // fade out (paused_params): redraw until all have arrived.
@@ -1049,12 +1065,7 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     // ::: effect sections: their own clocks, at their own speeds and properties.
     for (std::size_t i = 0; !paused_ && i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
         const mds::proto::FxGroup& g = layer.list.fx_groups[i];
-        Layer::FxClock& c = layer.fx_clocks[i];
-        const double fx = dt * g.speed;
-        c.fx_t += fx;
-        c.ripple_t += fx * g.params[mds::content_effect_slot(4, 2)];
-        c.shine_t += fx / std::max(0.01f, g.params[mds::content_effect_slot(3, 2)]);
-        c.glitch_t += fx * g.params[mds::content_effect_slot(5, 1)];
+        advance_clock(layer.fx_clocks[i], dt * g.speed, g.params);
     }
     const mds::proto::BackdropSpec& target = layer.backdrop;
     mds::proto::BackdropSpec& s = layer.shown;
@@ -1111,15 +1122,11 @@ void Renderer::advance_effects(Layer& layer, double dt) {
         return;  // the clocks were set by settle_paused
     }
     const mds::EffectParams& p = s.params;
-    const double fx = dt * s.fx_speed;
     // After a pause the background gets up to speed again from where it stopped.
     const double pickup = mds::resume_speed(last_draw_time_ - resume_time_);
     layer.bg_t += dt * p[mds::backdrop_slot(0)] * pickup;
     layer.cloud_t += dt * p[mds::backdrop_slot(4)] * pickup;
-    layer.fx_t += fx;
-    layer.ripple_t += fx * p[mds::content_effect_slot(4, 2)];
-    layer.shine_t += fx / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
-    layer.glitch_t += fx * p[mds::content_effect_slot(5, 1)];
+    advance_clock(layer.fx, dt * s.fx_speed, p);
 }
 
 bool Renderer::needs_animation(double time) const {
@@ -1409,6 +1416,33 @@ void push_rect_on_plane(std::vector<float>& v, const CrawlPlane& c, float x, flo
 
 }  // namespace
 
+namespace {
+
+// A glyph's quad with its transparent border (TextAtlas::kGlyphBorder), so its edges filter
+// cleanly when it is scaled or placed between pixels: the corners in layer pixels around the pen
+// position (x, y) at `f` layer pixels per atlas pixel, and the matching atlas coordinates.
+struct GlyphQuad {
+    float x0, y0, x1, y1;
+    float u0, v0, u1, v1;
+};
+
+GlyphQuad glyph_quad(const TextAtlas::Glyph& g, float x, float y, float f) {
+    const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
+    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
+    GlyphQuad q;
+    q.x0 = x + (g.left - bd) * f;
+    q.y0 = y - (g.top + bd) * f;
+    q.x1 = q.x0 + (static_cast<float>(g.w) + 2.0f * bd) * f;
+    q.y1 = q.y0 + (static_cast<float>(g.h) + 2.0f * bd) * f;
+    q.u0 = (static_cast<float>(g.x) - bd) * inv;
+    q.v0 = (static_cast<float>(g.y) - bd) * inv;
+    q.u1 = (static_cast<float>(g.x + g.w) + bd) * inv;
+    q.v1 = (static_cast<float>(g.y + g.h) + bd) * inv;
+    return q;
+}
+
+}  // namespace
+
 bool Renderer::draw_crawl_op(std::vector<float>& v, const mds::proto::DrawOp& op, float alpha, float width,
                              float height, float top, float risen, float k, float far, float horizon) {
     // Every op of the crawl, laid out flat by the slide's layout like any other content, is
@@ -1431,7 +1465,6 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const mds::proto::DrawOp& op
     if (z < 1.0f - k * 2.0f * op.size || z * far > 1.0f) {
         return true;  // still below the bottom edge, or gone into the distance
     }
-    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
     const float rect[4] = {0, 0, 0, 0};
     // Glyphs come from the atlas at one of a few fixed sizes, each about 1.41 times the next: the
     // smallest one at least as large as the glyph on screen. A glyph keeps its image while it
@@ -1450,13 +1483,8 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const mds::proto::DrawOp& op
         if (g.w == 0) {
             continue;
         }
-        // With its transparent border (TextAtlas::kGlyphBorder), so its edges filter cleanly.
-        const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
-        const float left = op.x + op.xs[i] + (static_cast<float>(g.left) - bd) * plane;
-        const float up = op.y - (static_cast<float>(g.top) + bd) * plane;
-        push_on_plane(v, c, left, up, left + (static_cast<float>(g.w) + 2.0f * bd) * plane,
-                      up + (static_cast<float>(g.h) + 2.0f * bd) * plane, (g.x - bd) * inv, (g.y - bd) * inv,
-                      (g.x + g.w + bd) * inv, (g.y + g.h + bd) * inv, op.color, 0, rect, g.color ? 2.0f : 1.0f);
+        const GlyphQuad q = glyph_quad(g, op.x + op.xs[i], op.y, plane);
+        push_on_plane(v, c, q.x0, q.y0, q.x1, q.y1, q.u0, q.v0, q.u1, q.v1, op.color, 0, rect, g.color ? 2.0f : 1.0f);
     }
     const float th = std::max(1.0f, op.size * 0.06f);
     if ((op.deco & mds::proto::kDecoUnderline) != 0) {
@@ -1473,7 +1501,6 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
     std::vector<float> v;
     end = std::min(end, list.ops.size());
     v.reserve((end > begin ? end - begin : 0) * 6 * kOpsFloats * 4);
-    const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
     const float none[4] = {0, 0, 0, 0};
     const float margin = 1.5f / render_scale_;  // anti-aliasing room for rects, in layer pixels
     // Pulse groups: each swells around the centre of its bounds, all on one beat.
@@ -1611,22 +1638,15 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
             }
             const float bx = op.x + op.xs[i] + st.dx;
             const float by = op.y + st.dy;
-            // The quad includes the glyph's transparent border (TextAtlas::kGlyphBorder): scaled by a
-            // pulse or placed between pixels, its edges are filtered against that, not cut off.
-            const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
-            float x0 = (moving ? bx : std::round(bx * render_scale_) / render_scale_) + (static_cast<float>(g.left) - bd) * f;
-            float y0 = (moving ? by : std::round(by * render_scale_) / render_scale_) - (static_cast<float>(g.top) + bd) * f;
-            float x1 = x0 + (static_cast<float>(g.w) + 2.0f * bd) * f;
-            float y1 = y0 + (static_cast<float>(g.h) + 2.0f * bd) * f;
+            GlyphQuad q = glyph_quad(g, moving ? bx : std::round(bx * render_scale_) / render_scale_,
+                                     moving ? by : std::round(by * render_scale_) / render_scale_, f);
             if (st.scale != 1.0f) {
-                x0 = pulse_x(st, x0);
-                y0 = pulse_y(st, y0);
-                x1 = pulse_x(st, x1);
-                y1 = pulse_y(st, y1);
+                q.x0 = pulse_x(st, q.x0);
+                q.y0 = pulse_y(st, q.y0);
+                q.x1 = pulse_x(st, q.x1);
+                q.y1 = pulse_y(st, q.y1);
             }
-            const float rect[4] = {0, 0, 0, 0};
-            push_quad(v, x0, y0, x1, y1, (g.x - bd) * inv, (g.y - bd) * inv, (g.x + g.w + bd) * inv,
-                      (g.y + g.h + bd) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
+            push_quad(v, q.x0, q.y0, q.x1, q.y1, q.u0, q.v0, q.u1, q.v1, color, none, none, g.color ? 2.0f : 1.0f);
         }
         // Decorations: thin bars under or through the run.
         const float th = std::max(1.0f, op.size * 0.06f);
@@ -1672,6 +1692,43 @@ void Renderer::timed_render(std::uint16_t id, Layer& layer, double time, bool ov
     profile_ += std::format("{}{}: {:.1f} ms ({} ops, x{:g})", profile_.empty() ? "" : ", ", id, ms, ops, layer.res);
 }
 
+void Renderer::draw_content(Layer& layer, unsigned fbo, int w, int h, std::size_t begin, std::size_t end,
+                            double time, double crawl_t) {
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, w, h);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (draw_list(layer.list, begin, end, layer.list.width, layer.list.height, time - layer.anim_origin, time,
+                      crawl_t)) {
+            return;
+        }
+        atlas_.reset();
+        invalidate_layers();
+    }
+}
+
+void Renderer::set_effect_uniforms(unsigned program, const EffectClock& clock, int effects, float intensity,
+                                   const mds::EffectParams& params) const {
+    glUniform1f(loc(program, "u_fx_t"), static_cast<float>(clock.fx_t));
+    glUniform1f(loc(program, "u_ripple_t"), static_cast<float>(clock.ripple_t));
+    glUniform1f(loc(program, "u_shine_t"), static_cast<float>(clock.shine_t));
+    glUniform1f(loc(program, "u_glitch_t"), static_cast<float>(clock.glitch_t));
+    glUniform1i(loc(program, "u_fx"), effects);
+    glUniform1f(loc(program, "u_fx_intensity"), intensity);
+    const mds::EffectParams shown = paused_params(params);
+    glUniform1fv(loc(program, "u_p"), static_cast<GLsizei>(shown.size()), shown.data());
+}
+
+namespace {
+
+void generate_mipmaps(GLuint texture) {
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+}  // namespace
+
 void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     // The layer's own size (what its ops are laid out in), and the target's: smaller when the
     // slide is drawn at a reduced scale because it looks small on screen.
@@ -1689,30 +1746,17 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     glDisable(GL_CULL_FACE);
 
     // 1. Content over transparency (the overlay layer is drawn straight into its final texture).
-    glBindFramebuffer(GL_FRAMEBUFFER, overlay ? layer.fbo : layer.content_fbo);
-    glViewport(0, 0, w, h);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
     const std::size_t n_ops = layer.list.ops.size();
     const std::size_t chrome = overlay ? n_ops : std::min<std::size_t>(layer.list.chrome_from, n_ops);
     const bool sections = !overlay && !layer.list.fx_groups.empty();
+    const double crawl_t = layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t;
     draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        if (draw_list(layer.list, 0, chrome, lw, lh, time - layer.anim_origin,
-                      time, layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t)) {
-            break;
-        }
-        // The atlas is full: start it over (every other layer must then be drawn again too).
-        atlas_.reset();
-        invalidate_layers();
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
+    draw_content(layer, overlay ? layer.fbo : layer.content_fbo, w, h, 0, chrome, time, crawl_t);
     draw_graphics(layer, lw, lh);
     glDisable(GL_BLEND);
 
     if (!overlay) {
-        glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        generate_mipmaps(layer.content_tex);
 
         // 2. Background and effects.
         glBindFramebuffer(GL_FRAMEBUFFER, layer.fbo);
@@ -1732,16 +1776,9 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1f(loc(p, "u_bg_t"), static_cast<float>(layer.bg_t));
         glUniform1f(loc(p, "u_cloud_t"), static_cast<float>(layer.cloud_t));
         glUniform1f(loc(p, "u_crawl_horizon"), layer.crawling ? kCrawlHorizon : -1.0f);
-        glUniform1f(loc(p, "u_fx_t"), static_cast<float>(layer.fx_t));
-        glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(layer.ripple_t));
-        glUniform1f(loc(p, "u_shine_t"), static_cast<float>(layer.shine_t));
-        glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(layer.glitch_t));
         glUniform1f(loc(p, "u_scale"), bd.params[1]);
         glUniform1f(loc(p, "u_intensity"), bd.params[2]);
-        glUniform1i(loc(p, "u_fx"), bd.effects);
-        glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
-        const mds::EffectParams shown_params = paused_params(bd.params);
-        glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(shown_params.size()), shown_params.data());
+        set_effect_uniforms(p, layer.fx, bd.effects, bd.fx_intensity, bd.params);
         glUniform1i(loc(p, "u_content"), 0);
         glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
         glUniform1f(loc(p, "u_res"), render_scale_);
@@ -1765,33 +1802,16 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 if (!used) {
                     continue;
                 }
-                glBindFramebuffer(GL_FRAMEBUFFER, layer.content_fbo);
-                glViewport(0, 0, w, h);
-                glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-                glClear(GL_COLOR_BUFFER_BIT);
                 draw_group_ = static_cast<int>(g + 1);
-                if (!draw_list(layer.list, 0, chrome, lw, lh,
-                               time - layer.anim_origin, time,
-                               layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t)) {
-                    atlas_.reset();
-                    invalidate_layers();  // drawn again (whole) on the next pass
-                }
+                draw_content(layer, layer.content_fbo, w, h, 0, chrome, time, crawl_t);
                 glDisable(GL_BLEND);
-                glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-                glGenerateMipmap(GL_TEXTURE_2D);
+                generate_mipmaps(layer.content_tex);
                 // Compose into the spare picture, then make it the picture.
                 glBindFramebuffer(GL_FRAMEBUFFER, layer.spare_fbo);
                 glViewport(0, 0, w, h);
                 glUseProgram(p);
-                const Layer::FxClock clock = g < layer.fx_clocks.size() ? layer.fx_clocks[g] : Layer::FxClock{};
-                glUniform1f(loc(p, "u_fx_t"), static_cast<float>(clock.fx_t));
-                glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(clock.ripple_t));
-                glUniform1f(loc(p, "u_shine_t"), static_cast<float>(clock.shine_t));
-                glUniform1f(loc(p, "u_glitch_t"), static_cast<float>(clock.glitch_t));
-                glUniform1i(loc(p, "u_fx"), fg.effects);
-                glUniform1f(loc(p, "u_fx_intensity"), fg.intensity);
-                const mds::EffectParams section_params = paused_params(fg.params);
-                glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(section_params.size()), section_params.data());
+                set_effect_uniforms(p, g < layer.fx_clocks.size() ? layer.fx_clocks[g] : EffectClock{}, fg.effects,
+                                    fg.intensity, fg.params);
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, layer.color_tex);
                 glActiveTexture(GL_TEXTURE0);
@@ -1804,23 +1824,13 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
             glUniform1i(loc(p, "u_under_mode"), 0);
             draw_group_ = -1;
         }
-        glBindTexture(GL_TEXTURE_2D, layer.color_tex);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        generate_mipmaps(layer.color_tex);
 
         // 3. Chrome (footer, progress bar) goes into the content texture, which is free again. The
         // quad shader puts it on top, so neither effects nor flat transitions ever touch it.
-        glBindFramebuffer(GL_FRAMEBUFFER, layer.content_fbo);
-        glViewport(0, 0, w, h);
-        glClear(GL_COLOR_BUFFER_BIT);
-        if (chrome < n_ops &&
-            !draw_list(layer.list, chrome, n_ops, lw, lh, time - layer.anim_origin,
-                       time, -1.0)) {
-            atlas_.reset();
-            invalidate_layers();  // drawn again (whole) on the next pass
-        }
+        draw_content(layer, layer.content_fbo, w, h, chrome, n_ops, time, -1.0);
         glDisable(GL_BLEND);
-        glBindTexture(GL_TEXTURE_2D, layer.content_tex);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        generate_mipmaps(layer.content_tex);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
     render_scale_ = 1.0f;
