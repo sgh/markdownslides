@@ -1220,14 +1220,23 @@ void footer_ops(std::vector<proto::DrawOp>& ops, FontSet& fonts, const Deck& dec
                 const Sizes& sz, double width, double height) {
     const int n = static_cast<int>(deck.slides.size());
     const double bar_h = std::max(2.0, 0.45 * sz.u);
+    // A shade of the slide's own colour behind the footer, fading in towards the bottom edge: on
+    // a plain background it cannot be seen, over a bright animated background or a picture it
+    // keeps the title, the page count and the bar readable. Stacked bands make the fade.
+    const double size = sz.small * 0.85;
+    const double baseline = height - bar_h - 1.4 * sz.u;
+    const double shade_top = baseline - size - 2.5 * sz.u;
+    constexpr int kBands = 20;
+    for (int i = 0; i < kBands; ++i) {
+        const double y = shade_top + (height - shade_top) * i / kBands;
+        ops.push_back(rect_op(0.0, y, width, height - y, 0.0, pack(pal.bg, 0.085)));
+    }
     ops.push_back(rect_op(0.0, height - bar_h, width, bar_h, 0.0, pack(pal.progress_off, 0.35)));
     if (n > 0) {
         ops.push_back(rect_op(0.0, height - bar_h, width * (index + 1) / n, bar_h, 0.0, pack(pal.progress_on)));
     }
     BaseStyle s;
-    s.color = pal.dim;
-    const double size = sz.small * 0.85;
-    const double baseline = height - bar_h - 1.4 * sz.u;
+    s.color = mix(pal.dim, pal.text, 0.35);  // some themes' footer colour is too faint to read
     const double margin = 2.2 * sz.u;
     std::u32string left = plain_text(deck.title);
     if (!deck.author.empty()) {
