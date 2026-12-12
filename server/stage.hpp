@@ -39,8 +39,9 @@ public:
     // selected (at first `current`): it comes forward and the others dim.
     void set_overview(bool on, int current, double now, std::vector<proto::TrackUpdate>& out);
     [[nodiscard]] bool overview() const noexcept { return overview_; }
-    // Overview: selects slide `index` (clamped).
-    void select(int index, double now, std::vector<proto::TrackUpdate>& out);
+    // Overview: selects slide `index` (clamped). The selected slide starts coming forward after
+    // `delay` seconds.
+    void select(int index, double delay, double now, std::vector<proto::TrackUpdate>& out);
     [[nodiscard]] int selected() const noexcept { return selected_; }
     // Overview: the slide nearest the selected one in screen direction (dx, dy) (right, up), as
     // the overview camera sees them; -1 if there is none that way.

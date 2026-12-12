@@ -262,7 +262,10 @@ void StageDirector::set_overview(bool on, int current, double now, std::vector<p
     }
     emit(proto::kCameraTrack, camera_, {linear(from, to, kOverviewTime, MotionEase::Smooth)}, now, out);
     if (on) {
-        select(current, now, out);
+        // The selected slide comes forward only when the camera is nearly out: it moves towards
+        // where the camera ends up, and while the camera is still close that would look like a
+        // zoom in.
+        select(current, kOverviewTime * 0.75, now, out);
     }
 }
 
@@ -276,7 +279,7 @@ void StageDirector::release_layers(double now, std::vector<proto::TrackUpdate>& 
     }
 }
 
-void StageDirector::select(int index, double now, std::vector<proto::TrackUpdate>& out) {
+void StageDirector::select(int index, double delay, double now, std::vector<proto::TrackUpdate>& out) {
     if (!overview_ || poses_.empty()) {
         return;
     }
@@ -295,8 +298,11 @@ void StageDirector::select(int index, double now, std::vector<proto::TrackUpdate
         } else {
             target.opacity = kUnselectedOpacity;
         }
-        emit(static_cast<std::uint16_t>(i), layers_[i], {linear(layers_[i].at(now), target, kSelectTime, MotionEase::Smooth)},
-             now, out);
+        Motion m = linear(layers_[i].at(now), target, kSelectTime, MotionEase::Smooth);
+        if (static_cast<int>(i) == selected_) {
+            m.start = delay;
+        }
+        emit(static_cast<std::uint16_t>(i), layers_[i], {m}, now, out);
         displaced_[i] = true;
     }
 }

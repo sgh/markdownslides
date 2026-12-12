@@ -247,7 +247,7 @@ void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
     if (to < 0 || to >= count || to == sel) {
         return;
     }
-    stage_.select(to, now, tracks);
+    stage_.select(to, 0.0, now, tracks);
     send_stage(tracks);
 }
 
