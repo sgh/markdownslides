@@ -38,10 +38,12 @@ struct RichOutput {
 
 // Lays out slide `index` showing build steps <= `step`; `t` is the time since the slide appeared.
 // `pause_since` >= 0: paused that many seconds ago, when the slide's time was `t`; frame
-// animations and scenes then come back to their start (common/pause.hpp), and `live` says
-// whether they are still on the way.
+// animations then come back to their start (common/pause.hpp), and `live` says whether anything
+// is still on the way. `scene_t` >= 0: the scenes' time, if not `t` (after a pause scenes slow to
+// a stop and pick up speed again on a clock of their own).
 RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
-                       const RichAnimation& animation, FontSet& fonts, double pause_since = -1.0);
+                       const RichAnimation& animation, FontSet& fonts, double pause_since = -1.0,
+                       double scene_t = -1.0);
 
 // The overlay layer (transparent): the help box and the go-to prompt; either may be empty.
 proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichView& view,

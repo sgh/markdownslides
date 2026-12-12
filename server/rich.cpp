@@ -420,7 +420,11 @@ public:
     void add(const Block& b);
     std::vector<Piece>& pieces() { return pieces_; }
     // Paused `since` seconds ago (see render_rich); live() then means still settling.
-    void set_pause(double since) { pause_since_ = since; }
+    // `scene_t` >= 0: the scenes' own time (see render_rich).
+    void set_pause(double since, double scene_t) {
+        pause_since_ = since;
+        scene_t_ = scene_t;
+    }
     [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
     [[nodiscard]] int auto_pictures() const { return auto_pics_; }
     [[nodiscard]] double gap_before(std::size_t i) const { return gaps_[i]; }
@@ -485,6 +489,14 @@ private:
     double area_h_;
     double t_;
     double pause_since_ = -1.0;
+    double scene_t_ = -1.0;
+    // A scene's time; paused, it is still slowing down for kPauseGlideTime.
+    double scene_time() {
+        if (pause_since_ >= 0.0 && pause_since_ < kPauseGlideTime) {
+            settling_ = true;
+        }
+        return scene_t_ >= 0.0 ? scene_t_ : t_;
+    }
     bool settling_ = false;
     // The time an animated block shows: the slide's, or when paused, on its way back to the start
     // of its cycle (`period` seconds, 0 = none).
@@ -1030,8 +1042,8 @@ void RichLayout::add_scene(const Block& b) {
     if (!b.scene) {
         return;
     }
-    live_ = live_ || scene_is_live(*b.scene, t_);
-    const double t = block_time(0.0);  // scenes have no common cycle: paused, they run back
+    const double t = scene_time();  // paused, scenes slow down and stop where they are
+    live_ = live_ || scene_is_live(*b.scene, t);
     add_picture(b, Graphic::Kind::Scene, b.scene->width, b.scene->height, true);
     if (!pieces_.empty() && !pieces_.back().pics.empty()) {
         pieces_.back().pics.back().g.t = t;
@@ -1346,7 +1358,7 @@ bool is_title_slide(const Slide& slide) {
 }  // namespace
 
 RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
-                       const RichAnimation& animation, FontSet& fonts, double pause_since) {
+                       const RichAnimation& animation, FontSet& fonts, double pause_since, double scene_t) {
     RichOutput out;
     const double W = std::max(64.0, view.width);
     const double H = std::max(48.0, view.height);
@@ -1394,7 +1406,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         double auto_h = 0.0;
         for (int pass = 0; pass < 2; ++pass) {
             RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
-            layout.set_pause(pause_since);
+            layout.set_pause(pause_since, scene_t);
             for (const Block& b : slide.blocks) {
                 if (!b.crawl) {
                     layout.add(b);  // the crawl's content is laid out on its own below

@@ -86,6 +86,6 @@ struct RenderOutput {
 // `pause_since` >= 0: paused that many seconds ago, when the slide's time was `t` (see
 // render_rich): animated blocks come back to their start.
 RenderOutput render_slide(const Deck& deck, int index, int width, int height, int step, double t,
-                          bool native_graphics = false, double pause_since = -1.0);
+                          bool native_graphics = false, double pause_since = -1.0, double scene_t = -1.0);
 
 }  // namespace ts

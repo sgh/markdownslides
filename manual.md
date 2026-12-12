@@ -792,10 +792,10 @@ uses it too.
 
 - what repeats runs on to the end of its cycle and stops at its start: shine sweeps, looping
   frame animations;
-- the background, marquees and pulse beats slow down and stop where they are (and pick up speed
-  again on play);
+- the background, marquees, pulse beats and scenes (spinning wheels, moving shapes) slow down
+  and stop where they are, and pick up speed again on play;
 - ripple and glitch fade out: paused, there is no ripple and no glitch;
-- what has no cycle eases back to its start: the other effects' motion, a crawl, scenes, frame
+- what has no cycle eases back to its start: the other effects' motion, a crawl, frame
   animations that play once.
 
 While paused, changing slides cuts (no transition or text animation) and auto-steps wait. On play

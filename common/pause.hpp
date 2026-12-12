@@ -1,9 +1,9 @@
 #pragma once
 
 // Pausing (the p key): animations come to rest. One that repeats runs on at its own speed to the
-// end of its cycle (its start); one that does not (a scene, a crawl) eases its clock back to zero;
-// a background, marquees and pulse beats slow down and stop where they are (paused_glide); the
-// GPU viewer fades ripple and glitch out. The server applies this to what
+// end of its cycle (its start); one that does not (a crawl) eases its clock back to zero; a
+// background, marquees, pulse beats and scenes slow down and stop where they are (paused_glide);
+// the GPU viewer fades ripple and glitch out. The server applies this to what
 // it animates (frame animations, scenes), the GPU viewer to its own clocks.
 
 #include <algorithm>

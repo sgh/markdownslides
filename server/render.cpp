@@ -388,7 +388,11 @@ public:
     void add(const Block& b);
     [[nodiscard]] const std::vector<Line>& lines() const { return lines_; }
     // Paused `since` seconds ago (see render_slide); live() then means still settling.
-    void set_pause(double since) { pause_since_ = since; }
+    // `scene_t` >= 0: the scenes' own time (see render_rich).
+    void set_pause(double since, double scene_t) {
+        pause_since_ = since;
+        scene_t_ = scene_t;
+    }
     [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
     [[nodiscard]] const std::vector<Graphic>& graphics() const { return graphics_; }
 
@@ -444,6 +448,14 @@ private:
     int area_h_;
     double t_;
     double pause_since_ = -1.0;
+    double scene_t_ = -1.0;
+    // A scene's time; paused, it is still slowing down for kPauseGlideTime.
+    double scene_time() {
+        if (pause_since_ >= 0.0 && pause_since_ < kPauseGlideTime) {
+            settling_ = true;
+        }
+        return scene_t_ >= 0.0 ? scene_t_ : t_;
+    }
     bool settling_ = false;
     // As RichLayout::block_time.
     double block_time(double period) {
@@ -919,8 +931,8 @@ void Layout::add_scene(const Block& b) {
     const int cols = std::clamp(static_cast<int>(scene.width * scale + 0.5), 1, std::max(1, max_cols));
     const int pixel_rows = std::clamp(static_cast<int>(scene.height * scale + 0.5), 1, std::max(1, max_rows * 2));
 
-    live_ = live_ || scene_is_live(scene, t_);
-    const double scene_t = block_time(0.0);  // scenes have no common cycle: paused, they run back
+    const double scene_t = scene_time();  // paused, scenes slow down and stop where they are
+    live_ = live_ || scene_is_live(scene, scene_t);
     if (native_) {
         push_graphic(Graphic::Kind::Scene, b, cols, (pixel_rows + 1) / 2, align, new_group());
         graphics_.back().t = scene_t;
@@ -1052,7 +1064,7 @@ bool backdrop_for(const SlideSettings& settings, Backdrop& out) {
 }
 
 RenderOutput render_slide(const Deck& deck, int index, int width, int height, int step, double t,
-                          bool native_graphics, double pause_since) {
+                          bool native_graphics, double pause_since, double scene_t) {
     RenderOutput out;
     if (deck.slides.empty() || index < 0 || index >= static_cast<int>(deck.slides.size())) {
         const Theme th = theme_for(deck.defaults);
@@ -1095,7 +1107,7 @@ RenderOutput render_slide(const Deck& deck, int index, int width, int height, in
     }
 
     Layout layout(th, slide.settings, width, content_w, area, t, image_rows, native_graphics);
-    layout.set_pause(pause_since);
+    layout.set_pause(pause_since, scene_t);
     for (const Block& b : slide.blocks) {
         layout.add(b);
     }
