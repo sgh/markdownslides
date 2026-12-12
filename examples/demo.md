@@ -195,6 +195,18 @@ foreground: #cdd6f4
 accent: orange
 ```
 ---
+transition: melt
+theme: sunset
+
+## Meltdown 🫠
+
+This slide arrived by **melting** the last one: it ran down the screen
+in columns, each a moment after its neighbour.
+
+- `transition: melt` in a slide's header
+- going back melts *this* slide too: a melt is never played in reverse
+- `transition: explode` blows the old slide apart instead
+---
 transition: random
 theme: night
 

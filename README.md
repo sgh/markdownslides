@@ -173,7 +173,8 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 Transitions run when changing slides. A slide's transition is how it arrives; going back from it plays
 that same transition in reverse (an iris that opened closes again), so going back retraces going
 forward. The exceptions are `explode` and `melt`: going back blows up or melts the slide you are leaving.
-Unless `transition-time` is set, an explosion takes 2 seconds and a melt 1.6. 3D camera moves run the other way.
+Unless the slide itself sets `transition-time`, an explosion takes 2 seconds and a melt 1.6 (a
+`transition-time` in the deck header is for the other transitions). 3D camera moves run the other way.
 
 **3D stage.** In the GPU viewer every slide has a place in space (from `layout`, or
 `position`/`rotation`), and changing slides moves the camera:

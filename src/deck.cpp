@@ -1571,6 +1571,9 @@ Deck parse_deck(std::string_view source) {
         }
         Slide slide;
         slide.settings = deck.defaults;
+        // A transition-time in the deck header is the default for ordinary transitions; slow ones
+        // (explode, melt) keep their own unless the slide itself gives a time.
+        slide.settings.transition_time_set = false;
         slide.source_line = sec.first_line;
 
         std::size_t i = 0;
