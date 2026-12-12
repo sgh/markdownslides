@@ -24,6 +24,7 @@ constexpr NamedTransition kTransitions[] = {
     {"blinds", TransitionKind::Blinds},       {"iris", TransitionKind::Iris},
     {"matrix", TransitionKind::Matrix},       {"explode", TransitionKind::Explode},
     {"explosion", TransitionKind::Explode},   {"melt", TransitionKind::Melt},
+    {"zoom-in", TransitionKind::ZoomIn},      {"zoom-out", TransitionKind::ZoomOut},
     {"random", TransitionKind::Random},
     {"fly", TransitionKind::Fly},             {"zoom", TransitionKind::Zoom},
     {"cube", TransitionKind::Cube},           {"flip", TransitionKind::Flip},
@@ -224,6 +225,36 @@ Canvas transition_melt(const Canvas& from, const Canvas& to, double p, std::uint
     return out;
 }
 
+// Zoom in: the old slide grows towards the viewer and fades, the new one grows into place from a
+// little smaller; zoom out: the old one shrinks away, the new one comes in from larger.
+Canvas transition_zoom(bool in, const Canvas& from, const Canvas& to, double p) {
+    Canvas out = to;
+    const int w = to.width();
+    const int h = to.height();
+    const double e = p * p * (3.0 - 2.0 * p);
+    const double old_scale = in ? 1.0 + 1.5 * e : 1.0 - 0.5 * e;
+    const double new_scale = in ? 0.8 + 0.2 * e : 1.4 - 0.4 * e;
+    const bool old_on_top = e < 0.5;
+    const double cx = (w - 1) * 0.5;
+    const double cy = (h - 1) * 0.5;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const double s = old_on_top ? old_scale : new_scale;
+            const int sx = static_cast<int>(std::lround(cx + (x - cx) / s));
+            const int sy = static_cast<int>(std::lround(cy + (y - cy) / s));
+            const Canvas& src = old_on_top ? from : to;
+            if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+                out.at(x, y) = src.at(sx, sy);
+            } else {
+                Cell blank;
+                blank.style.bg = to.at(x, y).style.bg;
+                out.at(x, y) = blank;
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 bool is_one_way_transition(TransitionKind kind) {
@@ -304,7 +335,8 @@ TransitionKind random_transition(std::uint32_t seed) {
     static constexpr TransitionKind kChoices[] = {
         TransitionKind::WipeLeft,  TransitionKind::WipeDown, TransitionKind::SlideLeft, TransitionKind::SlideUp,
         TransitionKind::Dissolve,  TransitionKind::Fade,     TransitionKind::Blinds,    TransitionKind::Iris,
-        TransitionKind::Matrix,    TransitionKind::Explode,  TransitionKind::Melt,
+        TransitionKind::Matrix,    TransitionKind::Explode,  TransitionKind::Melt,      TransitionKind::ZoomIn,
+        TransitionKind::ZoomOut,
     };
     return kChoices[hash32(seed) % std::size(kChoices)];
 }
@@ -352,6 +384,8 @@ Canvas apply_transition(TransitionKind kind, const Canvas& from, const Canvas& t
         case TransitionKind::Matrix: return transition_matrix(from, to, p, seed);
         case TransitionKind::Explode: return transition_explode(from, to, p, seed);
         case TransitionKind::Melt: return transition_melt(from, to, p, seed);
+        case TransitionKind::ZoomIn: return transition_zoom(true, from, to, p);
+        case TransitionKind::ZoomOut: return transition_zoom(false, from, to, p);
         default: break;
     }
     Canvas out = to;

@@ -25,6 +25,8 @@ enum class TransitionKind {
     Matrix,
     Explode,
     Melt,
+    ZoomIn,
+    ZoomOut,
     Random,
     // 3D transitions: performed by the GPU client by moving the camera and slide layers through
     // the 3D stage. Terminal viewers get a flat stand-in (see flat_transition).

@@ -150,7 +150,7 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 |---|---|---|
 | `title` | deck title (footer) / slide title (for `--check`) | |
 | `author` | deck header only, shown in the footer | |
-| `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `explode` `melt` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
+| `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `explode` `melt` `zoom-in` `zoom-out` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
 | `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` spans and `::: pulse` sections, in seconds; amount 1 grows them by 6 % | `1.2 1` |
 | `transition-time` | seconds | `0.6` |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
@@ -182,7 +182,7 @@ Unless the slide itself sets `transition-time`, an explosion takes 2 seconds and
 | Transition | In the viewer | In a terminal |
 |---|---|---|
 | `none` | the camera cuts to the next slide | as usual |
-| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint) | as usual |
+| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide; `explode` cracks the old slide into shards that are blown apart, spinning and fading, over the new one, and in a terminal scatters its characters; `melt` slides the old slide down in columns that start one after another, so its edge ripples like running paint; `zoom-in` sends the old slide rushing towards you, blurred, as the new one grows into place, and `zoom-out` shrinks the old one away as the new one comes in from larger) | as usual |
 | `fly` | a curved flight with a lift | `slide-left` |
 | `zoom` | pulls far back, then dives in | `iris` |
 | `cube` | the next slide sits on a cube face and the camera orbits 90° to it | `slide-left` |
