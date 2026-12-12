@@ -67,6 +67,7 @@ struct Block {
     std::shared_ptr<const Image> image;  // decoded bitmap, null if loading failed
     Dimension width;
     Dimension height;
+    bool full_width = false;  // ::: scene width=full: edge to edge across the slide, past the margins
     int source_line = 0;
     int pulse = 0;  // inside a `::: pulse` section: the section's number on the slide, 0 = none
     bool crawl = false;  // inside the slide's `::: crawl` section

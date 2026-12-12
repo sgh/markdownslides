@@ -682,6 +682,7 @@ circle x=20  y=56 r=8 color=red bounce=36 period=1
 | `background=` | transparent | a colour filling the drawing |
 | `fps=` | 20 | how often it updates (lower saves bandwidth) |
 | `width=` / `height=` | fill | size on the slide, like images |
+| `width=full` | | edge to edge across the whole slide, past its margins: shapes moving across enter and leave at the screen's edges |
 
 ### Shapes
 

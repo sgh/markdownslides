@@ -420,7 +420,9 @@ circle x=20  y=56 r=8 color=red bounce=36 period=1
 **Header:** `size=WxH` is the drawing's coordinate space (default 160x60), `background=`
 fills it (default: transparent, showing the slide), `fps=` sets how often it updates (default
 20; lower it to save bandwidth), and `width=`/`height=` size it on screen like images. By
-default a scene fills the width and the height left over by the rest of the slide.
+default a scene fills the width and the height left over by the rest of the slide. `width=full`
+spans the whole slide, past its margins, edge to edge: shapes moving across it (`move=` with
+`wrap=`) enter and leave at the screen's edges.
 
 One shape per line; `//` or `#` lines are comments. Colours accept the same names and
 `#rrggbb` / `#N` values as inline text; without `color=` shapes use the theme's text colour.

@@ -975,8 +975,9 @@ void RichLayout::add_picture(const Block& b, Graphic::Kind kind, double natural_
     }
     Piece& p = new_piece(b, sz_.gap);
     p.centred = st_.align != Align::Left;
-    double max_w = cw_;
-    double max_h = sized ? area_h_ : auto_pic_h_;
+    p.full_width = b.full_width;  // from the slide's left edge (and filling it, if tall enough)
+    double max_w = b.full_width ? full_w_ : cw_;
+    double max_h = sized || b.full_width ? area_h_ : auto_pic_h_;
     if (b.width.value > 0) {
         max_w = std::min(full_w_, static_cast<double>(resolve_dimension(b.width, cw_, 0.55 * sz_.body)));
         if (b.height.value == 0) {
@@ -1447,7 +1448,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         y += gaps[i];
         double x = margin_x;
         if (p.full_width) {
-            x = 0.0;
+            x = std::max(0.0, (W - p.w) * 0.5);  // a marquee fills it; a tall scene is centred
         } else if (st.align == Align::Left) {
             x = margin_x;
         } else if (p.centred || st.align == Align::Block || p.list) {

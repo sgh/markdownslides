@@ -1080,7 +1080,9 @@ void BodyParser::parse_scene(const std::vector<std::u32string>& lines, std::size
         const std::string key = narrow_lower(token.substr(0, eq));
         const std::string value = eq == std::u32string_view::npos ? std::string{} : narrow_lower(token.substr(eq + 1));
         bool valid = true;
-        if (key == "width" || key == "w") {
+        if ((key == "width" || key == "w") && value == "full") {
+            b.full_width = true;  // edge to edge
+        } else if (key == "width" || key == "w") {
             valid = parse_dimension(value, b.width);
         } else if (key == "height" || key == "h") {
             valid = parse_dimension(value, b.height);
