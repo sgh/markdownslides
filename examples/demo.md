@@ -207,6 +207,18 @@ in columns, each a moment after its neighbour.
 - going back melts *this* slide too: a melt is never played in reverse
 - `transition: explode` blows the old slide apart instead
 ---
+transition: zoom-in
+theme: ocean
+
+## Zoom 🔍
+
+This slide arrived with **zoom-in**: the last one rushed past you,
+blurred, while this one grew into place.
+
+- `transition: zoom-in` in a slide's header
+- `transition: zoom-out` shrinks the old slide away instead
+- going back plays it in reverse: a zoom-in becomes a zoom-out
+---
 transition: random
 theme: night
 
