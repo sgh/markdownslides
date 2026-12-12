@@ -641,6 +641,16 @@ bool track_fence(std::u32string_view t, bool plain, char32_t& fence) {
     return false;
 }
 
+// "::: fill [weight]": a one-line block (no closing ":::").
+bool is_fill_line(std::u32string_view t) {
+    if (!t.starts_with(U":::")) {
+        return false;
+    }
+    const std::u32string_view header = trim(t.substr(3));
+    const std::string kind = narrow_lower(header.substr(0, header.find(U' ')));
+    return kind == "fill" || kind == "vfill";
+}
+
 // Split on "---" lines, ignoring separators inside ``` fences and ::: blocks. In plain Markdown
 // (`plain`) every "#" and "##" heading starts a slide too.
 std::vector<Section> split_sections(const std::vector<std::u32string>& lines, bool plain) {
@@ -650,7 +660,7 @@ std::vector<Section> split_sections(const std::vector<std::u32string>& lines, bo
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const std::u32string_view t = trim(lines[i]);
         const bool fence_line = !in_block && track_fence(t, plain, fence);
-        if (!fence_line && fence == 0 && t.starts_with(U":::")) {
+        if (!fence_line && fence == 0 && t.starts_with(U":::") && !is_fill_line(t)) {
             if (in_block) {
                 in_block = t != U":::";
             } else {
@@ -1316,6 +1326,31 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             fx_line_ = i;
             sections_.push_back('f');
             continue;
+        }
+        // "::: fill [weight]": empty space taking a share of the height the slide's content leaves
+        // over (all of it, if it is the only one). It needs no closing ":::" (one right after it
+        // is taken as its own).
+        if (is_fill_line(t)) {
+            const std::u32string_view header = trim(t.substr(3));
+            const std::size_t sp = header.find(U' ');
+            {
+                flush_paragraph();
+                ctx_ = Ctx::None;
+                Block& b = add(BlockKind::Fill);
+                if (sp != std::u32string_view::npos) {
+                    const std::string value = narrow_lower(trim(header.substr(sp + 1)));
+                    double weight = 0.0;
+                    if (parse_number(value, weight) && weight >= 0.0 && weight <= 1000.0) {
+                        b.fill = weight;
+                    } else {
+                        warn(i, std::format("invalid ::: fill weight '{}' (expected a number, like ::: fill 2)", value));
+                    }
+                }
+                if (i + 1 < lines.size() && trim(lines[i + 1]) == U":::") {
+                    ++i;
+                }
+                continue;
+            }
         }
         if (t == U":::" && !sections_.empty()) {
             flush_paragraph();  // the section's last paragraph is still inside it

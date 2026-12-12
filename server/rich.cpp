@@ -315,6 +315,7 @@ struct Piece {
     std::vector<PPic> pics;
     bool centred = false;     // always centred (headings, rules, pictures) unless align: left
     bool full_width = false;  // spans the whole slide (marquee)
+    double fill = 0.0;        // ::: fill: its weight (no content; takes a share of the spare height)
     bool list = false;
     int step = 0;             // build step of the piece's first block
 };
@@ -427,9 +428,11 @@ public:
 
 private:
     Piece& new_piece(const Block& b, double gap) {
+        // A fill replaces the gaps on both of its sides.
+        const bool after_fill = !pieces_.empty() && pieces_.back().fill > 0.0;
         pieces_.push_back(Piece{});
         pieces_.back().step = b.step;
-        gaps_.push_back(pieces_.size() == 1 ? 0.0 : gap);
+        gaps_.push_back(pieces_.size() == 1 || after_fill || b.kind == BlockKind::Fill ? 0.0 : gap);
         return pieces_.back();
     }
     [[nodiscard]] bool centre_lines() const { return st_.align == Align::Center; }
@@ -460,6 +463,7 @@ private:
     void add_animation(const Block& b);
     void add_marquee(const Block& b);
     void add_crawl(const Block& b);
+    void add_fill(const Block& b);
 
 public:
     // The slide's crawl, if it has one: layer pixels per second, tilt in degrees, loop.
@@ -530,6 +534,7 @@ void RichLayout::add(const Block& b) {
         case BlockKind::Animation: add_animation(b); break;
         case BlockKind::Marquee: add_marquee(b); break;
         case BlockKind::Crawl: add_crawl(b); break;
+        case BlockKind::Fill: add_fill(b); break;
         case BlockKind::Box: add_box(b); break;
         case BlockKind::Image: add_image(b); break;
         case BlockKind::Scene: add_scene(b); break;
@@ -910,6 +915,12 @@ void RichLayout::add_marquee(const Block& b) {
 
 // The start of a ::: crawl section: only its settings. Its content follows as ordinary blocks,
 // which render_rich lays out in a column of their own.
+void RichLayout::add_fill(const Block& b) {
+    Piece& p = new_piece(b, 0.0);
+    p.fill = std::max(1e-6, b.fill);  // weight 0 still counts as a fill (no gaps beside it)
+    p.full_width = true;
+}
+
 void RichLayout::add_crawl(const Block& b) {
     crawl_speed = b.speed * kLineHeight * sz_.body;
     crawl_tilt = b.tilt;
@@ -1331,12 +1342,17 @@ bool is_title_slide(const Slide& slide) {
     if (slide.blocks.empty() || slide.blocks.front().kind != BlockKind::Heading || slide.blocks.front().level != 1) {
         return false;
     }
+    std::size_t count = 0;
     for (const Block& b : slide.blocks) {
+        if (b.kind == BlockKind::Fill) {
+            continue;  // spacing: still a title slide
+        }
         if (b.kind != BlockKind::Heading && b.kind != BlockKind::Paragraph) {
             return false;
         }
+        ++count;
     }
-    return slide.blocks.size() <= 3;
+    return count <= 3;
 }
 
 }  // namespace
@@ -1422,13 +1438,23 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         scale *= std::max(0.55, area_h / total * 0.98);  // too tall: shrink everything and retry
     }
 
-    // Stack the pieces, centred vertically unless valign: top.
+    // Stack the pieces, centred vertically unless valign: top. ::: fill pieces share the spare
+    // height instead (by weight), and the content starts at the top.
     const double cw = W - 2.0 * margin_x;
-    double y = top + (st.valign == VAlign::Middle ? std::max(0.0, (area_h - total) * 0.5) : 0.0);
+    const double spare = std::max(0.0, area_h - total);
+    double fills = 0.0;
+    for (const Piece& p : pieces) {
+        fills += p.fill;
+    }
+    double y = top + (fills <= 0.0 && st.valign == VAlign::Middle ? spare * 0.5 : 0.0);
     std::vector<FinalOp> final_ops;
     for (std::size_t i = 0; i < pieces.size(); ++i) {
         Piece& p = pieces[i];
         y += gaps[i];
+        if (p.fill > 0.0) {
+            y += spare * p.fill / fills;
+            continue;
+        }
         double x = margin_x;
         if (p.full_width) {
             x = std::max(0.0, (W - p.w) * 0.5);  // a marquee fills it; a tall scene is centred
