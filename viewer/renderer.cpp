@@ -15,7 +15,7 @@ namespace {
 
 constexpr GLenum kMaxAnisotropy = 0x84FE;     // GL_TEXTURE_MAX_ANISOTROPY(_EXT)
 constexpr GLenum kMaxMaxAnisotropy = 0x84FF;  // GL_MAX_TEXTURE_MAX_ANISOTROPY(_EXT)
-constexpr std::size_t kOpsFloats = 17;        // floats per display-list vertex
+constexpr std::size_t kOpsFloats = 18;        // floats per display-list vertex
 
 constexpr const char* kFullscreenVs = R"(#version 330 core
 out vec2 v_ndc;
@@ -36,6 +36,7 @@ layout(location = 2) in vec4 a_color;
 layout(location = 3) in vec4 a_color2;
 layout(location = 4) in vec4 a_rect;
 layout(location = 5) in float a_kind;
+layout(location = 6) in float a_w;  // depth: 1 for flat ops, > 1 for crawl glyphs further away
 uniform vec2 u_layer;
 out vec2 v_local;
 out vec4 v_color;
@@ -48,7 +49,9 @@ void main() {
     v_color2 = a_color2;
     v_rect = a_rect;
     v_kind = int(a_kind + 0.5);
-    gl_Position = vec4(a_pos.x / u_layer.x * 2.0 - 1.0, 1.0 - a_pos.y / u_layer.y * 2.0, 0.0, 1.0);
+    // Multiplying by w makes the GPU interpolate the glyph perspective-correctly across a
+    // trapezoid (crawl text on its tilted plane); the position on screen is unchanged.
+    gl_Position = vec4(vec2(a_pos.x / u_layer.x * 2.0 - 1.0, 1.0 - a_pos.y / u_layer.y * 2.0) * a_w, 0.0, a_w);
 }
 )";
 
@@ -865,15 +868,15 @@ bool Renderer::init(std::string& error) {
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
 
-    // Display-list vertices: pos(2) local(2) color(4) color2(4) rect(4) kind(1).
+    // Display-list vertices: pos(2) local(2) color(4) color2(4) rect(4) kind(1) w(1).
     glGenVertexArrays(1, &ops_vao_);
     glGenBuffers(1, &ops_vbo_);
     glBindVertexArray(ops_vao_);
     glBindBuffer(GL_ARRAY_BUFFER, ops_vbo_);
     const GLsizei stride = static_cast<GLsizei>(sizeof(float) * kOpsFloats);
-    const int sizes[] = {2, 2, 4, 4, 4, 1};
+    const int sizes[] = {2, 2, 4, 4, 4, 1, 1};
     std::size_t offset = 0;
-    for (GLuint i = 0; i < 6; ++i) {
+    for (GLuint i = 0; i < 7; ++i) {
         glEnableVertexAttribArray(i);
         glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offset * sizeof(float)));
         offset += static_cast<std::size_t>(sizes[i]);
@@ -1156,13 +1159,26 @@ void Renderer::ensure_targets(Layer& layer, int w, int h, bool mipmaps) {
 namespace {
 
 void push_vertex(std::vector<float>& v, float x, float y, float lx, float ly, const float color[4], const float color2[4],
-                 const float rect[4], float kind) {
+                 const float rect[4], float kind, float w = 1.0f) {
     const float head[4] = {x, y, lx, ly};
     v.insert(v.end(), head, head + 4);
     v.insert(v.end(), color, color + 4);
     v.insert(v.end(), color2, color2 + 4);
     v.insert(v.end(), rect, rect + 4);
     v.push_back(kind);
+    v.push_back(w);
+}
+
+// A glyph on the crawl plane: corners p (screen x, y) with depths w, in the order top-left,
+// top-right, bottom-left, bottom-right; atlas coordinates (lx0, ly0) - (lx1, ly1).
+void push_trapezoid(std::vector<float>& v, const float p[8], const float w[4], float lx0, float ly0, float lx1,
+                    float ly1, const float color[4], const float color2[4], const float rect[4], float kind) {
+    push_vertex(v, p[0], p[1], lx0, ly0, color, color2, rect, kind, w[0]);
+    push_vertex(v, p[2], p[3], lx1, ly0, color, color2, rect, kind, w[1]);
+    push_vertex(v, p[4], p[5], lx0, ly1, color, color2, rect, kind, w[2]);
+    push_vertex(v, p[2], p[3], lx1, ly0, color, color2, rect, kind, w[1]);
+    push_vertex(v, p[6], p[7], lx1, ly1, color, color2, rect, kind, w[3]);
+    push_vertex(v, p[4], p[5], lx0, ly1, color, color2, rect, kind, w[2]);
 }
 
 // Two triangles covering x0..x1, y0..y1; `l*` are the matching local coordinates.
@@ -1329,7 +1345,6 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
     // are foreshortened like the plane: their top and bottom edges are projected on their own.
     const float want = op.size * scale;
     const int px = std::max(4, static_cast<int>(std::lround(want)));
-    const float r = want / static_cast<float>(px);
     const float plane = op.size / static_cast<float>(px);  // plane pixels per atlas pixel
     for (std::size_t i = 0; i < op.text.size(); ++i) {
         TextAtlas::Glyph g;
@@ -1339,14 +1354,21 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
         if (g.w == 0) {
             continue;
         }
-        sx = cx + (op.x + op.xs[i] - cx) * scale;
-        const float x0 = sx + static_cast<float>(g.left) * r;
+        // The glyph's box on the plane, its four corners projected one by one: a trapezoid,
+        // narrower at the far (top) edge, its sides leaning towards the vanishing point.
+        const float left = op.x + op.xs[i] + static_cast<float>(g.left) * plane;
+        const float right = left + static_cast<float>(g.w) * plane;
         const float up = static_cast<float>(g.top) * plane;
         const float down = static_cast<float>(g.h - g.top) * plane;
-        const float y0 = horizon + (height - horizon) / std::max(0.05f, 1.0f + k * (d + up));
-        const float y1 = horizon + (height - horizon) / std::max(0.05f, 1.0f + k * (d - down));
-        push_quad(v, x0, y0, x0 + static_cast<float>(g.w) * r, y1, g.x * inv,
-                  g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
+        const float z_top = std::max(0.05f, 1.0f + k * (d + up));
+        const float z_bottom = std::max(0.05f, 1.0f + k * (d - down));
+        const float y_top = horizon + (height - horizon) / z_top;
+        const float y_bottom = horizon + (height - horizon) / z_bottom;
+        const float p[8] = {cx + (left - cx) / z_top,    y_top,    cx + (right - cx) / z_top,    y_top,
+                            cx + (left - cx) / z_bottom, y_bottom, cx + (right - cx) / z_bottom, y_bottom};
+        const float w[4] = {z_top, z_top, z_bottom, z_bottom};
+        push_trapezoid(v, p, w, g.x * inv, g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect,
+                       g.color ? 2.0f : 1.0f);
     }
     if ((op.deco & ts::proto::kDecoUnderline) != 0) {
         const float th = std::max(1.0f, op.size * 0.06f) * scale;
