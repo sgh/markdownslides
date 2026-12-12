@@ -253,11 +253,13 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     return true;
 }
 
-// Testing aids: types `keys` (\n = Enter).
+// Testing aids: types `keys` (\n = Enter, ESC = Esc).
 void send_keys(App& app, const std::string& keys) {
     for (char c : keys) {
         if (c == '\n') {
             send_key(app, ts::KeyCode::Enter);
+        } else if (c == '\x1b') {
+            send_key(app, ts::KeyCode::Escape);
         } else {
             send_key(app, ts::KeyCode::Char, static_cast<char32_t>(static_cast<unsigned char>(c)));
         }

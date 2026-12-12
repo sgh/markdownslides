@@ -78,7 +78,14 @@ public:
     proto::DrawList overlays_rich(const RichView& view, FontSet& fonts) const;
     // Draws the go-to prompt and help box. Returns false if there is nothing to draw.
     bool draw_overlays(Canvas& frame) const;
-    [[nodiscard]] bool overlays_visible() const { return help_ || !number_.empty() || toast_until_ > 0.0; }
+    [[nodiscard]] bool overlays_visible() const {
+        return help_ || !number_.empty() || toast_until_ > 0.0 || !caption_.empty();
+    }
+    // GPU viewers: a line shown at the bottom when no prompt is (the overview's selected slide);
+    // empty for none.
+    void set_caption(std::u32string text) { caption_ = std::move(text); }
+    // "6 / 9  ·  Results": slide `index`'s number and title, for captions and the go-to prompt.
+    [[nodiscard]] std::u32string slide_label(int index) const;
 
     // Effect properties of slide `index`: the deck's values, as changed with the slide's bound keys
     // in this session.
@@ -147,6 +154,7 @@ private:
     std::string number_;
     std::map<int, EffectParams> tuned_;  // slides whose properties were changed with bound keys
     int params_changed_ = -1;
+    std::u32string caption_;
     std::u32string toast_;  // "glow.radius 1.50" after a bound key, until toast_until_
     double toast_until_ = 0.0;
 };

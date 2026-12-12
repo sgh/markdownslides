@@ -35,9 +35,16 @@ public:
                std::vector<proto::TrackUpdate>& out);
     // Moves the camera (and, for some transitions, slide layers) for a slide change.
     void navigate(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out);
-    // Flies out to see the whole deck, or back to slide `current`.
+    // Flies out to see the whole deck, or back to slide `current`. In the overview one slide is
+    // selected (at first `current`): it comes forward and the others dim.
     void set_overview(bool on, int current, double now, std::vector<proto::TrackUpdate>& out);
     [[nodiscard]] bool overview() const noexcept { return overview_; }
+    // Overview: selects slide `index` (clamped).
+    void select(int index, double now, std::vector<proto::TrackUpdate>& out);
+    [[nodiscard]] int selected() const noexcept { return selected_; }
+    // Overview: the slide nearest the selected one in screen direction (dx, dy) (right, up), as
+    // the overview camera sees them; -1 if there is none that way.
+    [[nodiscard]] int neighbour(int dx, int dy) const;
     [[nodiscard]] bool busy(double now) const;
     [[nodiscard]] int slide_count() const { return static_cast<int>(poses_.size()); }
 
@@ -46,6 +53,11 @@ private:
     void emit(std::uint16_t id, Track& track, std::vector<Motion> motions, double now,
               std::vector<proto::TrackUpdate>& out);
     void settle_layers(double delay, double now, std::vector<proto::TrackUpdate>& out);
+    // Where the overview camera looks from with slide `selected` chosen: the whole deck, or for
+    // slides in one straight row, the few around the selection (they would be tiny otherwise).
+    [[nodiscard]] Pose overview_view(int selected) const;
+    // Leaving the overview: every slide glides back to its place and full opacity.
+    void release_layers(double now, std::vector<proto::TrackUpdate>& out);
     void transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out);
 
     StageGeometry geo_;
@@ -54,6 +66,9 @@ private:
     std::vector<bool> displaced_;  // layer temporarily away from its world pose
     Track camera_;
     bool overview_ = false;
+    int selected_ = 0;
+    bool in_a_row_ = false;  // every slide centre on one straight line (see overview_view)
+    Pose overview_camera_;  // where the overview camera ends up
 };
 
 }  // namespace ts

@@ -730,8 +730,20 @@ position: 2, 0, -1        // x, y, z in slide widths / heights
 rotation: 0, 30, 0        // x, y, z in degrees
 ```
 
-In the viewer, `o` or `Tab` shows the whole deck from above; arrows choose a slide and `Enter`
-flies to it.
+In the viewer, `o` or `Tab` shows the whole deck from above. One slide is selected: it comes
+forward, the others dim, and its number and title show at the bottom of the window.
+
+| Overview key | |
+|---|---|
+| arrows, `h` `j` `k` `l` | select the neighbouring slide in that direction on screen |
+| `Space` `n` `PgDn` / `p` `PgUp` `Backspace` | the next / previous slide in deck order |
+| `g` `Home` / `G` `End` | the first / last slide |
+| `Enter` | fly to the selected slide |
+| `Esc`, `o`, `Tab` | fly back to the slide shown before |
+
+When every slide stands in one row (`layout: line`, or `position:` settings along a line) and
+there are more than five, the overview shows the five around the selection and the camera
+follows it along the row, so the slides stay large enough to read.
 
 ---
 
@@ -770,7 +782,7 @@ uses it too.
 | `r` / `Ctrl-L` | redraw |
 | `?` | help, including the slide's key bindings |
 | `q` / `Ctrl-C` | quit |
-| `o` / `Tab` | *GPU viewer:* 3D overview of the deck |
+| `o` / `Tab` | *GPU viewer:* 3D overview of the deck: arrows select a slide, `Enter` goes to it, `Esc` back |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | *GPU viewer:* text zoom |
 | `F11` / `Alt+Enter` | *GPU viewer:* full screen (the mouse cursor hides after a second without movement) |
 

@@ -23,7 +23,8 @@ constexpr std::u32string_view kHelp[] = {
     U"g / Home               first slide",
     U"G / End                last slide",
     U"<number> Enter         go to slide",
-    U"o / Tab                overview (GPU viewer)",
+    U"o / Tab                overview (GPU viewer):",
+    U"                       arrows select, Enter go, Esc back",
     U"r / Ctrl-L             redraw",
     U"?                      toggle this help",
     U"q / Ctrl-C             quit",
@@ -495,6 +496,17 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     return out;
 }
 
+std::u32string Presenter::slide_label(int index) const {
+    std::u32string out = utf8_decode(std::format("{} / {}", index + 1, slide_count()));
+    if (index >= 0 && index < slide_count()) {
+        const std::u32string title = plain_text(deck_->slides[static_cast<std::size_t>(index)].title);
+        if (!title.empty()) {
+            out += U"  \u00b7  " + title;
+        }
+    }
+    return out;
+}
+
 proto::DrawList Presenter::overlays_rich(const RichView& view, FontSet& fonts) const {
     const SlideSettings& settings =
         slide_count() > 0 ? deck_->slides[static_cast<std::size_t>(index_)].settings : deck_->defaults;
@@ -513,8 +525,18 @@ proto::DrawList Presenter::overlays_rich(const RichView& view, FontSet& fonts) c
         }
     }
     std::u32string prompt = number_.empty() ? std::u32string{} : utf8_decode(std::format("go to slide {}_", number_));
+    if (!number_.empty() && number_.size() <= 6) {
+        // Name the slide the number points at, so the jump goes where it is meant to.
+        const int target = std::stoi(number_) - 1;
+        if (target >= 0 && target < slide_count()) {
+            prompt += U"   " + slide_label(target);
+        }
+    }
     if (prompt.empty() && toast_until_ > now()) {
         prompt = toast_;
+    }
+    if (prompt.empty()) {
+        prompt = caption_;
     }
     return render_rich_overlay(settings, view, help, prompt, fonts);
 }

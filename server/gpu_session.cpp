@@ -177,40 +177,78 @@ void GpuSession::handle_key(const KeyEvent& ev) {
         return;
     }
     if (stage_.overview()) {
-        // In the overview, Enter / Esc return to the current slide and navigation moves whole
-        // slides (flying back in), rather than revealing build steps nobody can read from afar.
-        KeyEvent mapped = ev;
-        switch (ev.code) {
-            case KeyCode::Enter:
-            case KeyCode::Escape:
-                stage_.set_overview(false, presenter_.index(), now, tracks);
-                send_stage(tracks);
-                return;
-            case KeyCode::Right:
-            case KeyCode::Down: mapped.code = KeyCode::PageDown; break;
-            case KeyCode::Left:
-            case KeyCode::Up: mapped.code = KeyCode::PageUp; break;
-            case KeyCode::Char:
-                if (ev.ch == U' ' || ev.ch == U'n' || ev.ch == U'l' || ev.ch == U'j') {
-                    mapped = KeyEvent{};
-                    mapped.code = KeyCode::PageDown;
-                } else if (ev.ch == U'p' || ev.ch == U'h' || ev.ch == U'k') {
-                    mapped = KeyEvent{};
-                    mapped.code = KeyCode::PageUp;
-                }
-                break;
-            default: break;
-        }
-        const int before = presenter_.index();
-        presenter_.handle_key(mapped);
-        if (presenter_.index() == before && stage_.overview()) {
-            // At the first / last slide nothing moved: still leave the overview.
-            stage_.set_overview(false, presenter_.index(), now, tracks);
-            send_stage(tracks);
-        }
+        handle_overview_key(ev, now);
         return;
     }
     presenter_.handle_key(ev);
+}
+
+// The overview: the arrow keys (and h j k l) move the selection to the slide next to it on
+// screen, Space / PageDown and PageUp / Backspace in deck order, g / Home and G / End to the
+// first / last.
+// Enter flies into the selected slide; Esc (or o / Tab) back to the one shown before.
+void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
+    std::vector<proto::TrackUpdate> tracks;
+    const int count = stage_.slide_count();
+    const int sel = stage_.selected();
+    int dx = 0;
+    int dy = 0;
+    int to = -1;
+    switch (ev.code) {
+        case KeyCode::Enter:
+            if (sel == presenter_.index()) {
+                stage_.set_overview(false, sel, now, tracks);
+                send_stage(tracks);
+            } else {
+                presenter_.go_to(sel, presenter_.deck().slides[static_cast<std::size_t>(sel)].steps,
+                                 sel < presenter_.index(), true);
+            }
+            return;
+        case KeyCode::Escape:
+            stage_.set_overview(false, presenter_.index(), now, tracks);
+            send_stage(tracks);
+            return;
+        case KeyCode::Right: dx = 1; break;
+        case KeyCode::Left: dx = -1; break;
+        case KeyCode::Up: dy = 1; break;
+        case KeyCode::Down: dy = -1; break;
+        case KeyCode::PageDown: to = sel + 1; break;
+        case KeyCode::PageUp:
+        case KeyCode::Backspace: to = sel - 1; break;
+        case KeyCode::Home: to = 0; break;
+        case KeyCode::End: to = count - 1; break;
+        case KeyCode::Char:
+            if (ev.ch == U'l') {
+                dx = 1;
+            } else if (ev.ch == U'h') {
+                dx = -1;
+            } else if (ev.ch == U'k') {
+                dy = 1;
+            } else if (ev.ch == U'j') {
+                dy = -1;
+            } else if (ev.ch == U'g') {
+                to = 0;
+            } else if (ev.ch == U'G') {
+                to = count - 1;
+            } else if (ev.ch == U' ' || ev.ch == U'n') {
+                to = sel + 1;
+            } else if (ev.ch == U'p') {
+                to = sel - 1;
+            } else {
+                presenter_.handle_key(ev);  // help, quit, key bindings, ...
+                return;
+            }
+            break;
+        default: presenter_.handle_key(ev); return;
+    }
+    if (dx != 0 || dy != 0) {
+        to = stage_.neighbour(dx, dy);
+    }
+    if (to < 0 || to >= count || to == sel) {
+        return;
+    }
+    stage_.select(to, now, tracks);
+    send_stage(tracks);
 }
 
 void GpuSession::handle_message(proto::MsgType type, const std::string& payload) {
@@ -720,6 +758,14 @@ void GpuSession::run(std::stop_token stop) {
                                         : static_cast<std::uint32_t>(nav.to * 7919 + nav.from);
                 pending_transition_ = proto::transition(spec);  // sent once the target layer is
             }
+        }
+        // The overview names the selected slide at the bottom of the window.
+        const std::u32string caption =
+            stage_.overview() ? presenter_.slide_label(stage_.selected()) : std::u32string{};
+        if (caption != caption_) {
+            caption_ = caption;
+            presenter_.set_caption(caption);
+            send_overlays();
         }
         const bool current_missing =
             presenter_.slide_count() > 0 && !layer_sent_[static_cast<std::size_t>(presenter_.index())];
