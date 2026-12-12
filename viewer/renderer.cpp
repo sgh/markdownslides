@@ -547,7 +547,7 @@ void main() {
             // no stage shows around them.
             bool zin = u_trans == 16;
             float so = zin ? 1.0 + 1.6 * p : 1.0;
-            float sn = zin ? 1.0 : 1.0 + 1.6 * (1.0 - p);
+            float sn = zin ? 1.0 : 1.0 + 1.6 * (1.0 - p) * (1.0 - p);  // fastest at the start
             float bo = zin ? 0.10 * p : 0.06 * p;                  // how far each smears, at most
             float bn = zin ? 0.06 * (1.0 - p) : 0.10 * (1.0 - p);
             vec2 d = uv - 0.5;
@@ -560,7 +560,11 @@ void main() {
             }
             olds /= 8.0;
             news /= 8.0;
-            c = mix(news, olds, 1.0 - smoothstep(0.15, 0.75, p));
+            // Zoom in moves at once (the old slide grows); zoom out's old slide stays put, so its
+            // fade starts at once instead, quickest at first, or the transition seems to wait.
+            float t = clamp(p / 0.65, 0.0, 1.0);
+            float keep_old = zin ? 1.0 - smoothstep(0.15, 0.75, p) : 1.0 - t * (2.0 - t);
+            c = mix(news, olds, keep_old);
             c.a = 1.0;
         } else if (u_trans == 15) {
             // Melt: the old slide slides down in thin columns, each starting a little after its
