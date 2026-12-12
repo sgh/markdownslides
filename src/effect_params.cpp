@@ -31,7 +31,7 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
     {{"strength", 0.6f, -5.0f, 5.0f}, {"radius", 1.0f, 0.25f, 4.0f}, {"pulse", 1.0f, 0.0f, 5.0f}, {}},  // glow (< 0: dark halo)
     {{"strength", 1.0f, -3.0f, 3.0f},  // < 0: light instead of shadow
      {"softness", 1.0f, 0.2f, 4.0f},
-     {"distance", 1.0f, 0.0f, 10.0f},
+     {"distance", 0.5f, 0.0f, 10.0f},
      {"angle", 63.0f, -360.0f, 360.0f}},  // shadow
     {{"strength", 1.0f, -5.0f, 5.0f},  // < 0: a dark band
      {"width", 1.0f, 0.1f, 10.0f},

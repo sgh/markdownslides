@@ -351,7 +351,7 @@ in `background:`. Values outside the range make the setting invalid.
 | | `pulse` | 1 | 0…5 | how much it breathes |
 | `shadow` | `strength` | 1 | −3…3 | darkness; below 0 a soft light patch |
 | | `softness` | 1 | 0.2…4 | blur of the shadow |
-| | `distance` | 1 | 0…10 | offset from the content |
+| | `distance` | 0.5 | 0…10 | offset from the content |
 | | `angle` | 63 | −360…360 | direction in degrees, clockwise from → |
 | `shine` | `strength` | 1 | −5…5 | brightness; below 0 a dark band |
 | | `width` | 1 | 0.1…10 | width of the band |
