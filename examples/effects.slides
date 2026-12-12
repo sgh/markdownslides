@@ -175,6 +175,7 @@ telnetslides --local effects.slides
 background: stars #000000 speed=0.3
 transition: fade
 footer: false
+bind: c stars.clouds *1.5
 
 ::: crawl speed=1.2 color=gold loop=true
 # Episode GPU

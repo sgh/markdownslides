@@ -211,18 +211,20 @@ bool is_deck_key(std::string_view key) {
 
 enum class SettingResult { Unknown, Applied, Invalid };
 
-// Sets property `k` of `params` (a background's or an effect's, starting at `slot0`) if `d` is in
-// its range.
-bool set_effect_param(EffectParams& params, int slot0, const EffectParam* defs, int k, double d) {
-    if (k < 0 || k >= kParamsPerEffect || defs[k].name.empty() || d < defs[k].min || d > defs[k].max) {
+// Sets property `k` of `params` (the background's if `effect` is 0, else that content effect's)
+// if `d` is in its range.
+bool set_effect_param(EffectParams& params, int effect, const EffectParam* defs, int k, double d) {
+    const int count = effect == 0 ? kBackdropParamCount : kParamsPerEffect;
+    if (k < 0 || k >= count || defs[k].name.empty() || d < defs[k].min || d > defs[k].max) {
         return false;
     }
-    params[static_cast<std::size_t>(slot0 + k)] = static_cast<float>(d);
+    const int slot = effect == 0 ? backdrop_slot(k) : content_effect_slot(effect, k);
+    params[static_cast<std::size_t>(slot)] = static_cast<float>(d);
     return true;
 }
 
 int effect_param_index(const EffectParam* defs, std::string_view name) {
-    for (int k = 0; k < kParamsPerEffect; ++k) {
+    for (int k = 0; k < kBackdropParamCount; ++k) {
         if (!defs[k].name.empty() && defs[k].name == name) {
             return k;
         }
@@ -430,7 +432,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         const int bidx = backdrop_index(words[0]);
         const EffectParam* defs = backdrop_params(bidx);
         const EffectParams fresh = default_effect_params(bidx);
-        for (int k = 0; k < kParamsPerEffect; ++k) {
+        for (int k = 0; k < kBackdropParamCount; ++k) {
             r.fx_params[static_cast<std::size_t>(backdrop_slot(k))] = fresh[static_cast<std::size_t>(backdrop_slot(k))];
         }
         std::size_t colours = 0;
@@ -453,7 +455,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
                 } else {
                     k = effect_param_index(defs, name);
                 }
-                if (!set_effect_param(r.fx_params, backdrop_slot(0), defs, k, d)) {
+                if (!set_effect_param(r.fx_params, 0, defs, k, d)) {
                     return SettingResult::Invalid;
                 }
                 continue;
@@ -485,7 +487,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         r.effect_intensity = 1.0;
         r.effect_speed = 1.0;
         const EffectParams fresh = default_effect_params(0);
-        for (std::size_t slot = kParamsPerEffect; slot < fresh.size(); ++slot) {
+        for (std::size_t slot = kParamsPerEffect; slot < static_cast<std::size_t>(kContentSlotsEnd); ++slot) {
             r.fx_params[slot] = fresh[slot];
         }
         std::string_view rest = value;
@@ -508,8 +510,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
                 } else if (k == "speed" && d >= -20.0 && d <= 20.0) {  // < 0: runs backwards
                     r.effect_speed = d;
                 } else if (!parse_param_ref(k, ref) || ref.backdrop ||
-                           !set_effect_param(r.fx_params, content_effect_slot(ref.effect, 0),
-                                             content_effect_params(ref.effect), ref.k, d)) {
+                           !set_effect_param(r.fx_params, ref.effect, content_effect_params(ref.effect), ref.k, d)) {
                     return SettingResult::Invalid;  // glow.radius=1.5 sets one property
                 }
                 continue;

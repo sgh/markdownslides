@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 4;
+inline constexpr std::uint16_t kVersion = 5;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;

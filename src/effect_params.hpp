@@ -6,6 +6,7 @@
 // All values of a slide travel as one array of kParamSlots floats:
 //   slots 0..3                  the slide's background: speed, scale, intensity, and one of its own
 //   slots 4 + 4 * (n - 1) + k   content effect n (content_effect_index(), 1-based), property k
+//   slot 36                     the background's second own property (most have none)
 
 #include <array>
 #include <string>
@@ -16,7 +17,9 @@ namespace ts {
 inline constexpr int kParamsPerEffect = 4;
 inline constexpr int kBackdropCount = 8;
 inline constexpr int kContentEffectCount = 8;
-inline constexpr int kParamSlots = kParamsPerEffect * (1 + kContentEffectCount);
+inline constexpr int kBackdropParamCount = kParamsPerEffect + 1;  // backgrounds have one more
+inline constexpr int kContentSlotsEnd = kParamsPerEffect * (1 + kContentEffectCount);
+inline constexpr int kParamSlots = kContentSlotsEnd + 1;
 
 using EffectParams = std::array<float, kParamSlots>;
 
@@ -28,13 +31,14 @@ struct EffectParam {
 };
 
 // The properties of background `backdrop` (1-based, see backdrop_index()) or content effect
-// `effect` (1-based, see content_effect_index()): kParamsPerEffect entries.
+// `effect` (1-based, see content_effect_index()): kBackdropParamCount and kParamsPerEffect
+// entries.
 const EffectParam* backdrop_params(int backdrop);
 const EffectParam* content_effect_params(int effect);
 
 // The slot of property `k` of a background, or of content effect `effect`.
 constexpr int backdrop_slot(int k) {
-    return k;
+    return k < kParamsPerEffect ? k : kContentSlotsEnd + (k - kParamsPerEffect);
 }
 constexpr int content_effect_slot(int effect, int k) {
     return kParamsPerEffect * effect + k;

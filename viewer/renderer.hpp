@@ -89,6 +89,7 @@ private:
         bool easing = false;
         // Animation phases (time x speed, summed frame by frame).
         double bg_t = 0.0;
+        double cloud_t = 0.0;  // the stars background's nebulae (stars.clouds)
         double fx_t = 0.0;
         double ripple_t = 0.0;
         double shine_t = 0.0;

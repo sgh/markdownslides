@@ -20,6 +20,13 @@ constexpr EffectParam kBackdropOwn[kBackdropCount] = {
     {"detail", 1.0f, 0.1f, 5.0f},     // clouds: noise frequency
 };
 
+// A second property of its own (empty: none).
+constexpr EffectParam kBackdropOwn2[kBackdropCount] = {
+    {}, {}, {}, {},
+    {"clouds", 1.0f, -20.0f, 20.0f},  // stars: how fast the nebulae drift (< 0: backwards)
+    {}, {}, {},
+};
+
 constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
     {{"strength", 1.0f, -5.0f, 5.0f}, {"radius", 1.0f, 0.25f, 4.0f}, {"pulse", 1.0f, 0.0f, 5.0f}, {}},  // glow (< 0: dark halo)
     {{"strength", 1.0f, -3.0f, 3.0f},  // < 0: light instead of shadow
@@ -52,7 +59,7 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"flicker", 1.0f, 0.0f, 6.0f}},  // outline
 };
 
-using BackdropTable = std::array<std::array<EffectParam, kParamsPerEffect>, kBackdropCount + 1>;
+using BackdropTable = std::array<std::array<EffectParam, kBackdropParamCount>, kBackdropCount + 1>;
 
 constexpr BackdropTable make_backdrop_table() {
     BackdropTable t{};
@@ -61,14 +68,15 @@ constexpr BackdropTable make_backdrop_table() {
         t[b][1] = {"scale", 1.0f, 0.05f, 20.0f};
         t[b][2] = {"intensity", 1.0f, 0.0f, 4.0f};
         t[b][3] = b == 0 ? EffectParam{} : kBackdropOwn[b - 1];
+        t[b][4] = b == 0 ? EffectParam{} : kBackdropOwn2[b - 1];
     }
     return t;
 }
 
 constexpr BackdropTable kBackdropTable = make_backdrop_table();
 
-int param_index(const EffectParam* params, std::string_view name) {
-    for (int k = 0; k < kParamsPerEffect; ++k) {
+int param_index(const EffectParam* params, int count, std::string_view name) {
+    for (int k = 0; k < count; ++k) {
         if (!params[k].name.empty() && params[k].name == name) {
             return k;
         }
@@ -90,7 +98,7 @@ const EffectParam* content_effect_params(int effect) {
 EffectParams default_effect_params(int backdrop) {
     EffectParams p{};
     const EffectParam* b = backdrop_params(backdrop);
-    for (int k = 0; k < kParamsPerEffect; ++k) {
+    for (int k = 0; k < kBackdropParamCount; ++k) {
         p[static_cast<std::size_t>(backdrop_slot(k))] = b[k].def;
     }
     for (int e = 1; e <= kContentEffectCount; ++e) {
@@ -111,7 +119,7 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
     const std::string_view name = text.substr(dot + 1);
     if (owner == "background" || owner == "bg") {
         // Shared properties only: the fourth differs between backgrounds.
-        const int k = param_index(backdrop_params(0), name);
+        const int k = param_index(backdrop_params(0), kBackdropParamCount, name);
         if (k < 0) {
             return false;
         }
@@ -120,7 +128,7 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
     }
     const int b = backdrop_index(owner);
     if (b > 0) {
-        const int k = param_index(backdrop_params(b), name);
+        const int k = param_index(backdrop_params(b), kBackdropParamCount, name);
         if (k < 0) {
             return false;
         }
@@ -129,7 +137,7 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
     }
     const int e = content_effect_index(owner);
     if (e > 0) {
-        const int k = param_index(content_effect_params(e), name);
+        const int k = param_index(content_effect_params(e), kParamsPerEffect, name);
         if (k < 0) {
             return false;
         }
@@ -140,9 +148,10 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
 }
 
 std::string param_label(int slot, int backdrop) {
-    if (slot < kParamsPerEffect) {
+    if (slot < kParamsPerEffect || slot >= kContentSlotsEnd) {
+        const int k = slot < kParamsPerEffect ? slot : kParamsPerEffect + (slot - kContentSlotsEnd);
         const std::string owner = backdrop > 0 ? std::string(backdrop_name(backdrop)) : std::string("background");
-        return std::format("{}.{}", owner, backdrop_params(backdrop)[slot].name);
+        return std::format("{}.{}", owner, backdrop_params(backdrop)[k].name);
     }
     const int e = slot / kParamsPerEffect;
     const int k = slot % kParamsPerEffect;
@@ -153,6 +162,9 @@ std::string effect_param_names() {
     std::string out = "background: speed scale intensity";
     for (int b = 1; b <= kBackdropCount; ++b) {
         out += std::format(", {} {}", backdrop_name(b), backdrop_params(b)[3].name);
+        if (!backdrop_params(b)[4].name.empty()) {
+            out += std::format(" {}", backdrop_params(b)[4].name);
+        }
     }
     for (int e = 1; e <= kContentEffectCount; ++e) {
         out += std::format("; {}:", content_effect_name(e));

@@ -97,6 +97,7 @@ uniform vec3 u_c2;
 // Animation phases, accumulated frame by frame (time x speed), so that changing a speed changes
 // how fast things move from now on instead of jumping to another point of the animation.
 uniform float u_bg_t;      // background
+uniform float u_cloud_t;   // background: its nebulae (stars)
 uniform float u_fx_t;      // content effects
 uniform float u_ripple_t;  // ripple (its own speed)
 uniform float u_shine_t;   // shine (its own interval)
@@ -109,7 +110,7 @@ uniform float u_fx_intensity;
 // Effect properties (layout: src/effect_params.hpp): 0..3 the background's (speed, scale,
 // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
 // glitch 20, hologram 24, glass 28, outline 32.
-uniform float u_p[36];
+uniform float u_p[37];
 out vec4 o_color;
 
 float hash(vec2 p) {
@@ -172,8 +173,9 @@ vec3 backdrop(vec2 fc) {
             col += wc * 0.25 * exp(-abs(q.y - y) * 180.0);
         }
     } else if (u_effect == 5) {  // stars drifting in front of faint nebulae
-        col += (u_c2 - u_c0) * 0.18 * smoothstep(0.3, 0.9, fbm(q * 1.5 + vec2(t * 0.01, 0.0)));
-        col += (u_c1 - u_c0) * 0.12 * smoothstep(0.4, 1.0, fbm(q * 2.3 - vec2(0.0, t * 0.012) + 5.0));
+        float ct = u_cloud_t;  // the nebulae drift at their own speed (stars.clouds)
+        col += (u_c2 - u_c0) * 0.18 * smoothstep(0.3, 0.9, fbm(q * 1.5 + vec2(ct * 0.04, 0.0)));
+        col += (u_c1 - u_c0) * 0.12 * smoothstep(0.4, 1.0, fbm(q * 2.3 - vec2(0.0, ct * 0.03) + 5.0));
         for (int l = 0; l < 3; ++l) {
             float fl = float(l);
             vec2 uv = q * (14.0 + fl * 10.0) + vec2(t * (0.15 + fl * 0.12), fl * 13.0);
@@ -1069,7 +1071,8 @@ bool Renderer::animated(const Layer& layer) {
     // Effects whose look changes over time (glass and shadow only follow the backdrop).
     constexpr std::uint16_t kMoving = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
     // Speeds below zero run backwards: only 0 stands still.
-    const bool backdrop = layer.backdrop.effect != 0 && layer.backdrop.speed != 0.0f;
+    const bool backdrop = layer.backdrop.effect != 0 &&
+                          (layer.backdrop.speed != 0.0f || layer.backdrop.params[ts::backdrop_slot(4)] != 0.0f);
     const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
     return backdrop || fx || layer.pulsing || layer.crawling || layer.scrolling;
 }
@@ -1129,6 +1132,7 @@ void Renderer::advance_effects(Layer& layer, double dt) {
     const ts::EffectParams& p = s.params;
     const double fx = dt * s.fx_speed;
     layer.bg_t += dt * p[ts::backdrop_slot(0)];
+    layer.cloud_t += dt * p[ts::backdrop_slot(4)];
     layer.fx_t += fx;
     layer.ripple_t += fx * p[ts::content_effect_slot(4, 2)];
     layer.shine_t += fx / std::max(0.01f, p[ts::content_effect_slot(3, 2)]);
@@ -1647,6 +1651,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
             glUniform3f(loc(p, names[i]), bd.rgb[i][0] / 255.0f, bd.rgb[i][1] / 255.0f, bd.rgb[i][2] / 255.0f);
         }
         glUniform1f(loc(p, "u_bg_t"), static_cast<float>(layer.bg_t));
+        glUniform1f(loc(p, "u_cloud_t"), static_cast<float>(layer.cloud_t));
         glUniform1f(loc(p, "u_fx_t"), static_cast<float>(layer.fx_t));
         glUniform1f(loc(p, "u_ripple_t"), static_cast<float>(layer.ripple_t));
         glUniform1f(loc(p, "u_shine_t"), static_cast<float>(layer.shine_t));

@@ -214,7 +214,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | | Properties (default) |
 |---|---|
 | every background | `speed` (1), `scale` (1), `intensity` (1) |
-| one more of its own | `gradient.drift` (1), `aurora.height` (0), `plasma.detail` (1), `waves.height` (1), `stars.density` (1), `bokeh.size` (1), `grid.horizon` (0), `clouds.detail` (1) |
+| one more of its own | `gradient.drift` (1), `aurora.height` (0), `plasma.detail` (1), `waves.height` (1), `stars.density` (1) and `stars.clouds` (1: how fast the nebulae drift, < 0 backwards), `bokeh.size` (1), `grid.horizon` (0), `clouds.detail` (1) |
 | `glow` | `strength` (1), `radius` (1), `pulse` (1) |
 | `shadow` | `strength` (1), `softness` (1), `distance` (1), `angle` (63°, clockwise from →) |
 | `shine` | `strength` (1), `width` (1), `interval` (1), `tilt` (0.6) |
