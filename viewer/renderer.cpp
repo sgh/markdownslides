@@ -113,6 +113,7 @@ uniform float u_fx_intensity;
 uniform float u_p[37];
 // A ::: effect section's pass: the background is the slide's picture so far, not its backdrop.
 uniform int u_under_mode;
+uniform float u_top_level;  // the content texture's smallest mip level
 uniform sampler2D u_under;
 out vec4 o_color;
 
@@ -239,7 +240,36 @@ vec3 backdrop(vec2 fc) {
 
 bool fx(int bit) { return (u_fx & (1 << bit)) != 0; }
 vec4 content(vec2 uv) { return texture(u_content, uv); }
-vec4 blurred(vec2 uv, float lod) { return textureLod(u_content, uv, lod); }
+// One mip level with cubic B-spline filtering (four bilinear taps): plain linear filtering of a
+// coarse level shows its texels as soft squares, which a strong glow makes plain to see.
+vec4 bspline_level(vec2 uv, float level) {
+    vec2 size = vec2(textureSize(u_content, int(level)));
+    vec2 st = uv * size - 0.5;
+    vec2 i = floor(st);
+    vec2 f = st - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 h0 = (i - 0.5 + w1 / g0) / size;
+    vec2 h1 = (i + 1.5 + w3 / g1) / size;
+    return g0.y * (g0.x * textureLod(u_content, vec2(h0.x, h0.y), level) +
+                   g1.x * textureLod(u_content, vec2(h1.x, h0.y), level)) +
+           g1.y * (g0.x * textureLod(u_content, vec2(h0.x, h1.y), level) +
+                   g1.x * textureLod(u_content, vec2(h1.x, h1.y), level));
+}
+// The content blurred: mip level `lod` (fractional: between two levels), smoothly filtered.
+vec4 blurred(vec2 uv, float lod) {
+    float top = u_top_level;
+    lod = clamp(lod, 0.0, top);
+    float l0 = floor(lod);
+    float l1 = min(l0 + 1.0, top);
+    return mix(bspline_level(uv, l0), bspline_level(uv, l1), lod - l0);
+}
 
 void main() {
     vec2 fc = gl_FragCoord.xy;
@@ -1859,6 +1889,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1f(loc(p, "u_fx_intensity"), bd.fx_intensity);
         glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(bd.params.size()), bd.params.data());
         glUniform1i(loc(p, "u_content"), 0);
+        glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, layer.content_tex);
         glBindVertexArray(empty_vao_);
