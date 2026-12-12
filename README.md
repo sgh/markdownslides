@@ -173,7 +173,7 @@ Transitions run when changing slides; when going backwards, directional transiti
 | Transition | In the viewer | In a terminal |
 |---|---|---|
 | `none` | the camera cuts to the next slide | as usual |
-| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` rains green columns) | as usual |
+| any flat one | the camera cuts to the next slide, and a shader blends the two slides with the effect (`matrix` is digital rain: falling columns of glyphs uncover the new slide) | as usual |
 | `fly` | a curved flight with a lift | `slide-left` |
 | `zoom` | pulls far back, then dives in | `iris` |
 | `cube` | the next slide sits on a cube face and the camera orbits 90° to it | `slide-left` |
