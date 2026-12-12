@@ -346,7 +346,7 @@ in `background:`. Values outside the range make the setting invalid.
 
 | Effect | Property | Default | Range | Meaning |
 |---|---|---|---|---|
-| `glow` | `strength` | 1 | −5…5 | brightness of the glow; below 0 a dark halo |
+| `glow` | `strength` | 0.6 | −5…5 | brightness of the glow; below 0 a dark halo |
 | | `radius` | 1 | 0.25…4 | how far it spreads |
 | | `pulse` | 1 | 0…5 | how much it breathes |
 | `shadow` | `strength` | 1 | −3…3 | darkness; below 0 a soft light patch |
