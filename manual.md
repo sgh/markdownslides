@@ -69,6 +69,19 @@ setting.
 - Code blocks and `` `inline code` `` keep comments as text.
 - `<!-- pause -->` alone on a line is a build step (see [Blocks](#9-blocks)).
 
+**Plain Markdown.** A file with none of this (no deck header, no slide headers, no `:::`
+blocks) is read as ordinary Markdown, so any `README.md` or notes file is a slideshow:
+
+- every `#` and `##` heading starts a slide (`###` and smaller stay on their slide), and so
+  does a `---` line on its own;
+- a line of text underlined with `===` or `---` is a heading (`#` and `##`), as in Markdown;
+- lines indented four spaces are code, and `~~~` fences work like ```` ``` ````;
+- the first `#` heading is the deck's title in the footer.
+
+The rest (lists, tables, quotes, code, images, links, `***` rules) is the same as in a deck.
+Footnotes and HTML tags are shown as written. [examples/plain.md](examples/plain.md) is such
+a file.
+
 **Live reload.** The server checks the deck and its images once a second. Edits appear in
 every connected viewer at once, on the same slide. In the GPU viewer a changed slide
 crossfades to its new version.
@@ -593,6 +606,7 @@ A framed callout with an optional title. `::: note` and `::: callout` are the sa
 | `*italic*`, `_italic_` | italic |
 | `~~strike~~` | strikethrough |
 | `` `code` `` | inline code, in a pill |
+| `[text](url)`, `<https://...>` | a link: the text (or the address) underlined; the URL is not shown |
 | `{red}text{/}` | a [colour](#colours): name, `{#ff8800}` or `{#208}` |
 | `{b}` `{i}` `{u}` | bold, italic, underline (`{bold}` `{italic}` `{underline}` also work) |
 | `{dim}` `{blink}` `{rev}` | dim, blink, reverse video (`{reverse}`) |

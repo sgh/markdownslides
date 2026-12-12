@@ -235,6 +235,21 @@ add_test(NAME text_mode_skips_effects
          COMMAND telnetslides --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "14 slide"
                      FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
+# A plain Markdown file is a slideshow: a slide per # and ## heading (setext ones included),
+# the first # heading as the deck title.
+add_test(NAME plain_markdown_slides
+         COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
+set_tests_properties(plain_markdown_slides PROPERTIES PASS_REGULAR_EXPRESSION
+                     "5 slide\\(s\\) — Project Report.*1\\. Project Report.*2\\. Goals.*5\\. Quotes and breaks")
+# ... and indented code, ~~~ fences and links as in Markdown.
+add_test(NAME plain_markdown_blocks
+         COMMAND render_dump 4 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
+set_tests_properties(plain_markdown_blocks PROPERTIES PASS_REGULAR_EXPRESSION
+                     "│ make -j8     │.*─ python ─.*│ A tilde fence works too\\. │")
+add_test(NAME plain_markdown_links
+         COMMAND render_dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
+set_tests_properties(plain_markdown_links PROPERTIES PASS_REGULAR_EXPRESSION "see the manual"
+                     FAIL_REGULAR_EXPRESSION "manual\\.md")
 add_test(NAME check_lists_effects
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,shine")

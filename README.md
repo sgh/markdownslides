@@ -152,6 +152,11 @@ and `-->`, as in Markdown: inside a line, on lines of its own, or across several
 holds only a comment counts as blank (it ends a paragraph). Code blocks and `` `inline code` `` keep
 their comments as text, and `<!-- pause -->` alone on a line is a pause.
 
+A plain Markdown file works too: with no deck header, slide headers or `:::` blocks, every `#`
+and `##` heading starts a slide, setext (`===`/`---` underlined) headings, indented code and `~~~`
+fences are read as in Markdown, and the first `#` heading is the deck title
+([examples/plain.md](examples/plain.md)).
+
 ### Settings (deck header or slide header)
 
 | Key | Values | Default |
@@ -459,6 +464,7 @@ See a moment of an animation as a still with `--still` (scenes hold their start)
 | Syntax | Result |
 |---|---|
 | `**bold**`, `*italic*`, `_italic_`, `~~strike~~`, `` `code` `` | Markdown style |
+| `[text](url)`, `<https://...>` | link: the text (or the address) underlined, without the URL |
 | `{red}text{/}` | colour; tags nest and `{/}` closes the most recent one |
 | `{#208}text{/}` | 256-colour palette index |
 | `{#ff8800}text{/}` | 24-bit truecolour |

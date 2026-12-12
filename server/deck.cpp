@@ -606,26 +606,74 @@ struct Section {
     int first_line = 1;  // 1-based source line of lines[0]
 };
 
-// Split on "---" lines, ignoring separators inside ``` fences and ::: blocks.
-std::vector<Section> split_sections(const std::vector<std::u32string>& lines) {
+// "# Title" -> 1, "## Title" -> 2, ...; 0 for anything else.
+int atx_level(std::u32string_view raw) {
+    if (leading_spaces(raw) >= 4) {
+        return 0;
+    }
+    const std::u32string_view t = trim(raw);
+    std::size_t level = 0;
+    while (level < t.size() && t[level] == U'#') {
+        ++level;
+    }
+    if (level == 0 || level > 6 || level >= t.size() || t[level] != U' ') {
+        return 0;
+    }
+    return static_cast<int>(level);
+}
+
+// Code fences: ``` always, ~~~ in plain Markdown (in decks ~~~ separates animation frames).
+// `fence` is the open fence's character, 0 outside one; returns true if `t` opened or closed it.
+bool track_fence(std::u32string_view t, bool plain, char32_t& fence) {
+    if (fence == 0) {
+        if (t.starts_with(U"```")) {
+            fence = U'`';
+            return true;
+        }
+        if (plain && t.starts_with(U"~~~")) {
+            fence = U'~';
+            return true;
+        }
+        return false;
+    }
+    if ((fence == U'`' && t.starts_with(U"```")) || (fence == U'~' && t.starts_with(U"~~~"))) {
+        fence = 0;
+        return true;
+    }
+    return false;
+}
+
+// Split on "---" lines, ignoring separators inside ``` fences and ::: blocks. In plain Markdown
+// (`plain`) every "#" and "##" heading starts a slide too.
+std::vector<Section> split_sections(const std::vector<std::u32string>& lines, bool plain) {
     std::vector<Section> out(1);
-    bool in_code = false;
+    char32_t fence = 0;
     bool in_block = false;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const std::u32string_view t = trim(lines[i]);
-        if (!in_block && t.starts_with(U"```")) {
-            in_code = !in_code;
-        } else if (!in_code && t.starts_with(U":::")) {
+        const bool fence_line = !in_block && track_fence(t, plain, fence);
+        if (!fence_line && fence == 0 && t.starts_with(U":::")) {
             if (in_block) {
                 in_block = t != U":::";
             } else {
                 in_block = t.size() > 3;
             }
         }
+        const bool in_code = fence != 0 || fence_line;
         if (!in_code && !in_block && is_separator(lines[i])) {
             out.emplace_back();
             out.back().first_line = static_cast<int>(i) + 2;
             continue;
+        }
+        if (plain && !in_code && !in_block) {
+            const int level = atx_level(lines[i]);
+            bool has_content = false;
+            for (const std::u32string& l : out.back().lines) {
+                has_content = has_content || !trim(l).empty();
+            }
+            if (level >= 1 && level <= 2 && has_content) {
+                out.emplace_back();
+            }
         }
         if (out.back().lines.empty()) {
             out.back().first_line = static_cast<int>(i) + 1;
@@ -643,6 +691,93 @@ bool section_is_blank(const Section& s) {
         }
     }
     return true;
+}
+
+bool is_deck_header(const Section& s);
+
+// A file with no slideshow syntax: no deck header, no slide settings, no ::: blocks. Such a file
+// is read as plain Markdown (see setext_headings and split_sections).
+bool is_plain_markdown(const std::vector<std::u32string>& lines) {
+    const std::vector<Section> sections = split_sections(lines, false);
+    if (!sections.empty() && is_deck_header(sections.front())) {
+        return false;
+    }
+    for (const Section& sec : sections) {
+        for (const std::u32string& l : sec.lines) {
+            if (trim(l).empty()) {
+                continue;
+            }
+            std::string key;
+            std::u32string value;
+            if (split_key_value(l, key, value) && is_slide_key(key)) {
+                return false;
+            }
+            break;
+        }
+    }
+    char32_t fence = 0;
+    for (const std::u32string& l : lines) {
+        const std::u32string_view t = trim(l);
+        if (!track_fence(t, true, fence) && fence == 0 && t.starts_with(U":::")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A line that can be part of a Markdown paragraph (and so of a setext heading).
+bool is_paragraph_line(std::u32string_view raw) {
+    const std::u32string_view t = trim(raw);
+    if (t.empty() || leading_spaces(raw) >= 4 || is_rule(t) || is_separator(raw)) {
+        return false;
+    }
+    const char32_t c = t.front();
+    if (c == U'#' || c == U'>' || c == U'|' || t.starts_with(U"```") || t.starts_with(U"~~~") ||
+        t.starts_with(U"![")) {
+        return false;
+    }
+    if (t.size() >= 2 && (c == U'-' || c == U'*' || c == U'+') && t[1] == U' ') {
+        return false;
+    }
+    std::size_t d = 0;
+    while (d < t.size() && is_digit32(t[d])) {
+        ++d;
+    }
+    return !(d > 0 && d + 1 < t.size() && (t[d] == U'.' || t[d] == U')') && t[d + 1] == U' ');
+}
+
+// Plain Markdown: a paragraph underlined with === or --- is a heading (level 1 or 2). It becomes
+// "# text" on the paragraph's first line, the rest blank, so line numbers stay the same.
+void setext_headings(std::vector<std::u32string>& lines) {
+    char32_t fence = 0;
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        const std::u32string_view t = trim(lines[i]);
+        if (track_fence(t, true, fence) || fence != 0) {
+            continue;
+        }
+        if (leading_spaces(lines[i]) >= 4 || t.empty() || (t.front() != U'=' && t.front() != U'-')) {
+            continue;
+        }
+        bool same = true;
+        for (char32_t c : t) {
+            same = same && c == t.front();
+        }
+        if (!same || !is_paragraph_line(lines[i - 1])) {
+            continue;
+        }
+        std::size_t start = i - 1;
+        while (start > 0 && is_paragraph_line(lines[start - 1])) {
+            --start;
+        }
+        std::u32string text = t.front() == U'=' ? U"# " : U"## ";
+        for (std::size_t k = start; k < i; ++k) {
+            text += k > start ? U" " : U"";
+            text += trim(lines[k]);
+            lines[k].clear();
+        }
+        lines[start] = text;
+        lines[i].clear();
+    }
 }
 
 bool is_deck_header(const Section& s) {
@@ -664,8 +799,9 @@ bool is_deck_header(const Section& s) {
 
 class BodyParser {
 public:
-    BodyParser(Slide& slide, std::vector<std::string>& warnings, int line_base)
-        : slide_(slide), warnings_(warnings), line_base_(line_base) {}
+    // `plain`: the file is plain Markdown (is_plain_markdown): ~~~ fences and indented code.
+    BodyParser(Slide& slide, std::vector<std::string>& warnings, int line_base, bool plain)
+        : slide_(slide), warnings_(warnings), line_base_(line_base), plain_(plain) {}
 
     void parse(const std::vector<std::u32string>& lines, std::size_t start);
 
@@ -688,6 +824,8 @@ private:
     Slide& slide_;
     std::vector<std::string>& warnings_;
     int line_base_;
+    bool plain_;
+    std::vector<int> list_indents_;  // indents of the open list levels, outermost first
     std::u32string paragraph_;
     Ctx ctx_ = Ctx::None;
     int step_ = 0;
@@ -737,6 +875,9 @@ void BodyParser::warn(std::size_t line_index, std::string_view message) {
 }
 
 Block& BodyParser::add(BlockKind kind) {
+    if (kind != BlockKind::Bullet && kind != BlockKind::Numbered) {
+        list_indents_.clear();
+    }
     Block& b = slide_.blocks.emplace_back();
     b.kind = kind;
     b.step = step_;
@@ -774,7 +915,14 @@ bool BodyParser::try_list_item(std::u32string_view raw) {
         text_start = d + 2;
     }
     flush_paragraph();
-    const int level = indent / 2;
+    // Nesting by indent relative to the items above, so two or four spaces both mean one level.
+    while (!list_indents_.empty() && list_indents_.back() > indent) {
+        list_indents_.pop_back();
+    }
+    if (list_indents_.empty() || list_indents_.back() < indent) {
+        list_indents_.push_back(indent);
+    }
+    const int level = static_cast<int>(list_indents_.size()) - 1;
     if (slide_.settings.build && level == 0) {
         ++step_;
     }
@@ -1049,16 +1197,36 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             ctx_ = Ctx::None;
             continue;
         }
+        // Plain Markdown: lines indented four spaces, not under a list item, are code.
+        if (plain_ && ctx_ == Ctx::None && list_indents_.empty() && leading_spaces(raw) >= 4) {
+            Block& b = add(BlockKind::Code);
+            std::size_t j = i;
+            for (; j < lines.size(); ++j) {
+                if (leading_spaces(lines[j]) >= 4) {
+                    b.lines.push_back(rtrim(std::u32string_view(lines[j]).substr(4)));
+                } else if (!trim(lines[j]).empty()) {
+                    break;
+                } else {
+                    b.lines.emplace_back();
+                }
+            }
+            while (!b.lines.empty() && b.lines.back().empty()) {
+                b.lines.pop_back();
+            }
+            i = j - 1;
+            continue;
+        }
         if (t.starts_with(U"//")) {
             continue;
         }
-        if (t.starts_with(U"```")) {
+        if (t.starts_with(U"```") || (plain_ && t.starts_with(U"~~~"))) {
             flush_paragraph();
+            const std::u32string_view fence = t.substr(0, 3);
             Block& b = add(BlockKind::Code);
             b.lang = narrow_lower(trim(t.substr(3)));
             std::size_t j = i + 1;
             for (; j < lines.size(); ++j) {
-                if (trim(lines[j]).starts_with(U"```")) {
+                if (trim(lines[j]).starts_with(fence)) {
                     break;
                 }
                 b.lines.push_back(rtrim(lines[j]));
@@ -1359,6 +1527,9 @@ std::vector<Span> parse_inline(std::u32string_view s) {
     bool code = false;
     std::size_t rainbow_index = 0;
     int pulses = 0;
+    // An open [link](url): where its text ends and its ")" is; the URL itself is not shown.
+    std::size_t link_text_end = std::u32string_view::npos;
+    std::size_t link_end = 0;
     for (std::size_t i = 0; i < s.size(); ++i) {
         const char32_t c = s[i];
         std::uint8_t attr = md_attr;
@@ -1397,6 +1568,35 @@ std::vector<Span> parse_inline(std::u32string_view s) {
         if (c == U'`') {
             code = true;
             continue;
+        }
+        if (i == link_text_end) {
+            md_attr = static_cast<std::uint8_t>(md_attr & ~kAttrUnderline);
+            link_text_end = std::u32string_view::npos;
+            i = link_end;
+            continue;
+        }
+        if (c == U'[' && link_text_end == std::u32string_view::npos) {
+            const std::size_t mid = s.find(U"](", i + 1);
+            const std::size_t close = mid == std::u32string_view::npos ? mid : s.find(U')', mid + 2);
+            if (close != std::u32string_view::npos && s.substr(mid + 2, close - mid - 2).find(U' ') ==
+                                                          std::u32string_view::npos) {
+                link_text_end = mid;
+                link_end = close;
+                md_attr = static_cast<std::uint8_t>(md_attr | kAttrUnderline);
+                continue;
+            }
+        }
+        // <https://...>: the address, underlined, without the brackets.
+        if (c == U'<' && (s.substr(i + 1).starts_with(U"http://") || s.substr(i + 1).starts_with(U"https://") ||
+                          s.substr(i + 1).starts_with(U"mailto:"))) {
+            const std::size_t close = s.find(U'>', i);
+            if (close != std::u32string_view::npos && s.substr(i, close - i).find(U' ') == std::u32string_view::npos) {
+                for (std::size_t k = i + 1; k < close; ++k) {
+                    push_char(out, s[k], static_cast<std::uint8_t>(attr | kAttrUnderline), fg, false, pulse);
+                }
+                i = close;
+                continue;
+            }
         }
         if (c == U'*' && next == U'*') {
             md_attr ^= kAttrBold;
@@ -1596,7 +1796,12 @@ Deck parse_deck(std::string_view source) {
         deck.warnings.push_back(
             std::format("line {}: unterminated <!-- comment (it runs to the end of the deck)", open_comment + 1));
     }
-    const std::vector<Section> sections = split_sections(lines);
+    // A file without slideshow syntax is plain Markdown: setext headings, and a slide per heading.
+    const bool plain = is_plain_markdown(lines);
+    if (plain) {
+        setext_headings(lines);
+    }
+    const std::vector<Section> sections = split_sections(lines, plain);
 
     std::size_t first = 0;
     if (!sections.empty() && is_deck_header(sections.front())) {
@@ -1666,13 +1871,17 @@ Deck parse_deck(std::string_view source) {
             }
         }
 
-        BodyParser parser(slide, deck.warnings, sec.first_line);
+        BodyParser parser(slide, deck.warnings, sec.first_line, plain);
         parser.parse(sec.lines, i);
 
         for (const Block& b : slide.blocks) {
             slide.steps = std::max(slide.steps, b.step);
             if (slide.title.empty() && b.kind == BlockKind::Heading) {
                 slide.title = plain_text(b.text);
+            }
+            // Plain Markdown has no deck header: the first "#" heading names the deck (footer).
+            if (plain && deck.title.empty() && b.kind == BlockKind::Heading && b.level == 1) {
+                deck.title = b.text;
             }
         }
         deck.slides.push_back(std::move(slide));
