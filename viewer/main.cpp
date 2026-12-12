@@ -61,6 +61,13 @@ struct App {
     mds::proto::ViewSize sent_view;
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     double last_frame_at = -1.0;   // when a frame was last swapped
+    // The display's refresh period, learned from the swaps of continuous animation (vsync).
+    double frame_period = 1.0 / 60.0;
+    // The time the last frame was drawn for: frames in a row at vsync are drawn for when they
+    // will be shown, one period after the previous swap, rather than for whenever the loop got
+    // round to them; that varies by several milliseconds, and moving things then stutter.
+    double frame_t = -1.0;
+    bool frame_paced = false;  // the last frame was one of such a run
     double last_applied_at = -1.0; // when a batch of messages from the server was last applied
     std::uint32_t pong = 0;          // id of the last Pong received (0: none yet)
     bool exporting = false;          // --export: keyboard input is ignored
@@ -664,6 +671,12 @@ int run(App& app) {
         return 1;
     }
     glfwSetWindowUserPointer(app.window, &app);
+    // A first guess at the refresh period (frames at vsync refine it): the main monitor's rate.
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
+    if (mode != nullptr && mode->refreshRate >= 20 && mode->refreshRate <= 500) {
+        app.frame_period = 1.0 / mode->refreshRate;
+    }
     app.gpu = mdsv::make_gl_device(app.window);
     app.gpu->set_vsync(!o.stats);
     app.renderer.attach(*app.gpu);
@@ -828,7 +841,26 @@ int run(App& app) {
         if (app.redraw || moving || app.renderer.needs_animation(t)) {
             int fw = 0;
             int fh = 0;
-            if (render_frame(app, t, fw, fh)) {
+            // At vsync, right after a swap: this frame is shown one refresh after it (see
+            // App::frame_t). The time never goes back, nor more than a period ahead of the clock.
+            double draw_t = t;
+            const bool paced = app.vsync && !o.stats && app.last_frame_at >= 0.0 &&
+                               t - app.last_frame_at < 1.5 * app.frame_period;
+            if (paced) {
+                double next = app.last_frame_at + app.frame_period;
+                if (app.frame_paced) {
+                    // In a run: whole periods after the last frame, so one swap that came back a
+                    // little early or late does not shift the picture.
+                    // A tenth of the difference is taken back each frame, so the two cannot drift
+                    // apart (the period is only an estimate).
+                    const double steps = std::max(1.0, std::round((next - app.frame_t) / app.frame_period));
+                    const double even = app.frame_t + steps * app.frame_period;
+                    next = even + (next - even) * 0.1;
+                }
+                draw_t = std::clamp(next, std::max(app.frame_t, t - app.frame_period), t + app.frame_period);
+            }
+            if (render_frame(app, draw_t, fw, fh)) {
+                app.frame_t = draw_t;
                 if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0) &&
                     (o.then_keys.empty() || then_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
@@ -882,7 +914,14 @@ int run(App& app) {
                     }
                 }
                 app.gpu->present();
-                app.last_frame_at = app.now();
+                const double swapped = app.now();
+                // Learn the refresh period from back-to-back swaps (a slow frame is left out).
+                const double interval = swapped - app.last_frame_at;
+                if (paced && app.frame_paced && interval > 0.003 && interval < 1.3 * app.frame_period) {
+                    app.frame_period += (interval - app.frame_period) * 0.05;
+                }
+                app.frame_paced = paced;
+                app.last_frame_at = swapped;
             }
             app.redraw = false;
         }

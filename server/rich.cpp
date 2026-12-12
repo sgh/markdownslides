@@ -913,14 +913,15 @@ void RichLayout::add_marquee(const Block& b) {
     p.h = kLineHeight * size;
 }
 
-// The start of a ::: crawl section: only its settings. Its content follows as ordinary blocks,
-// which render_rich lays out in a column of their own.
+// ::: vfill: no content, only a share of the spare height (see render_rich).
 void RichLayout::add_fill(const Block& b) {
     Piece& p = new_piece(b, 0.0);
     p.fill = std::max(1e-6, b.fill);  // weight 0 still counts as a fill (no gaps beside it)
     p.full_width = true;
 }
 
+// The start of a ::: crawl section: only its settings. Its content follows as ordinary blocks,
+// which render_rich lays out in a column of their own.
 void RichLayout::add_crawl(const Block& b) {
     crawl_speed = b.speed * kLineHeight * sz_.body;
     crawl_tilt = b.tilt;
