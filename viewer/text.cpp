@@ -245,13 +245,30 @@ bool TextAtlas::glyph(FontStore& fonts, int font, char32_t ch, int px, Glyph& ou
         }
     }
     if (w > 0 && h > 0 && !rgba.empty()) {
-        if (!place(w, h, g.x, g.y)) {
+        // Stored with a transparent border of kGlyphBorder pixels, written along with the glyph:
+        // a glyph drawn scaled or at a sub-pixel position filters into it, never into whatever
+        // was there before (the texture is not cleared when the atlas is reset).
+        const int b = kGlyphBorder;
+        const int bw = w + 2 * b;
+        const int bh = h + 2 * b;
+        int bx = 0;
+        int by = 0;
+        if (!place(bw, bh, bx, by)) {
             return false;
+        }
+        std::vector<std::uint8_t> padded(static_cast<std::size_t>(bw) * static_cast<std::size_t>(bh) * 4, 0);
+        for (int y = 0; y < h; ++y) {
+            std::copy_n(rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4,
+                        static_cast<std::size_t>(w) * 4,
+                        padded.data() + (static_cast<std::size_t>(y + b) * static_cast<std::size_t>(bw) +
+                                         static_cast<std::size_t>(b)) * 4);
         }
         ensure_texture();
         glBindTexture(GL_TEXTURE_2D, tex_);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, g.x, g.y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, bx, by, bw, bh, GL_RGBA, GL_UNSIGNED_BYTE, padded.data());
+        g.x = bx + b;
+        g.y = by + b;
         g.w = w;
         g.h = h;
     }

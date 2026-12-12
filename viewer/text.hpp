@@ -45,6 +45,9 @@ private:
 class TextAtlas {
 public:
     static constexpr int kSize = 4096;
+    // Transparent pixels kept around every glyph (Glyph::x/y/w/h are the glyph's own); quads
+    // include them, so filtering at the glyph's edge only ever reads this border.
+    static constexpr int kGlyphBorder = 1;
 
     struct Glyph {
         int x = 0;  // position in the atlas

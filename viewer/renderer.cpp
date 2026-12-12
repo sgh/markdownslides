@@ -1448,11 +1448,13 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
         if (g.w == 0) {
             continue;
         }
-        const float left = op.x + op.xs[i] + static_cast<float>(g.left) * plane;
-        const float up = op.y - static_cast<float>(g.top) * plane;
-        push_on_plane(v, c, left, up, left + static_cast<float>(g.w) * plane, up + static_cast<float>(g.h) * plane,
-                      g.x * inv, g.y * inv, (g.x + g.w) * inv, (g.y + g.h) * inv, op.color, 0, rect,
-                      g.color ? 2.0f : 1.0f);
+        // With its transparent border (TextAtlas::kGlyphBorder), so its edges filter cleanly.
+        const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
+        const float left = op.x + op.xs[i] + (static_cast<float>(g.left) - bd) * plane;
+        const float up = op.y - (static_cast<float>(g.top) + bd) * plane;
+        push_on_plane(v, c, left, up, left + (static_cast<float>(g.w) + 2.0f * bd) * plane,
+                      up + (static_cast<float>(g.h) + 2.0f * bd) * plane, (g.x - bd) * inv, (g.y - bd) * inv,
+                      (g.x + g.w + bd) * inv, (g.y + g.h + bd) * inv, op.color, 0, rect, g.color ? 2.0f : 1.0f);
     }
     const float th = std::max(1.0f, op.size * 0.06f);
     if ((op.deco & ts::proto::kDecoUnderline) != 0) {
@@ -1583,8 +1585,10 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         }
         // Rasterised for the target's pixels (a slide drawn at a reduced scale gets smaller glyphs,
         // not shrunken ones); `f` is layer pixels per atlas pixel.
+        // One atlas pixel is one target pixel, so still glyphs land on whole pixels exactly (drawn
+        // at op.size / px instead, they were up to a few percent off and smeared at their edges).
         const int px = std::max(1, static_cast<int>(std::lround(op.size * render_scale_)));
-        const float f = op.size / static_cast<float>(px);
+        const float f = 1.0f / render_scale_;
         // Moving glyphs are placed at sub-pixel positions so the motion is smooth; still ones snap
         // to whole pixels (of the target) to stay crisp.
         const bool moving = st.dx != 0.0f || st.dy != 0.0f || st.scale != 1.0f;
@@ -1605,10 +1609,13 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             }
             const float bx = op.x + op.xs[i] + st.dx;
             const float by = op.y + st.dy;
-            float x0 = (moving ? bx : std::round(bx * render_scale_) / render_scale_) + static_cast<float>(g.left) * f;
-            float y0 = (moving ? by : std::round(by * render_scale_) / render_scale_) - static_cast<float>(g.top) * f;
-            float x1 = x0 + static_cast<float>(g.w) * f;
-            float y1 = y0 + static_cast<float>(g.h) * f;
+            // The quad includes the glyph's transparent border (TextAtlas::kGlyphBorder): scaled by a
+            // pulse or placed between pixels, its edges are filtered against that, not cut off.
+            const float bd = static_cast<float>(TextAtlas::kGlyphBorder);
+            float x0 = (moving ? bx : std::round(bx * render_scale_) / render_scale_) + (static_cast<float>(g.left) - bd) * f;
+            float y0 = (moving ? by : std::round(by * render_scale_) / render_scale_) - (static_cast<float>(g.top) + bd) * f;
+            float x1 = x0 + (static_cast<float>(g.w) + 2.0f * bd) * f;
+            float y1 = y0 + (static_cast<float>(g.h) + 2.0f * bd) * f;
             if (st.scale != 1.0f) {
                 x0 = pulse_x(st, x0);
                 y0 = pulse_y(st, y0);
@@ -1616,8 +1623,8 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
                 y1 = pulse_y(st, y1);
             }
             const float rect[4] = {0, 0, 0, 0};
-            push_quad(v, x0, y0, x1, y1, g.x * inv, g.y * inv,
-                      (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
+            push_quad(v, x0, y0, x1, y1, (g.x - bd) * inv, (g.y - bd) * inv, (g.x + g.w + bd) * inv,
+                      (g.y + g.h + bd) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
         }
         // Decorations: thin bars under or through the run.
         const float th = std::max(1.0f, op.size * 0.06f);
