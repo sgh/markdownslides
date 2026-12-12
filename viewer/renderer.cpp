@@ -57,6 +57,7 @@ void main() {
 
 constexpr const char* kOpsFs = R"(#version 330 core
 uniform sampler2D u_atlas;
+uniform float u_res;  // target pixels per layer pixel (below 1: the slide is drawn at a reduced scale)
 in vec2 v_local;
 in vec4 v_color;
 in vec4 v_color2;
@@ -66,10 +67,10 @@ out vec4 o_color;
 void main() {
     if (v_kind == 0) {
         vec2 q = abs(v_local) - v_rect.xy + v_rect.z;
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - v_rect.z;
+        float d = (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - v_rect.z) * u_res;  // in target pixels
         vec4 col = vec4(v_color.rgb * v_color.a, v_color.a) * clamp(0.5 - d, 0.0, 1.0);
         if (v_rect.w > 0.0) {
-            float sd = abs(d + v_rect.w * 0.5) - v_rect.w * 0.5;
+            float sd = abs(d + v_rect.w * 0.5 * u_res) - v_rect.w * 0.5 * u_res;
             vec4 s = vec4(v_color2.rgb * v_color2.a, v_color2.a) * clamp(0.5 - sd, 0.0, 1.0);
             col = s + col * (1.0 - s.a);
         }
@@ -114,6 +115,7 @@ uniform float u_p[37];
 // A ::: effect section's pass: the background is the slide's picture so far, not its backdrop.
 uniform int u_under_mode;
 uniform float u_top_level;  // the content texture's smallest mip level
+uniform float u_res;        // target pixels per layer pixel (below 1: drawn at a reduced scale)
 uniform sampler2D u_under;
 out vec4 o_color;
 
@@ -265,7 +267,7 @@ vec4 bspline_level(vec2 uv, float level) {
 // The content blurred: mip level `lod` (fractional: between two levels), smoothly filtered.
 vec4 blurred(vec2 uv, float lod) {
     float top = u_top_level;
-    lod = clamp(lod, 0.0, top);
+    lod = clamp(lod + log2(u_res), 0.0, top);  // levels are counted at full scale
     float l0 = floor(lod);
     float l1 = min(l0 + 1.0, top);
     return mix(bspline_level(uv, l0), bspline_level(uv, l1), lod - l0);
@@ -309,7 +311,7 @@ void main() {
         float lum = dot(c.rgb, vec3(0.3, 0.59, 0.11)) / max(c.a, 1e-3);
         c.rgb = mix(c.rgb, vec3(0.35, 0.9, 1.0) * c.a * (0.55 + 0.6 * lum), clamp(0.75 * u_p[24] * I, 0.0, 1.0));
         float sd = clamp(0.28 * u_p[25], 0.0, 1.0);
-        float scan = 1.0 - sd + sd * sin(fc.y * 1.7 - t * 7.0);
+        float scan = 1.0 - sd + sd * sin(fc.y / u_res * 1.7 - t * 7.0);
         float flicker = 1.0 - 0.07 * u_p[26] + 0.07 * u_p[26] * sin(t * 37.0) * sin(t * 13.0);
         c *= scan * flicker;
     }
@@ -361,7 +363,7 @@ void main() {
         // Grow the content by a fixed number of pixels (the strongest sample on a ring around
         // this pixel); the part outside the glyph is a crisp outline of even width, so even
         // small text keeps its counters open.
-        float r = 1.3 * u_p[32];
+        float r = 1.3 * u_p[32] * u_res;
         vec4 m = vec4(0.0);
         for (int i = 0; i < 12; ++i) {
             float a = float(i) * 0.5235988;
@@ -858,6 +860,81 @@ void background_colour(const ts::proto::BackdropSpec& backdrop, std::uint32_t cl
     for (int i = 0; i < 3; ++i) {
         out[i] = static_cast<float>((clear >> (8 * i)) & 0xFFu) / 255.0f;
     }
+}
+
+// How large a layer's quad looks on screen, relative to the layer's own size (1: a layer pixel per
+// screen pixel; larger when it is enlarged). 1 if part of it is behind the camera.
+float screen_scale(const Mat4& mvp, int fb_w, int fb_h, float layer_w, float layer_h) {
+    const float corners[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {-0.5f, 0.5f}, {0.5f, 0.5f}};
+    float sx[4];
+    float sy[4];
+    for (int i = 0; i < 4; ++i) {
+        const float* m = mvp.m;
+        const float x = m[0] * corners[i][0] + m[4] * corners[i][1] + m[12];
+        const float y = m[1] * corners[i][0] + m[5] * corners[i][1] + m[13];
+        const float w = m[3] * corners[i][0] + m[7] * corners[i][1] + m[15];
+        if (w <= 1e-4f) {
+            return 1.0f;
+        }
+        sx[i] = (x / w) * 0.5f * static_cast<float>(fb_w);
+        sy[i] = (y / w) * 0.5f * static_cast<float>(fb_h);
+    }
+    const float top = std::hypot(sx[1] - sx[0], sy[1] - sy[0]);
+    const float bottom = std::hypot(sx[3] - sx[2], sy[3] - sy[2]);
+    const float left = std::hypot(sx[2] - sx[0], sy[2] - sy[0]);
+    const float right = std::hypot(sx[3] - sx[1], sy[3] - sy[1]);
+    return std::max(std::max(top, bottom) / std::max(1.0f, layer_w), std::max(left, right) / std::max(1.0f, layer_h));
+}
+
+// The scale to draw a layer at, for one that looks `needed` times its size: 1, 1/2, 1/4 or 1/8,
+// the smallest that still has a pixel for every screen pixel (with some room).
+float render_scale_for(float needed) {
+    float s = 1.0f;
+    while (s > 0.125f && needed * 1.15f <= s * 0.5f) {
+        s *= 0.5f;
+    }
+    return s;
+}
+
+// The quad's corners in normalised device coordinates and their depths (clip w), in the order
+// (-,-), (+,-), (+,+), (-,+). False if a corner is behind the camera.
+bool quad_corners(const Mat4& mvp, float nx[4], float ny[4], float depth[4]) {
+    const float corners[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    for (int i = 0; i < 4; ++i) {
+        const float* m = mvp.m;
+        const float x = m[0] * corners[i][0] + m[4] * corners[i][1] + m[12];
+        const float y = m[1] * corners[i][0] + m[5] * corners[i][1] + m[13];
+        const float w = m[3] * corners[i][0] + m[7] * corners[i][1] + m[15];
+        if (w <= 1e-4f) {
+            return false;
+        }
+        nx[i] = x / w;
+        ny[i] = y / w;
+        depth[i] = w;
+    }
+    return true;
+}
+
+// True if the (convex) quad covers the whole window.
+bool covers_window(const float nx[4], const float ny[4]) {
+    const float wx[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
+    const float wy[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+    for (int c = 0; c < 4; ++c) {
+        int pos = 0;
+        int neg = 0;
+        for (int i = 0; i < 4; ++i) {
+            const int j = (i + 1) % 4;
+            const float cross = (nx[j] - nx[i]) * (wy[c] - ny[i]) - (ny[j] - ny[i]) * (wx[c] - nx[i]);
+            // A window corner on the quad's edge (a slide that fills the window exactly) counts as
+            // inside: the tolerance absorbs rounding.
+            pos += cross > 1e-4f ? 1 : 0;
+            neg += cross < -1e-4f ? 1 : 0;
+        }
+        if (pos != 0 && neg != 0) {
+            return false;  // this window corner is outside the quad
+        }
+    }
+    return true;
 }
 
 bool quad_on_screen(const Mat4& mvp) {
@@ -1482,8 +1559,9 @@ std::uint32_t noise_hash(std::uint32_t a, std::uint32_t b) {
     return h;
 }
 
+// `margin`: room for anti-aliasing around it, in layer pixels (a pixel and a half of the target).
 void push_rect(std::vector<float>& v, float x, float y, float w, float h, float radius, std::uint32_t fill,
-               std::uint32_t stroke, float stroke_w) {
+               std::uint32_t stroke, float stroke_w, float margin) {
     if (w <= 0.0f || h <= 0.0f) {
         return;
     }
@@ -1494,7 +1572,7 @@ void push_rect(std::vector<float>& v, float x, float y, float w, float h, float 
     const float hw = w * 0.5f;
     const float hh = h * 0.5f;
     const float rect[4] = {hw, hh, std::min(radius, std::min(hw, hh)), (stroke >> 24) != 0 ? stroke_w : 0.0f};
-    const float m = 1.5f;  // room for anti-aliasing
+    const float m = margin;
     push_quad(v, x - m, y - m, x + w + m, y + h + m, -hw - m, -hh - m, hw + m, hh + m, c1, c2, rect, 0.0f);
 }
 
@@ -1516,6 +1594,7 @@ struct CrawlPlane {
     float far = 0.12f;  // scale (1 / z) at which it has faded out
     float horizon = 0.0f;
     float alpha = 1.0f;
+    float res = 1.0f;  // target pixels per layer pixel
 };
 
 constexpr float kCrawlNear = 0.5f;  // shapes reaching further below the edge are cut off here
@@ -1573,7 +1652,7 @@ void push_rect_on_plane(std::vector<float>& v, const CrawlPlane& c, float x, flo
     const float hh = h * 0.5f;
     const float rect[4] = {hw, hh, std::min(radius, std::min(hw, hh)), (stroke >> 24) != 0 ? stroke_w : 0.0f};
     // Room for anti-aliasing: a screen pixel or so, which far away is several layer pixels.
-    const float m = 1.5f * std::clamp(plane_z(c, y), 1.0f, 1.0f / c.far);
+    const float m = 1.5f / c.res * std::clamp(plane_z(c, y), 1.0f, 1.0f / c.far);
     push_on_plane(v, c, x - m, y - m, x + w + m, y + h + m, -hw - m, -hh - m, hw + m, hh + m, fill, stroke, rect, 0.0f);
 }
 
@@ -1592,6 +1671,7 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
     c.far = far;
     c.horizon = horizon;
     c.alpha = alpha;
+    c.res = render_scale_;
     if (op.kind == ts::proto::OpKind::Rect) {
         push_rect_on_plane(v, c, op.x, op.y, op.w, op.h, op.radius, op.fill, op.stroke, op.stroke_w);
         return true;
@@ -1608,7 +1688,8 @@ bool Renderer::draw_crawl_op(std::vector<float>& v, const ts::proto::DrawOp& op,
     // the way re-rasterising at every pixel size made it.
     const float scale = 1.0f / std::max(z, kCrawlNear);
     const int level = scale >= 1.0f ? 0 : static_cast<int>(std::floor(-2.0f * std::log2(scale)));
-    const int px = std::max(4, static_cast<int>(std::lround(op.size * std::exp2(-0.5f * static_cast<float>(level)))));
+    const int px = std::max(
+        4, static_cast<int>(std::lround(op.size * render_scale_ * std::exp2(-0.5f * static_cast<float>(level)))));
     const float plane = op.size / static_cast<float>(px);  // layer pixels per atlas pixel
     for (std::size_t i = 0; i < op.text.size(); ++i) {
         TextAtlas::Glyph g;
@@ -1641,6 +1722,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     v.reserve((end > begin ? end - begin : 0) * 6 * kOpsFloats * 4);
     const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
     const float none[4] = {0, 0, 0, 0};
+    const float margin = 1.5f / render_scale_;  // anti-aliasing room for rects, in layer pixels
     // Pulse groups: each swells around the centre of its bounds, all on one beat.
     std::vector<float> bounds;  // per group: min x, min y, max x, max y
     for (std::size_t k = begin; k < end; ++k) {
@@ -1733,7 +1815,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
                 w = op.anim.w_from + (op.w - op.anim.w_from) * st.grow;  // grows from its left edge
             }
             push_rect(v, x, y, w * st.scale, op.h * st.scale, op.radius * st.scale, fill, stroke,
-                      op.stroke_w * st.scale);
+                      op.stroke_w * st.scale, margin);
             continue;
         }
         std::uint32_t packed = scale_alpha(op.color, st.alpha);
@@ -1748,9 +1830,12 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         if (color[3] <= 0.0f) {
             continue;
         }
-        const int px = static_cast<int>(std::lround(op.size));
+        // Rasterised for the target's pixels (a slide drawn at a reduced scale gets smaller glyphs,
+        // not shrunken ones); `f` is layer pixels per atlas pixel.
+        const int px = std::max(1, static_cast<int>(std::lround(op.size * render_scale_)));
+        const float f = op.size / static_cast<float>(px);
         // Moving glyphs are placed at sub-pixel positions so the motion is smooth; still ones snap
-        // to whole pixels to stay crisp.
+        // to whole pixels (of the target) to stay crisp.
         const bool moving = st.dx != 0.0f || st.dy != 0.0f || st.scale != 1.0f;
         for (std::size_t i = 0; i < op.text.size(); ++i) {
             TextAtlas::Glyph g;
@@ -1769,10 +1854,10 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             }
             const float bx = op.x + op.xs[i] + st.dx;
             const float by = op.y + st.dy;
-            float x0 = (moving ? bx : std::round(bx)) + g.left;
-            float y0 = (moving ? by : std::round(by)) - g.top;
-            float x1 = x0 + static_cast<float>(g.w);
-            float y1 = y0 + static_cast<float>(g.h);
+            float x0 = (moving ? bx : std::round(bx * render_scale_) / render_scale_) + static_cast<float>(g.left) * f;
+            float y0 = (moving ? by : std::round(by * render_scale_) / render_scale_) - static_cast<float>(g.top) * f;
+            float x1 = x0 + static_cast<float>(g.w) * f;
+            float y1 = y0 + static_cast<float>(g.h) * f;
             if (st.scale != 1.0f) {
                 x0 = pulse_x(st, x0);
                 y0 = pulse_y(st, y0);
@@ -1787,11 +1872,11 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         const float th = std::max(1.0f, op.size * 0.06f);
         if ((op.deco & ts::proto::kDecoUnderline) != 0) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy + op.size * 0.12f), op.w * st.scale,
-                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f);
+                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
         if ((op.deco & ts::proto::kDecoStrike) != 0) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy - op.size * 0.3f), op.w * st.scale,
-                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f);
+                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
     }
     if (v.empty()) {
@@ -1799,6 +1884,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
     }
     glUseProgram(ops_program_);
     glUniform2f(loc(ops_program_, "u_layer"), width, height);
+    glUniform1f(loc(ops_program_, "u_res"), render_scale_);
     glUniform1i(loc(ops_program_, "u_atlas"), 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_.texture());
@@ -1823,13 +1909,19 @@ void Renderer::timed_render(std::uint16_t id, Layer& layer, double time, bool ov
     render_layer(layer, time, overlay);
     glFinish();
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    profile_ += std::format("{}{}: {:.1f} ms ({} ops)", profile_.empty() ? "" : ", ", id, ms, ops);
+    profile_ += std::format("{}{}: {:.1f} ms ({} ops, x{:g})", profile_.empty() ? "" : ", ", id, ms, ops, layer.res);
 }
 
 void Renderer::render_layer(Layer& layer, double time, bool overlay) {
-    const int w = static_cast<int>(std::lround(layer.list.width));
-    const int h = static_cast<int>(std::lround(layer.list.height));
+    // The layer's own size (what its ops are laid out in), and the target's: smaller when the
+    // slide is drawn at a reduced scale because it looks small on screen.
+    const float lw = layer.list.width;
+    const float lh = layer.list.height;
+    render_scale_ = overlay ? 1.0f : layer.res;
+    const int w = static_cast<int>(std::lround(lw * render_scale_));
+    const int h = static_cast<int>(std::lround(lh * render_scale_));
     if (!layer.has_list || w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+        render_scale_ = 1.0f;
         return;
     }
     ensure_targets(layer, w, h, !overlay);
@@ -1846,7 +1938,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     const bool sections = !overlay && !layer.list.fx_groups.empty();
     draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
     for (int attempt = 0; attempt < 2; ++attempt) {
-        if (draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
+        if (draw_list(layer.list, 0, chrome, lw, lh, time - layer.anim_origin,
                       time, layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
             break;
         }
@@ -1855,7 +1947,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         invalidate_layers();
         glClear(GL_COLOR_BUFFER_BIT);
     }
-    draw_graphics(layer, static_cast<float>(w), static_cast<float>(h));
+    draw_graphics(layer, lw, lh);
     glDisable(GL_BLEND);
 
     if (!overlay) {
@@ -1890,6 +1982,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glUniform1fv(loc(p, "u_p"), static_cast<GLsizei>(bd.params.size()), bd.params.data());
         glUniform1i(loc(p, "u_content"), 0);
         glUniform1f(loc(p, "u_top_level"), std::floor(std::log2(static_cast<float>(std::max(w, h)))));
+        glUniform1f(loc(p, "u_res"), render_scale_);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, layer.content_tex);
         glBindVertexArray(empty_vao_);
@@ -1915,7 +2008,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
                 glClear(GL_COLOR_BUFFER_BIT);
                 draw_group_ = static_cast<int>(g + 1);
-                if (!draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h),
+                if (!draw_list(layer.list, 0, chrome, lw, lh,
                                time - layer.anim_origin, time,
                                layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
                     atlas_.reset();
@@ -1957,7 +2050,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glViewport(0, 0, w, h);
         glClear(GL_COLOR_BUFFER_BIT);
         if (chrome < n_ops &&
-            !draw_list(layer.list, chrome, n_ops, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
+            !draw_list(layer.list, chrome, n_ops, lw, lh, time - layer.anim_origin,
                        time, -1.0)) {
             atlas_.reset();
             invalidate_layers();  // drawn again (whole) on the next pass
@@ -1967,6 +2060,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    render_scale_ = 1.0f;
     layer.dirty = false;
 }
 
@@ -2001,9 +2095,51 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     // image; their pending updates are spread out, one per frame, so a burst of arriving slides
     // (after connecting or a reload) never stalls a frame, and text animations off screen wait.
     std::map<std::uint16_t, bool> visible;
+    std::map<std::uint16_t, float> on_screen;  // how large each visible layer looks (see screen_scale)
     for (const LayerInstance& inst : instances) {
         bool& v = visible[inst.id];
-        v = v || (inst.pose.opacity > 0.0 && quad_on_screen(mul(view_proj, model_matrix(inst.pose))));
+        const Mat4 mvp = mul(view_proj, model_matrix(inst.pose));
+        const bool seen = inst.pose.opacity > 0.0 && quad_on_screen(mvp);
+        v = v || seen;
+        const auto it = layers_.find(inst.id);
+        if (seen && it != layers_.end()) {
+            float& f = on_screen[inst.id];
+            f = std::max(f, screen_scale(mvp, fb_w, fb_h, it->second.list.width, it->second.list.height));
+        }
+    }
+    // A slide that fills the whole window hides every slide entirely behind it (slides are
+    // opaque): those need no drawing, however large they would look.
+    float cover_depth = -1.0f;  // the farthest point of the nearest window-filling slide
+    for (const LayerInstance& inst : instances) {
+        float nx[4];
+        float ny[4];
+        float depth[4];
+        if (inst.id == hud_id || inst.pose.opacity < 0.999 ||
+            !quad_corners(mul(view_proj, model_matrix(inst.pose)), nx, ny, depth) || !covers_window(nx, ny)) {
+            continue;
+        }
+        const float far = std::max(std::max(depth[0], depth[1]), std::max(depth[2], depth[3]));
+        cover_depth = cover_depth < 0.0f ? far : std::min(cover_depth, far);
+    }
+    if (cover_depth > 0.0f) {
+        for (const LayerInstance& inst : instances) {
+            float nx[4];
+            float ny[4];
+            float depth[4];
+            if (inst.id == hud_id || !quad_corners(mul(view_proj, model_matrix(inst.pose)), nx, ny, depth)) {
+                continue;
+            }
+            const float near = std::min(std::min(depth[0], depth[1]), std::min(depth[2], depth[3]));
+            if (near > cover_depth * 1.001f) {
+                bool other = false;  // another instance of the same layer may still be seen
+                for (const LayerInstance& o : instances) {
+                    other = other || (o.id == inst.id && &o != &inst);
+                }
+                if (!other) {
+                    visible[inst.id] = false;
+                }
+            }
+        }
     }
     for (const auto& tr : transitions_) {
         if (time < tr.second.start + tr.second.spec.duration) {
@@ -2044,6 +2180,18 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                     }
                 }
             }
+            // Slides that look small are drawn at about their size on screen: far cheaper for
+            // animated ones in view at the side. Coming closer, a slide is drawn again larger at
+            // once; it only gets smaller when it is drawn anyway.
+            float want = 1.0f;
+            const auto os = on_screen.find(entry.first);
+            if (vis && entry.first != hud_id && os != on_screen.end()) {
+                want = render_scale_for(os->second);
+            }
+            if (pass == 0 && vis && want > l.res) {
+                l.res = want;
+                l.dirty = true;
+            }
             bool render = false;
             if (l.dirty) {
                 if (vis) {
@@ -2056,6 +2204,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                 render = true;  // animated background or effects
             }
             if (render) {
+                l.res = vis ? want : 1.0f;  // drawn ahead of time off screen: at full size
                 timed_render(entry.first, l, time, entry.first == hud_id);
             }
         }

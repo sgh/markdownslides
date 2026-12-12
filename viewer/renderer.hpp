@@ -120,6 +120,9 @@ private:
         // into the other one (ping-pong), so its effects see what is behind it.
         unsigned spare_fbo = 0;
         unsigned spare_tex = 0;
+        // Drawn at this scale (1, 1/2, 1/4 or 1/8): a slide that looks small on screen is drawn
+        // at about its size there instead of at full size.
+        float res = 1.0f;
         int tex_w = 0;
         int tex_h = 0;
     };
@@ -148,6 +151,8 @@ private:
     // crawl_t: seconds since the crawl started (negative: not yet; it waits below the edge).
     // Which ops draw_list draws: those of this ::: effect section (0: outside any), or all (-1).
     int draw_group_ = -1;
+    // The layer being drawn: target pixels per layer pixel (1, or less for a slide that looks small).
+    float render_scale_ = 1.0f;
     void ensure_spare(Layer& layer);
     bool draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
                    double anim_t, double pulse_t,
