@@ -39,7 +39,9 @@ dissolve, iris, matrix…) run as shaders that blend the two slides' textures.
 ## Building
 
 Requires CMake ≥ 3.28, Ninja, a C++23 compiler (GCC 14+ / Clang 18+), zlib, FreeType and
-Fontconfig. Linux/POSIX. The viewer also needs OpenGL 3.3 and GLFW 3. SVG support needs librsvg
+Fontconfig. Linux/POSIX. The viewer also needs GLFW 3, OpenGL 3.3 with SPIR-V shaders
+(`GL_ARB_gl_spirv`, which every OpenGL 4.6 driver has) and, to build, `glslangValidator` or `glslc`
+(the `glslang` or `shaderc` package). SVG support needs librsvg
 (`librsvg-2.0`); it is optional and detected through pkg-config. Configure with
 `-DMDSLIDES_VIEWER=OFF` to build only the server, for example on a headless machine.
 
@@ -508,17 +510,22 @@ else of the server), `server/` is `mdslides-server`, and `viewer/` is `mdslides-
 | `viewer/text.*` | fonts received from the server, and the glyph atlas |
 | `viewer/renderer.*` | what to draw: display lists, pictures and scene shapes, layer images, 3D quads, sky, overlay; through `gpu.hpp` only |
 | `viewer/gpu.hpp` | the graphics backend interface: textures, render targets and one call per kind of pass, each with a plain struct of parameters |
-| `viewer/gl/gl_device.*` | the OpenGL 3.3 backend: its window hints, programs, buffers, textures and pass state |
-| `viewer/gl/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
-| `viewer/gl/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
+| `viewer/shader_blocks.hpp` | the shaders' uniform blocks as C++ structs (std140), for every backend |
+| `viewer/gl/gl_device.*` | the OpenGL backend: its window hints, programs, buffers, textures and pass state |
+| `viewer/shaders/*.vert`, `*.frag` | display lists, pictures, scene shapes, sky, overlay; the vertex shaders |
+| `viewer/shaders/compose/` | a slide's picture: `backgrounds/*.glsl` (one per background) under the content with `effects/*.glsl` (one per effect), in the order `main.glsl` applies them |
+| `viewer/shaders/quad/` | a slide on its quad: `transitions/*.glsl`, one per flat transition (3D transitions are camera moves, in `server/stage.*`) |
 | `tests/` | `protocol_test` (wire format, pause math) and `render_dump` (a slide's laid-out text, for the deck tests in `CMakeLists.txt`) |
 
-The shader files are joined into two fragment shaders when the viewer is built (CMake writes
-`generated/shader_data.cpp`); each defines functions that `main.glsl` calls. Another graphics API (Vulkan,
-Direct3D) would be one more `GpuDevice` beside `viewer/gl/`, with these shaders translated, and a
-line in `viewer/main.cpp` choosing it; the renderer stays as it is. A new background or
-effect also needs its name in `server/deck.cpp`, its properties in `server/effect_params.cpp` and its
-number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `server/effects.*`,
+The shaders are GLSL 4.50 with explicit bindings: each pass's parameters are one std140 uniform
+block (binding 0; rectangles also use binding 1), textures are bound from 2 on. When the viewer is
+built, the files under `compose/` and `quad/` are joined into two fragment shaders (each file defines
+functions that `main.glsl` calls), everything is compiled to SPIR-V and CMake embeds it
+(`generated/shader_data.cpp`). Another graphics API (Vulkan, Direct3D) would be one more `GpuDevice`
+beside `viewer/gl/` using the same shaders and blocks (compiled for Vulkan, or translated to HLSL
+with SPIRV-Cross), and a line in `viewer/main.cpp` choosing it; the renderer stays as it is. A new
+background or effect also needs its name in `server/deck.cpp`, its properties in
+`server/effect_params.cpp` and its number in `backdrop.glsl` or `compose/main.glsl`; a new transition its name in `server/effects.*`,
 its number in `common/protocol.hpp` and `server/gpu_session.cpp`, and a line in `quad/main.glsl`.
 
 `examples/stage3d.md` shows the 3D stage, and `examples/graphics.md` shows type
