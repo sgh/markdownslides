@@ -1243,11 +1243,15 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 for (const mds::proto::DrawOp& op : layer.list.ops) {
                     used = used || op.fx_group == g + 1;
                 }
+                for (const mds::proto::GraphicItem& item : layer.graphics) {
+                    used = used || item.fx_group == g + 1;
+                }
                 if (!used) {
                     continue;
                 }
                 draw_group_ = static_cast<int>(g + 1);
                 draw_content(layer, layer.content_tex, w, h, 0, chrome, time, crawl_t);
+                draw_graphics(layer, lw, lh);
                 gpu_->generate_mipmaps(layer.content_tex);
                 // Compose into the spare picture, then make it the picture.
                 set_effects(pass, g < layer.fx_clocks.size() ? layer.fx_clocks[g] : EffectClock{}, fg.effects,
@@ -1581,6 +1585,12 @@ void Renderer::set_graphics(std::uint16_t id, std::vector<mds::proto::GraphicIte
 
 void Renderer::draw_graphics(const Layer& layer, float width, float height) {
     for (const mds::proto::GraphicItem& g : layer.graphics) {
+        // In ::: effect passes, only the pictures of the section being drawn (one the list does
+        // not have counts as the slide's own).
+        const int group = g.fx_group <= layer.list.fx_groups.size() ? g.fx_group : 0;
+        if (draw_group_ >= 0 && group != draw_group_) {
+            continue;
+        }
         // The area in layer pixels, and the picture fitted into it with its own proportions.
         const float ax = g.x * 1.0f;
         const float ay = g.y * 1.0f;

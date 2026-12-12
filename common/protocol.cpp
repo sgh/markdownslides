@@ -681,6 +681,7 @@ bool parse_backdrop(std::string_view payload, std::uint16_t& layer, BackdropSpec
 template <class IO, class G>
 void graphic_fields(IO& io, G& g) {
     io.v8(g.kind);
+    io.v8(g.fx_group);
     io.vf(g.x);
     io.vf(g.y);
     io.vf(g.w);

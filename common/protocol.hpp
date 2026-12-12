@@ -55,7 +55,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 14;
+inline constexpr std::uint16_t kVersion = 15;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -218,6 +218,9 @@ enum class GraphicKind : std::uint8_t { Image = 1, Scene = 2 };
 
 struct GraphicItem {
     GraphicKind kind = GraphicKind::Image;
+    // Its effect section (the layer's DrawList::fx_groups, 1-based), drawn in that section's pass;
+    // 0 (or one the list does not have): the slide's own effects.
+    std::uint8_t fx_group = 0;
     float x = 0, y = 0, w = 0, h = 0;  // area in cells; the picture is fitted inside, centred
     std::uint32_t bitmap = 0;          // Image
     float scene_w = 0, scene_h = 0;    // Scene

@@ -182,6 +182,8 @@ private:
     bool draw_list(const mds::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
                    double anim_t, double pulse_t,
                    double crawl_t);
+    // Pictures and scenes over the content; in an ::: effect pass (draw_group_ >= 0), only those of
+    // that section.
     void draw_graphics(const Layer& layer, float width, float height);
     // Clears `target` (w x h) and draws ops [begin, end) of the layer's list into it. If the glyph
     // atlas fills up, starts it over and draws once more; other layers are drawn again later.

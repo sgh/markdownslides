@@ -532,6 +532,7 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
     std::vector<std::uint32_t> used;
     for (const Graphic& g : graphics) {
         proto::GraphicItem item;
+        item.fx_group = static_cast<std::uint8_t>(g.block->fx);  // its effect section, if any
         item.x = f(g.x);
         item.y = f(g.y);
         item.w = f(g.w);
