@@ -56,6 +56,8 @@ struct App {
     int layout_w = 0;
     int layout_h = 0;
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
+    double last_frame_at = -1.0;   // when a frame was last swapped
+    bool vsync = true;             // swap interval 1 (off while the window is being resized)
     bool relayout_pending = false;
     bool view_sent = false;
     double resize_at = -1.0;  // debounce: send Resize at this time
@@ -221,18 +223,21 @@ bool render_frame(App& app, double t, int& fw, int& fh) {
     return true;
 }
 
-// While the window is being resized some platforms run their own event loop until the drag ends,
-// and ours would not draw at all: draw straight from the size and refresh callbacks instead, so
-// the picture follows the window (the old layout stretched until the server's new one arrives).
+// A size or refresh event. Normally the main loop draws the next frame, once for however many
+// events came in. Some platforms run their own event loop for the length of a resize drag, and
+// ours stops: when no frame has been drawn for a while, draw straight from the callback, so the
+// picture keeps following the window (the old layout stretched until the server's new one).
 void redraw_now(App& app) {
-    if (!app.drawing_allowed) {
-        app.redraw = true;
+    app.redraw = true;
+    if (!app.drawing_allowed || app.now() - app.last_frame_at < 1.0 / 30.0) {
         return;
     }
     int fw = 0;
     int fh = 0;
     if (render_frame(app, app.now(), fw, fh)) {
         glfwSwapBuffers(app.window);
+        app.last_frame_at = app.now();
+        app.redraw = false;
     }
 }
 
@@ -661,8 +666,16 @@ int run(App& app) {
                     }
                 }
                 glfwSwapBuffers(app.window);
+                app.last_frame_at = app.now();
             }
             app.redraw = false;
+        }
+        // While the window is being resized, frames must not wait for the display: a drag sends
+        // many size events, and the picture falls behind the mouse if each one waits for vsync.
+        const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
+        if (!o.stats && resizing == app.vsync) {
+            app.vsync = !resizing;
+            glfwSwapInterval(app.vsync ? 1 : 0);
         }
 
         if (moving || app.renderer.needs_animation(t) || !o.screenshot.empty()) {
