@@ -84,7 +84,7 @@ header only. Values are case-insensitive.
 |---|---|---|---|
 | `title` | text: the deck title in the footer; in a slide header, the slide's title in `--check` | | both |
 | `author` | text, shown in the footer | | deck |
-| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono` ([themes](#5-themes-and-colours)) | `default` | both |
+| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own ([custom themes](#custom-themes)) | `default` | both |
 | `foreground` (`fg`) | a [colour](#colours) or `default` | from theme | both |
 | `accent` | a [colour](#colours) or `default` | from theme | both |
 | `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
@@ -200,6 +200,47 @@ A theme sets the text, background, heading, bullet, accent, code and art colours
 | `mono` | no colours at all: the terminal's defaults |
 
 `foreground:`, `accent:` and `background:` override single colours of the theme.
+
+### Custom themes
+
+Every theme is a small text file. The built-in ones are the files in the source tree's
+`themes/` folder, compiled into the program. Make your own as `NAME.theme`:
+
+```text
+// themes/brand.theme
+base: night               // start from another theme (default: the default theme)
+h1: #ff6a00
+accent: gold
+code-background: #1a1a2e
+```
+
+| Key | Colours |
+|---|---|
+| `base` | the theme to start from; only the colours you set change |
+| `text` | body text |
+| `background` | slide background |
+| `h1` | `#` headings and the progress bar |
+| `h2` | `##` headings, table headers, code keywords |
+| `h3` | `###` headings, code numbers |
+| `bullet` | bullets, code strings |
+| `accent` | accent text, quote bars, boxes |
+| `dim` | footer, rules, borders, code comments |
+| `code` | code text |
+| `code-background` | code blocks and inline code |
+| `art` | `::: art` blocks |
+
+Values are [colours](#colours) or `default` (the terminal's own colour). `//` starts a comment.
+
+`theme: NAME` looks for the theme in this order:
+
+1. `themes/NAME.theme` in the deck's folder
+2. `NAME.theme` in `~/.config/telnetslides/themes/` (or `$XDG_CONFIG_HOME/telnetslides/themes/`)
+3. the built-in themes
+
+`theme: path/to/file.theme` uses that file (relative to the deck). A file with a built-in
+theme's name replaces it for that deck; with `base: night` inside `themes/night.theme` it
+adjusts the built-in `night` instead of starting over. Theme files reload live like the deck,
+and `--check` reports unknown themes and mistakes inside theme files.
 
 ### Colours
 

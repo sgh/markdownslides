@@ -4,6 +4,7 @@
 #include "effect_params.hpp"
 #include "image.hpp"
 #include "scene.hpp"
+#include "theme.hpp"
 
 #include <array>
 #include <cstdint>
@@ -105,7 +106,10 @@ struct SlideSettings {
     bool build = false;
     // `auto-step`: seconds between build steps revealing themselves (0: only on key presses).
     double auto_step = 0.0;
-    std::string theme = "default";
+    std::string theme = "default";  // a built-in theme, or one from a file (see theme.hpp)
+    // The theme's colours, once load_deck_themes() has found it.
+    bool theme_loaded = false;
+    ThemeColors theme_colors;
     // Optional colour overrides applied on top of the theme (kDefaultColor - 1 = not set).
     Color foreground = kUnsetColor;
     Color background = kUnsetColor;
@@ -161,13 +165,16 @@ struct Deck {
     std::string code_font = "monospace";  // GPU viewers: family for code, art and tables of figures  // how slides are arranged on the 3D stage, see is_layout_name
     std::vector<Slide> slides;
     std::vector<std::string> warnings;
-    std::vector<std::string> dependencies;  // image files the deck uses (watched for live reload)
+    std::vector<std::string> dependencies;  // image and theme files the deck uses (watched for live reload)
 };
 
 // Parses deck text. Image blocks are recorded but not decoded; see load_deck_images.
 Deck parse_deck(std::string_view source);
 // Decodes every image block, resolving relative paths against `base_dir`.
 void load_deck_images(Deck& deck, const std::string& base_dir);
+// Finds and reads every theme the deck uses (see theme.hpp); unknown ones fall back to the
+// default theme, with a warning.
+void load_deck_themes(Deck& deck, const std::string& base_dir);
 // Reads, parses and loads the images of a deck file.
 bool load_deck_file(const std::string& path, Deck& deck, std::string& error);
 

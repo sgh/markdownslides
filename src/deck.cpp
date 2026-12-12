@@ -590,10 +590,12 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         return SettingResult::Applied;
     }
     if (key == "theme") {
-        if (!is_theme_name(value)) {
+        // Any name: built-in or a theme file, found when the deck is loaded (load_deck_themes).
+        if (value.empty()) {
             return SettingResult::Invalid;
         }
         s.theme = value;
+        s.theme_loaded = false;
         return SettingResult::Applied;
     }
     return SettingResult::Unknown;
@@ -1681,7 +1683,9 @@ bool load_deck_file(const std::string& path, Deck& deck, std::string& error) {
         return false;
     }
     deck = parse_deck(buffer.str());
-    load_deck_images(deck, std::filesystem::path(path).parent_path().string());
+    const std::string dir = std::filesystem::path(path).parent_path().string();
+    load_deck_images(deck, dir);
+    load_deck_themes(deck, dir);
     return true;
 }
 
@@ -1715,6 +1719,55 @@ std::shared_ptr<const Image> load_image_once(Deck& deck, ImageMap& loaded, const
 }
 
 }  // namespace
+
+void load_deck_themes(Deck& deck, const std::string& base_dir) {
+    struct Loaded {
+        std::string name;
+        ThemeColors colors;
+    };
+    std::vector<Loaded> loaded;
+    std::vector<std::string> files;
+    ThemeColors fallback;
+    builtin_theme_colors("default", fallback);
+    std::vector<SlideSettings*> all;
+    all.push_back(&deck.defaults);
+    for (Slide& slide : deck.slides) {
+        all.push_back(&slide.settings);
+    }
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        SlideSettings& s = *all[i];
+        bool found = false;
+        for (const Loaded& l : loaded) {
+            if (l.name == s.theme) {
+                s.theme_colors = l.colors;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            Loaded l;
+            l.name = s.theme;
+            std::string error;
+            if (!load_theme(s.theme, base_dir, l.colors, files, deck.warnings, error)) {
+                deck.warnings.push_back(i == 0 ? std::format("deck header: theme: {}", error)
+                                               : std::format("slide {}: theme: {}", i, error));
+                l.colors = fallback;
+            }
+            s.theme_colors = l.colors;
+            loaded.push_back(l);
+        }
+        s.theme_loaded = true;
+    }
+    for (const std::string& f : files) {
+        bool known = false;
+        for (const std::string& d : deck.dependencies) {
+            known = known || d == f;
+        }
+        if (!known) {
+            deck.dependencies.push_back(f);
+        }
+    }
+}
 
 void load_deck_images(Deck& deck, const std::string& base_dir) {
     ImageMap loaded;

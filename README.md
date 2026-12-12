@@ -159,7 +159,7 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 | `transition-time` | seconds | `0.6` |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
 | `animation-speed` | multiplier | `1.0` |
-| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono` | `default` |
+| `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/telnetslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
 | `background` | a colour, or an animated background (GPU viewer): `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours; terminals show a still gradient in them | from theme |
 | `effect` | GPU viewer: shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
@@ -490,7 +490,8 @@ takes the same path.
 | File | Purpose |
 |---|---|
 | `src/deck.*` | parser for the slide format and inline markup |
-| `src/render.*` | themes, layout and slide rendering into a `Canvas` |
+| `src/render.*` | styles from a theme's colours, layout and slide rendering into a `Canvas` |
+| `src/theme.*`, `themes/*.theme` | colour themes: the built-in theme files (compiled in) and finding and reading custom ones |
 | `src/font.*` | 5-row block font for `#` titles |
 | `src/effects.*` | transitions and content animations |
 | `src/canvas.*` | cell grid, UTF-8 and character-width handling |

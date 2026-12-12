@@ -1,0 +1,15 @@
+// paper: dark text on light cream.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #236      // body text
+background:      #230      // slide background
+h1:              #24       // # headings, progress bar
+h2:              #30       // ## headings, table headers, code keywords
+h3:              #66       // ### headings, code numbers
+bullet:          #166      // bullets, code strings
+accent:          #125      // accent text, quote bars, boxes
+dim:             #248      // footer, rules, borders, code comments
+code:            #236      // code text
+code-background: #254      // code blocks and inline code
+art:             #94       // ::: art blocks

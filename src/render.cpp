@@ -18,43 +18,23 @@ Style mk(Color fg, Color bg, std::uint8_t attr = 0) {
     return s;
 }
 
-struct ThemeSpec {
-    std::string_view name;
-    Color fg, bg, h1, h2, h3, bullet, accent, dim, code_fg, code_bg, art;
-};
-
-// clang-format off
-constexpr ThemeSpec kThemes[] = {
-    {"default", -1,  -1,  45,  81,  117, 214, 213, 242, 252, 236, 222},
-    {"matrix",  40,  16,  46,  82,  120, 46,  118, 22,  46,  233, 34},
-    {"amber",   214, 16,  220, 215, 223, 208, 226, 94,  214, 234, 178},
-    {"ocean",   195, 17,  51,  87,  123, 215, 219, 61,  230, 18,  159},
-    {"paper",   236, 230, 24,  30,  66,  166, 125, 248, 236, 254, 94},
-    {"night",   253, 235, 141, 212, 117, 84,  228, 60,  253, 237, 215},
-    {"sunset",  rgb(255, 236, 214), rgb(43, 16, 51), rgb(255, 154, 0), rgb(255, 94, 98), rgb(255, 196, 120),
-                rgb(255, 214, 0), rgb(255, 64, 160), rgb(120, 70, 120), rgb(255, 236, 214), rgb(70, 28, 80),
-                rgb(255, 180, 120)},
-    {"mono",    -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1,  -1},
-};
-// clang-format on
-
-Theme build_theme(const ThemeSpec& s) {
+Theme build_theme(const ThemeColors& s) {
     Theme t;
-    const Color bg = s.bg;
-    t.base = mk(s.fg, bg);
+    const Color bg = s.background;
+    t.base = mk(s.text, bg);
     t.text = t.base;
     t.h1 = mk(s.h1, bg, kAttrBold);
     t.h2 = mk(s.h2, bg, kAttrBold);
     t.h3 = mk(s.h3, bg, kAttrBold);
     t.bullet = mk(s.bullet, bg, kAttrBold);
-    t.code = mk(s.code_fg, s.code_bg);
+    t.code = mk(s.code, s.code_bg);
     t.code_border = mk(s.dim, bg);
     t.code_keyword = mk(s.h2, s.code_bg, kAttrBold);
     t.code_string = mk(s.bullet, s.code_bg);
     t.code_comment = mk(s.dim, s.code_bg, kAttrItalic);
     t.code_number = mk(s.h3, s.code_bg);
-    t.inline_code = mk(s.code_fg, s.code_bg);
-    t.quote = mk(s.fg, bg, kAttrItalic);
+    t.inline_code = mk(s.code, s.code_bg);
+    t.quote = mk(s.text, bg, kAttrItalic);
     t.quote_bar = mk(s.accent, bg);
     t.accent = mk(s.accent, bg, kAttrBold);
     t.rule = mk(s.dim, bg);
@@ -81,15 +61,6 @@ Theme build_theme(const ThemeSpec& s) {
         t.code_number.attr |= kAttrReverse;
     }
     return t;
-}
-
-const ThemeSpec& find_theme(std::string_view name) {
-    for (const ThemeSpec& s : kThemes) {
-        if (s.name == name) {
-            return s;
-        }
-    }
-    return kThemes[0];
 }
 
 void set_bg_if(Style& s, Color old_bg, Color new_bg) {
@@ -980,28 +951,14 @@ void draw_chrome(Canvas& c, const Deck& deck, int index, const Theme& th) {
 
 }  // namespace
 
-bool is_theme_name(std::string_view name) {
-    for (const ThemeSpec& s : kThemes) {
-        if (s.name == name) {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::string theme_names() {
-    std::string out;
-    for (const ThemeSpec& s : kThemes) {
-        if (!out.empty()) {
-            out += ", ";
-        }
-        out += s.name;
-    }
-    return out;
-}
-
 Theme theme_for(const SlideSettings& settings) {
-    Theme t = build_theme(find_theme(settings.theme));
+    ThemeColors colors;
+    if (settings.theme_loaded) {
+        colors = settings.theme_colors;
+    } else if (!builtin_theme_colors(settings.theme, colors)) {
+        builtin_theme_colors("default", colors);
+    }
+    Theme t = build_theme(colors);
     apply_overrides(t, settings);
     return t;
 }

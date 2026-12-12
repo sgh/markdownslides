@@ -2,6 +2,7 @@
 
 #include "canvas.hpp"
 #include "deck.hpp"
+#include "theme.hpp"
 
 #include <array>
 #include <string>
@@ -37,8 +38,6 @@ struct Theme {
     Style box_title;
 };
 
-bool is_theme_name(std::string_view name);
-std::string theme_names();
 // Theme for a slide, including its foreground/background/accent overrides.
 Theme theme_for(const SlideSettings& settings);
 

@@ -1,0 +1,15 @@
+// default: the terminal's own text and background colours, with blue headings.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            default   // body text
+background:      default   // slide background
+h1:              #45       // # headings, progress bar
+h2:              #81       // ## headings, table headers, code keywords
+h3:              #117      // ### headings, code numbers
+bullet:          #214      // bullets, code strings
+accent:          #213      // accent text, quote bars, boxes
+dim:             #242      // footer, rules, borders, code comments
+code:            #252      // code text
+code-background: #236      // code blocks and inline code
+art:             #222      // ::: art blocks

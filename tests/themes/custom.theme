@@ -1,0 +1,3 @@
+// A test theme: night with gold headings.
+base: night
+h1: gold

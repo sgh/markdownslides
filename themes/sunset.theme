@@ -1,0 +1,15 @@
+// sunset: warm cream on deep purple, orange and pink headings.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #ffecd6   // body text
+background:      #2b1033   // slide background
+h1:              #ff9a00   // # headings, progress bar
+h2:              #ff5e62   // ## headings, table headers, code keywords
+h3:              #ffc478   // ### headings, code numbers
+bullet:          #ffd600   // bullets, code strings
+accent:          #ff40a0   // accent text, quote bars, boxes
+dim:             #784678   // footer, rules, borders, code comments
+code:            #ffecd6   // code text
+code-background: #461c50   // code blocks and inline code
+art:             #ffb478   // ::: art blocks

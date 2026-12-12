@@ -1,0 +1,15 @@
+// matrix: green on black.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #40       // body text
+background:      #16       // slide background
+h1:              #46       // # headings, progress bar
+h2:              #82       // ## headings, table headers, code keywords
+h3:              #120      // ### headings, code numbers
+bullet:          #46       // bullets, code strings
+accent:          #118      // accent text, quote bars, boxes
+dim:             #22       // footer, rules, borders, code comments
+code:            #46       // code text
+code-background: #233      // code blocks and inline code
+art:             #34       // ::: art blocks

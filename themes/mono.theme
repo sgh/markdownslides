@@ -1,0 +1,15 @@
+// mono: no colours at all: the terminal's defaults, with bold, dim and reverse video instead.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            default   // body text
+background:      default   // slide background
+h1:              default   // # headings, progress bar
+h2:              default   // ## headings, table headers, code keywords
+h3:              default   // ### headings, code numbers
+bullet:          default   // bullets, code strings
+accent:          default   // accent text, quote bars, boxes
+dim:             default   // footer, rules, borders, code comments
+code:            default   // code text
+code-background: default   // code blocks and inline code
+art:             default   // ::: art blocks

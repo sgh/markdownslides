@@ -1,0 +1,15 @@
+// amber: amber on black, like an old monitor.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #214      // body text
+background:      #16       // slide background
+h1:              #220      // # headings, progress bar
+h2:              #215      // ## headings, table headers, code keywords
+h3:              #223      // ### headings, code numbers
+bullet:          #208      // bullets, code strings
+accent:          #226      // accent text, quote bars, boxes
+dim:             #94       // footer, rules, borders, code comments
+code:            #214      // code text
+code-background: #234      // code blocks and inline code
+art:             #178      // ::: art blocks

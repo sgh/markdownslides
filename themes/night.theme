@@ -1,0 +1,15 @@
+// night: light text on dark grey, violet and pink headings.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #253      // body text
+background:      #235      // slide background
+h1:              #141      // # headings, progress bar
+h2:              #212      // ## headings, table headers, code keywords
+h3:              #117      // ### headings, code numbers
+bullet:          #84       // bullets, code strings
+accent:          #228      // accent text, quote bars, boxes
+dim:             #60       // footer, rules, borders, code comments
+code:            #253      // code text
+code-background: #237      // code blocks and inline code
+art:             #215      // ::: art blocks

@@ -1,0 +1,15 @@
+// ocean: light cyan on deep blue.
+// Colours: a name (red, gold ...), #rrggbb, #N (256-colour palette index) or default
+// (the terminal's own colour). See manual.md, "Custom themes".
+
+text:            #195      // body text
+background:      #17       // slide background
+h1:              #51       // # headings, progress bar
+h2:              #87       // ## headings, table headers, code keywords
+h3:              #123      // ### headings, code numbers
+bullet:          #215      // bullets, code strings
+accent:          #219      // accent text, quote bars, boxes
+dim:             #61       // footer, rules, borders, code comments
+code:            #230      // code text
+code-background: #18       // code blocks and inline code
+art:             #159      // ::: art blocks
