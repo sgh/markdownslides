@@ -87,7 +87,8 @@ void test_control_messages() {
     v.view_w = 1470;
     v.view_h = 950;
     ts::proto::MessageReader reader;
-    const std::string bytes = ts::proto::hello(v) + ts::proto::key(ts::KeyEvent{ts::KeyCode::Char, U'é', 0, 0});
+    const std::string bytes = ts::proto::hello(v) + ts::proto::key(ts::KeyEvent{ts::KeyCode::Char, U'é', 0, 0}) +
+                              ts::proto::ping(0xA1B2C3D4u) + ts::proto::pong(7);
     reader.feed(bytes.data(), bytes.size());
     ts::proto::MsgType type{};
     std::string payload;
@@ -100,6 +101,13 @@ void test_control_messages() {
     check(reader.next(type, payload, error) && ts::proto::parse_key(payload, ev) && ev.code == ts::KeyCode::Char &&
               ev.ch == U'é',
           "key parsed");
+    std::uint32_t id = 0;
+    check(reader.next(type, payload, error) && type == ts::proto::MsgType::Ping &&
+              ts::proto::parse_ping_id(payload, id) && id == 0xA1B2C3D4u,
+          "ping parsed");
+    check(reader.next(type, payload, error) && type == ts::proto::MsgType::Pong &&
+              ts::proto::parse_ping_id(payload, id) && id == 7,
+          "pong parsed");
     check(!reader.next(type, payload, error) && !error, "stream drained");
 
     const std::string junk("\xff\xff\xff\xff\x01", 5);

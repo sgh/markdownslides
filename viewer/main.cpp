@@ -59,6 +59,8 @@ struct App {
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     double last_frame_at = -1.0;   // when a frame was last swapped
     double last_applied_at = -1.0; // when a batch of messages from the server was last applied
+    std::uint32_t pong = 0;          // id of the last Pong received (0: none yet)
+    bool exporting = false;          // --export: keyboard input is ignored
     bool vsync = true;             // swap interval 1 (off while the window is being resized)
     bool relayout_pending = false;  // a new size was sent; the server's new layout has not come yet
     bool view_sent = false;
@@ -249,6 +251,22 @@ void send_keys(App& app, const std::string& keys) {
     }
 }
 
+// --export: shows slide `index` (0-based) fully built, wherever the presenter is: Home and
+// PageUp for the first slide, else a jump to the slide before it and PageDown. Then a Ping, whose
+// Pong says it has all arrived. Returns the Ping's id.
+std::uint32_t export_show(App& app, int index, std::uint32_t last_ping) {
+    if (index == 0) {
+        send_key(app, ts::KeyCode::Home);
+        send_key(app, ts::KeyCode::PageUp);
+    } else {
+        send_key(app, ts::KeyCode::Escape);  // drops a half-typed slide number
+        send_keys(app, std::to_string(index) + "\n");
+        send_key(app, ts::KeyCode::PageDown);
+    }
+    app.connection.send(ts::proto::ping(last_ping + 1));
+    return last_ping + 1;
+}
+
 // A size or refresh event. Normally the main loop draws the next frame, once for however many
 // events came in. Some platforms run their own event loop for the length of a resize drag, and
 // ours stops: when no frame has been drawn for a while, draw straight from the callback, so the
@@ -322,7 +340,7 @@ void toggle_fullscreen(App& app) {
 
 void on_key(GLFWwindow* window, int key, int /*scancode*/, int action, int mods) {
     App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
-    if (action != GLFW_PRESS && action != GLFW_REPEAT) {
+    if (app.exporting || (action != GLFW_PRESS && action != GLFW_REPEAT)) {
         return;
     }
     const bool ctrl = (mods & GLFW_MOD_CONTROL) != 0;
@@ -368,6 +386,9 @@ void on_key(GLFWwindow* window, int key, int /*scancode*/, int action, int mods)
 
 void on_char(GLFWwindow* window, unsigned int codepoint) {
     App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    if (app.exporting) {
+        return;
+    }
     send_key(app, ts::KeyCode::Char, static_cast<char32_t>(codepoint));
 }
 
@@ -526,6 +547,13 @@ bool apply_message(App& app, const tsv::Message& m) {
         }
         case ts::proto::MsgType::Bye: app.bye = true; return true;
         case ts::proto::MsgType::Sync: return true;
+        case ts::proto::MsgType::Pong: {
+            std::uint32_t id = 0;
+            if (ts::proto::parse_ping_id(m.payload, id)) {
+                app.pong = id;
+            }
+            return true;
+        }
         default: return true;  // newer message types are ignored
     }
 }
@@ -563,21 +591,28 @@ bool write_png(const std::string& path, int w, int h, const std::vector<std::uin
     const std::size_t row = static_cast<std::size_t>(w) * 3;
     std::vector<std::uint8_t> raw;
     raw.reserve((row + 1) * static_cast<std::size_t>(h));
+    // Rows bottom-up (OpenGL's order), each with the Up filter (the difference to the row above):
+    // with zlib's fastest level, a slide packs about as small as unfiltered at level 6, and many
+    // times faster.
+    const std::uint8_t* above = nullptr;
     for (int y = h - 1; y >= 0; --y) {
-        raw.push_back(0);  // filter: none
         const std::uint8_t* src = rgb.data() + static_cast<std::size_t>(y) * row;
-        raw.insert(raw.end(), src, src + row);
+        raw.push_back(above == nullptr ? 0 : 2);
+        for (std::size_t i = 0; i < row; ++i) {
+            raw.push_back(above == nullptr ? src[i] : static_cast<std::uint8_t>(src[i] - above[i]));
+        }
+        above = src;
     }
     uLongf packed_size = compressBound(static_cast<uLong>(raw.size()));
     std::vector<std::uint8_t> packed(packed_size);
-    if (compress2(packed.data(), &packed_size, raw.data(), static_cast<uLong>(raw.size()), 6) != Z_OK) {
+    if (compress2(packed.data(), &packed_size, raw.data(), static_cast<uLong>(raw.size()), 1) != Z_OK) {
         return false;
     }
     std::string png("\x89PNG\r\n\x1a\n", 8);
     std::string ihdr;
     put_u32(ihdr, static_cast<std::uint32_t>(w));
     put_u32(ihdr, static_cast<std::uint32_t>(h));
-    ihdr += std::string("\x08\x02\x00\x00\x00", 5);  // 8 bits, RGB, deflate, no filter, no interlace
+    ihdr += std::string("\x08\x02\x00\x00\x00", 5);  // 8 bits, RGB, deflate, adaptive filters, no interlace
     put_chunk(png, "IHDR", ihdr);
     put_chunk(png, "IDAT", std::string(reinterpret_cast<const char*>(packed.data()), packed_size));
     put_chunk(png, "IEND", std::string());
@@ -615,6 +650,13 @@ int run(App& app) {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     glfwWindowHint(GLFW_SAMPLES, 4);
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    if (!o.export_dir.empty()) {
+        // An export runs by itself: its window keeps its size and does not take the keyboard
+        // from whatever the user is typing into (keys that reach it are ignored anyway).
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
     app.window = glfwCreateWindow(o.width, o.height, "telnetslides", nullptr, nullptr);
     if (app.window == nullptr) {
         std::println(stderr, "cannot create an OpenGL 3.3 window");
@@ -671,8 +713,11 @@ int run(App& app) {
     double keys_sent_at = -1.0;
     double then_sent_at = -1.0;
     const bool exporting = !o.export_dir.empty();
+    app.exporting = exporting;
     int export_index = -1;  // the slide being exported; -1: not started
     double export_key_at = -1.0;
+    std::uint32_t export_ping = 0;  // the Ping sent after the key; its Pong says the slide is in
+    int export_frames = 0;          // frames drawn since then with nothing left to arrive
 
     double shot_base = -1.0;
     double stats_since = app.now();
@@ -755,17 +800,24 @@ int run(App& app) {
                 break;
             }
         }
-        // --export: PgUp shows the first slide fully built, PgDn each next one; a slide is saved
-        // once its updates have all arrived and nothing moves.
+        // --export: each slide is shown fully built (export_show) and saved once its updates
+        // have all arrived and nothing moves.
         bool export_now = false;
         if (exporting) {
             app.redraw = true;
-            if (export_index < 0 && app.got_layer && t > 0.5) {
-                send_key(app, ts::KeyCode::PageUp);
+            if (export_index < 0 && app.got_layer) {
+                export_ping = export_show(app, 0, export_ping);
                 export_index = 0;
                 export_key_at = t;
+                export_frames = 0;
             }
-            export_now = export_index >= 0 && !moving && t - export_key_at > 0.4 && t - app.last_applied_at > 0.3;
+            if (export_index >= 0 && !moving && batch.empty() && app.pong == export_ping) {
+                ++export_frames;  // the server has sent all the key caused, and it is applied
+            }
+            // Two frames once the slide is in (the first may still upload what arrived); a server
+            // that does not answer Pings gets the slide when it has been quiet for a while.
+            const bool quiet = app.pong == 0 && !moving && t - export_key_at > 0.4 && t - app.last_applied_at > 0.3;
+            export_now = export_index >= 0 && (export_frames >= 2 || quiet);
         }
         if (app.redraw || moving || app.renderer.needs_animation(t)) {
             int fw = 0;
@@ -790,9 +842,10 @@ int run(App& app) {
                         std::println("exported {} slide(s) to {}", count, o.export_dir);
                         break;
                     }
-                    send_key(app, ts::KeyCode::PageDown);
                     ++export_index;
+                    export_ping = export_show(app, export_index, export_ping);
                     export_key_at = app.now();
+                    export_frames = 0;
                 }
                 if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {
                     std::vector<std::uint8_t> rgb;
@@ -831,8 +884,9 @@ int run(App& app) {
         // While the window is being resized, frames must not wait for the display: a drag sends
         // many size events, and the picture falls behind the mouse if each one waits for vsync.
         const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
-        if (!o.stats && resizing == app.vsync) {
-            app.vsync = !resizing;
+        // An export does not wait for the display either.
+        if (!o.stats && (resizing || exporting) == app.vsync) {
+            app.vsync = !(resizing || exporting);
             glfwSwapInterval(app.vsync ? 1 : 0);
         }
 

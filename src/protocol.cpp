@@ -221,6 +221,24 @@ bool parse_view_size(std::string_view payload, ViewSize& size) {
     return read_view_size(r, size);
 }
 
+std::string ping(std::uint32_t id) {
+    Writer w;
+    w.u32(id);
+    return message(MsgType::Ping, w.data());
+}
+
+std::string pong(std::uint32_t id) {
+    Writer w;
+    w.u32(id);
+    return message(MsgType::Pong, w.data());
+}
+
+bool parse_ping_id(std::string_view payload, std::uint32_t& id) {
+    Reader r(payload);
+    id = r.u32();
+    return r.ok();
+}
+
 bool parse_key(std::string_view payload, KeyEvent& ev) {
     Reader r(payload);
     const std::uint32_t code = r.u8();

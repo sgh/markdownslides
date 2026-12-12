@@ -237,6 +237,13 @@ void GpuSession::handle_message(proto::MsgType type, const std::string& payload)
             }
             return;
         }
+        case proto::MsgType::Ping: {
+            std::uint32_t id = 0;
+            if (proto::parse_ping_id(payload, id)) {
+                pongs_.push_back(id);
+            }
+            return;
+        }
         case proto::MsgType::Key: {
             KeyEvent ev;
             if (ready_ && proto::parse_key(payload, ev)) {
@@ -631,6 +638,12 @@ void GpuSession::run(std::stop_token stop) {
     bool backlog = true;  // background slides still to send
     char buf[16384];
     while (!stop.stop_requested() && !presenter_.quit_requested() && !closed_) {
+        // A Ping read in the previous pass is answered after everything that pass produced: the
+        // keys before it have had their effect.
+        for (std::uint32_t id : pongs_) {
+            send(proto::pong(id));
+        }
+        pongs_.clear();
         flush();  // what the previous pass produced, as one batch
         if (shutdown_ != nullptr && shutdown_->load()) {
             break;

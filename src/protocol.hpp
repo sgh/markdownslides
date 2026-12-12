@@ -67,6 +67,9 @@ enum class MsgType : std::uint8_t {
     Hello = 0x01,
     Resize = 0x02,
     Key = 0x03,
+    // Viewer -> server: u32 id. The server answers with a Pong carrying the same id once
+    // everything the messages before it caused has been sent (an older server ignores it).
+    Ping = 0x04,
     Welcome = 0x81,
     Reset = 0x82,
     Layer = 0x83,
@@ -81,6 +84,7 @@ enum class MsgType : std::uint8_t {
     Reload = 0x8C,
     Forget = 0x8D,
     Sync = 0x8E,
+    Pong = 0x8F,  // u32 id of the Ping it answers
 };
 
 struct ViewSize {
@@ -155,6 +159,9 @@ std::string key(const KeyEvent& ev);
 bool parse_hello(std::string_view payload, ViewSize& size);
 bool parse_view_size(std::string_view payload, ViewSize& size);
 bool parse_key(std::string_view payload, KeyEvent& ev);
+std::string ping(std::uint32_t id);
+std::string pong(std::uint32_t id);
+bool parse_ping_id(std::string_view payload, std::uint32_t& id);  // a Ping's or a Pong's
 
 // Server -> viewer messages.
 std::string welcome(std::u32string_view title);
