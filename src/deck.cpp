@@ -1505,6 +1505,110 @@ std::string layout_names() {
     return out;
 }
 
+namespace {
+
+// "| a | b |" -> "a | b"; a |---|---| separator row -> empty.
+std::u32string table_row_text(std::u32string_view row) {
+    std::u32string_view r = trim(row);
+    if (!r.empty() && r.front() == U'|') {
+        r.remove_prefix(1);
+    }
+    if (!r.empty() && r.back() == U'|') {
+        r.remove_suffix(1);
+    }
+    std::u32string out;
+    bool separator = true;
+    std::size_t start = 0;
+    while (start <= r.size()) {
+        const std::size_t bar = r.find(U'|', start);
+        const std::u32string_view cell = trim(r.substr(start, bar == std::u32string_view::npos ? std::u32string_view::npos
+                                                                                                : bar - start));
+        for (char32_t c : cell) {
+            separator = separator && (c == U'-' || c == U':' || c == U' ');
+        }
+        if (!out.empty() || start > 0) {
+            out += U" | ";
+        }
+        out += plain_text(cell);
+        if (bar == std::u32string_view::npos) {
+            break;
+        }
+        start = bar + 1;
+    }
+    return separator ? std::u32string{} : out;
+}
+
+}  // namespace
+
+std::u32string slide_plain_text(const Slide& slide) {
+    std::u32string out;
+    BlockKind previous = BlockKind::Paragraph;
+    bool first = true;
+    for (const Block& b : slide.blocks) {
+        if (b.kind == BlockKind::Art || b.kind == BlockKind::Animation || b.kind == BlockKind::Scene ||
+            b.kind == BlockKind::Crawl) {
+            continue;
+        }
+        // Blocks are separated by a blank line, except items of one list.
+        const bool list = b.kind == BlockKind::Bullet || b.kind == BlockKind::Numbered;
+        const bool same_list = list && (previous == BlockKind::Bullet || previous == BlockKind::Numbered);
+        if (!first && !same_list) {
+            out += U'\n';
+        }
+        first = false;
+        previous = b.kind;
+        const std::u32string indent(static_cast<std::size_t>(2 * std::max(0, b.level)), U' ');
+        switch (b.kind) {
+            case BlockKind::Heading:
+            case BlockKind::Paragraph:
+            case BlockKind::Marquee:
+                out += plain_text(b.text) + U'\n';
+                break;
+            case BlockKind::Bullet:
+                out += indent + U"- " + plain_text(b.text) + U'\n';
+                break;
+            case BlockKind::Numbered:
+                out += indent + utf8_decode(std::format("{}. ", b.number)) + plain_text(b.text) + U'\n';
+                break;
+            case BlockKind::Quote:
+                for (const std::u32string& l : b.lines) {
+                    out += U"> " + plain_text(l) + U'\n';
+                }
+                break;
+            case BlockKind::Code:
+                for (const std::u32string& l : b.lines) {
+                    out += U"    " + l + U'\n';
+                }
+                break;
+            case BlockKind::Table:
+                for (const std::u32string& l : b.lines) {
+                    const std::u32string row = table_row_text(l);
+                    if (!row.empty()) {
+                        out += row + U'\n';
+                    }
+                }
+                break;
+            case BlockKind::Box:
+                if (!b.text.empty()) {
+                    out += U"[" + plain_text(b.text) + U"]\n";
+                }
+                for (const std::u32string& l : b.lines) {
+                    out += plain_text(l) + U'\n';
+                }
+                break;
+            case BlockKind::Rule:
+                out += U"----\n";
+                break;
+            case BlockKind::Image:
+                out += b.text.empty() ? std::u32string(U"[image]\n") : U"[image: " + plain_text(b.text) + U"]\n";
+                break;
+            default:
+                break;
+        }
+    }
+    return out;
+}
+
 std::u32string plain_text(std::u32string_view text) {
     std::u32string out;
     for (const Span& s : parse_inline(text)) {

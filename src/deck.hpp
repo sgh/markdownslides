@@ -199,6 +199,10 @@ std::string layout_names();
 
 std::vector<Span> parse_inline(std::u32string_view text);
 std::u32string plain_text(std::u32string_view text);
+// A slide's words as plain text, every build step included: headings, paragraphs, lists, quotes,
+// code, tables, boxes and marquees as simple lines, without markup; pictures as "[image: caption]".
+// ASCII art, frame animations and scenes are left out.
+std::u32string slide_plain_text(const Slide& slide);
 // Accepts names (red, orange, ...), palette indices (#196) and truecolour (#ff8800).
 bool color_by_name(std::string_view name, Color& color);
 
