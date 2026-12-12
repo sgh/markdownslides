@@ -100,7 +100,8 @@ telnetslides-view talk.example.org --fullscreen --font-size 22
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
 deck (arrows move between slides, `Enter` flies to the chosen one), `Ctrl +` / `Ctrl -` /
-`Ctrl 0` zoom the text, and `F11` or `Alt+Enter` toggles full screen.
+`Ctrl 0` zoom the text, and `F11` or `Alt+Enter` toggles full screen. In full screen the mouse cursor hides
+after a second without movement, and comes back when the mouse moves.
 
 ### Keys
 

@@ -698,7 +698,7 @@ flies to it.
 | `q` / `Ctrl-C` | quit |
 | `o` / `Tab` | *GPU viewer:* 3D overview of the deck |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | *GPU viewer:* text zoom |
-| `F11` / `Alt+Enter` | *GPU viewer:* full screen |
+| `F11` / `Alt+Enter` | *GPU viewer:* full screen (the mouse cursor hides after a second without movement) |
 
 ---
 

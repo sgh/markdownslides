@@ -63,6 +63,11 @@ struct App {
     bool bye = false;
     bool got_layer = false;
     std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
+    // In full screen the mouse cursor hides once it has been still for kCursorIdle seconds.
+    double cursor_moved_at = 0.0;
+    double cursor_x = -1.0;
+    double cursor_y = -1.0;
+    bool cursor_hidden = false;
     // windowed geometry to return to from fullscreen
     int saved_x = 0;
     int saved_y = 0;
@@ -252,7 +257,47 @@ void redraw_now(App& app) {
     }
 }
 
+constexpr double kCursorIdle = 1.0;  // seconds without mouse movement before it hides
+
+void show_cursor(App& app, bool show) {
+    if (app.cursor_hidden == !show) {
+        return;
+    }
+    app.cursor_hidden = !show;
+    glfwSetInputMode(app.window, GLFW_CURSOR, show ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_HIDDEN);
+}
+
+void on_cursor_pos(GLFWwindow* window, double x, double y) {
+    App& app = *static_cast<App*>(glfwGetWindowUserPointer(window));
+    if (x == app.cursor_x && y == app.cursor_y) {
+        return;  // reported without moving (the window changed under it)
+    }
+    app.cursor_x = x;
+    app.cursor_y = y;
+    app.cursor_moved_at = app.now();
+    show_cursor(app, true);
+}
+
+// Hides the cursor in full screen once it has been still long enough, shows it otherwise.
+// Returns the seconds until it is due to hide, or -1 if nothing is pending.
+double update_cursor(App& app, double t) {
+    if (glfwGetWindowMonitor(app.window) == nullptr) {
+        show_cursor(app, true);
+        return -1.0;
+    }
+    if (app.cursor_hidden) {
+        return -1.0;
+    }
+    const double left = app.cursor_moved_at + kCursorIdle - t;
+    if (left <= 0.0) {
+        show_cursor(app, false);
+        return -1.0;
+    }
+    return left;
+}
+
 void toggle_fullscreen(App& app) {
+    app.cursor_moved_at = app.now();  // the cursor hides a moment after entering full screen
     GLFWmonitor* monitor = glfwGetWindowMonitor(app.window);
     if (monitor != nullptr) {
         glfwSetWindowMonitor(app.window, nullptr, app.saved_x, app.saved_y, app.saved_w, app.saved_h, 0);
@@ -541,6 +586,7 @@ int run(App& app) {
     glfwSetFramebufferSizeCallback(app.window, on_framebuffer_size);
     glfwSetWindowContentScaleCallback(app.window, on_content_scale);
     glfwSetWindowRefreshCallback(app.window, on_refresh);
+    glfwSetCursorPosCallback(app.window, on_cursor_pos);
     if (o.fullscreen) {
         toggle_fullscreen(app);
     }
@@ -675,6 +721,7 @@ int run(App& app) {
             }
             app.redraw = false;
         }
+        const double cursor_due = update_cursor(app, app.now());
         // While the window is being resized, frames must not wait for the display: a drag sends
         // many size events, and the picture falls behind the mouse if each one waits for vsync.
         const bool resizing = app.resize_at >= 0.0 || app.relayout_pending;
@@ -692,7 +739,11 @@ int run(App& app) {
         } else if (app.resize_at >= 0.0) {
             glfwWaitEventsTimeout(std::max(0.0, app.resize_at - t));
         } else {
-            glfwWaitEventsTimeout(batch.empty() ? 0.5 : 0.05);  // a partial batch has a deadline
+            double wait = batch.empty() ? 0.5 : 0.05;  // a partial batch has a deadline
+            if (cursor_due >= 0.0) {
+                wait = std::min(wait, cursor_due + 0.01);  // wake to hide the cursor on time
+            }
+            glfwWaitEventsTimeout(wait);
         }
     }
 
