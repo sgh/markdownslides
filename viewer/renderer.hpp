@@ -69,6 +69,9 @@ public:
     [[nodiscard]] bool needs_animation(double time) const;
     // Reads the frame just drawn (RGB, bottom row first).
     void read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) const;
+    // Draws into an off-screen framebuffer of w x h pixels (multisampled like the window, with
+    // depth) instead of the window, for --export. False if the GL cannot make one.
+    bool set_offscreen(int w, int h, int samples, std::string& error);
 
 private:
     struct Layer {
@@ -187,6 +190,15 @@ private:
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
     double last_draw_time_ = -1.0;
     bool profiling_ = false;
+    // set_offscreen: frames go to target_fbo_ (multisampled), read_pixels resolves them into
+    // resolve_fbo_. 0: the window.
+    unsigned target_fbo_ = 0;
+    unsigned target_color_ = 0;
+    unsigned target_depth_ = 0;
+    unsigned resolve_fbo_ = 0;
+    unsigned resolve_color_ = 0;
+    int target_w_ = 0;
+    int target_h_ = 0;
     std::string profile_;
     void timed_render(std::uint16_t id, Layer& layer, double time, bool overlay);
 };

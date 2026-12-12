@@ -61,6 +61,8 @@ struct App {
     double last_applied_at = -1.0; // when a batch of messages from the server was last applied
     std::uint32_t pong = 0;          // id of the last Pong received (0: none yet)
     bool exporting = false;          // --export: keyboard input is ignored
+    int offscreen_w = 0;             // --export: frames are drawn off screen at this size; 0: window
+    int offscreen_h = 0;
     bool vsync = true;             // swap interval 1 (off while the window is being resized)
     bool relayout_pending = false;  // a new size was sent; the server's new layout has not come yet
     bool view_sent = false;
@@ -104,7 +106,8 @@ void print_usage() {
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
         "      --export DIR       save every slide, fully built, as DIR/slide-01.png ..., then exit\n"
-        "                         (with a server started with --still, nothing moves)\n"
+        "                         drawn off screen at --size (no window), with a server started\n"
+        "                         with --still so nothing moves\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
         "  -h, --help             show this help\n"
         "\n"
@@ -181,10 +184,20 @@ void wake_main_loop() {
     glfwPostEmptyEvent();
 }
 
+// The size frames are drawn at: the window's framebuffer, or the off-screen one of an export.
+void frame_size(const App& app, int& w, int& h) {
+    if (app.offscreen_w > 0) {
+        w = app.offscreen_w;
+        h = app.offscreen_h;
+        return;
+    }
+    glfwGetFramebufferSize(app.window, &w, &h);
+}
+
 ts::proto::ViewSize current_view(const App& app) {
     int w = 0;
     int h = 0;
-    glfwGetFramebufferSize(app.window, &w, &h);
+    frame_size(app, w, h);
     ts::proto::ViewSize v;
     // The zoom travels as the "cell height" (18 = 100 %); the server scales its text by it.
     v.cell_h = std::max(6, static_cast<int>(app.font_size * app.content_scale + 0.5));
@@ -214,7 +227,7 @@ bool load_font(App& app) {
 bool render_frame(App& app, double t, int& fw, int& fh) {
     fw = 0;
     fh = 0;
-    glfwGetFramebufferSize(app.window, &fw, &fh);
+    frame_size(app, fw, fh);
     if (fw <= 0 || fh <= 0) {
         return false;
     }
@@ -278,7 +291,7 @@ void redraw_now(App& app) {
     }
     int fw = 0;
     int fh = 0;
-    if (render_frame(app, app.now(), fw, fh)) {
+    if (render_frame(app, app.now(), fw, fh) && app.offscreen_w == 0) {
         glfwSwapBuffers(app.window);
         app.last_frame_at = app.now();
         app.redraw = false;
@@ -651,11 +664,8 @@ int run(App& app) {
     glfwWindowHint(GLFW_SAMPLES, 4);
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     if (!o.export_dir.empty()) {
-        // An export runs by itself: its window keeps its size and does not take the keyboard
-        // from whatever the user is typing into (keys that reach it are ignored anyway).
-        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
-        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+        // An export draws off screen: its window only carries the GL context and is never shown.
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     }
     app.window = glfwCreateWindow(o.width, o.height, "telnetslides", nullptr, nullptr);
     if (app.window == nullptr) {
@@ -671,12 +681,18 @@ int run(App& app) {
     float sy = 1.0f;
     glfwGetWindowContentScale(app.window, &sx, &sy);
     app.content_scale = std::max(0.5, static_cast<double>(sy));
+    if (!o.export_dir.empty()) {
+        app.offscreen_w = o.width;  // the images are exactly --size, text at 100 %
+        app.offscreen_h = o.height;
+        app.content_scale = 1.0;
+    }
     app.font_size = o.font_size;
 
     int code = 0;
     {
         std::string error;
-        if (!app.renderer.init(error)) {
+        if (!app.renderer.init(error) ||
+            (app.offscreen_w > 0 && !app.renderer.set_offscreen(app.offscreen_w, app.offscreen_h, 4, error))) {
             std::println(stderr, "{}", error);
             code = 1;
         } else if (!load_font(app)) {
@@ -875,7 +891,9 @@ int run(App& app) {
                         stats_worst = 0.0;
                     }
                 }
-                glfwSwapBuffers(app.window);
+                if (app.offscreen_w == 0) {
+                    glfwSwapBuffers(app.window);
+                }
                 app.last_frame_at = app.now();
             }
             app.redraw = false;

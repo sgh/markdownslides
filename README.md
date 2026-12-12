@@ -80,7 +80,7 @@ telnetslides --export out talk.md -- --size 1920x1080  # every slide as out/slid
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
 | `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
 | `--still` | no motion: slides cut without transitions or text animations; backgrounds, effects, pulses, scenes, frame animations, marquees and auto-steps stand still; a crawl's content is shown flat |
-| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the backend with `--still` and the GPU viewer locally, which saves each slide and exits (a second or two for 30 slides; its window ignores the keyboard and does not take the focus). Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size |
+| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the backend with `--still` and the GPU viewer locally, which draws off screen (no window appears), saves each slide and exits: a second or two for 30 slides. Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size (any size, also larger than the screen; text at 100 %) |
 
 Clients: any telnet client works (`telnet`, PuTTY, `busybox telnet`). The server negotiates
 character mode and window size (NAWS). Raw clients also work:

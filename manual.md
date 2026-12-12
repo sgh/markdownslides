@@ -728,7 +728,7 @@ flies to it.
 | `telnetslides --check deck.md` | parses the deck, lists the slides with their settings, and prints every warning (with line numbers) |
 | `telnetslides --text deck.md` | serve only text, tables and colours (see below) |
 | `telnetslides --still deck.md` | serve the deck with no motion at all (see below) |
-| `telnetslides --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn by the GPU viewer at that size |
+| `telnetslides --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn off screen by the GPU viewer at exactly that size |
 | `telnetslides --local deck.md` | serves the deck on this machine only and opens the GPU viewer |
 | `telnetslides --help` | every transition, animation, theme, layout, background, effect and property name |
 

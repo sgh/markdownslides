@@ -1097,6 +1097,44 @@ void Renderer::release() {
     glDeleteVertexArrays(3, vaos);
     quad_vbo_ = ops_vbo_ = 0;
     empty_vao_ = quad_vao_ = ops_vao_ = 0;
+    const GLuint fbos[] = {target_fbo_, resolve_fbo_};
+    glDeleteFramebuffers(2, fbos);
+    const GLuint rbs[] = {target_color_, target_depth_, resolve_color_};
+    glDeleteRenderbuffers(3, rbs);
+    target_fbo_ = resolve_fbo_ = target_color_ = target_depth_ = resolve_color_ = 0;
+}
+
+bool Renderer::set_offscreen(int w, int h, int samples, std::string& error) {
+    GLint max_samples = 0;
+    glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
+    samples = std::clamp(samples, 0, std::max(0, static_cast<int>(max_samples)));
+    glGenFramebuffers(1, &target_fbo_);
+    glGenRenderbuffers(1, &target_color_);
+    glGenRenderbuffers(1, &target_depth_);
+    glBindRenderbuffer(GL_RENDERBUFFER, target_color_);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, target_depth_);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target_color_);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, target_depth_);
+    const bool target_ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glGenFramebuffers(1, &resolve_fbo_);
+    glGenRenderbuffers(1, &resolve_color_);
+    glBindRenderbuffer(GL_RENDERBUFFER, resolve_color_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, resolve_fbo_);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolve_color_);
+    const bool resolve_ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
+    if (!target_ok || !resolve_ok) {
+        error = "cannot make an off-screen framebuffer";
+        return false;
+    }
+    target_w_ = w;
+    target_h_ = h;
+    return true;
 }
 
 bool Renderer::init(std::string& error) {
@@ -1255,7 +1293,7 @@ void Renderer::snapshot(Layer& layer) {
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDisable(GL_BLEND);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
 // Content effects whose look changes over time (glass and shadow only follow the background).
@@ -2100,7 +2138,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glBindTexture(GL_TEXTURE_2D, layer.content_tex);
         glGenerateMipmap(GL_TEXTURE_2D);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
     render_scale_ = 1.0f;
     layer.dirty = false;
 }
@@ -2253,7 +2291,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
     }
 
     // 2. The stage.
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
     glViewport(0, 0, fb_w, fb_h);
     // Until a slide can be shown (the viewer has just started, or is waiting for its first slide),
     // the window is a plain dark grey like the default slide background: the space behind the
@@ -2570,8 +2608,19 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
 void Renderer::read_pixels(int fb_w, int fb_h, std::vector<std::uint8_t>& rgb) const {
     rgb.resize(static_cast<std::size_t>(fb_w) * static_cast<std::size_t>(fb_h) * 3);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadBuffer(GL_BACK);
+    if (target_fbo_ == 0) {
+        glReadBuffer(GL_BACK);
+        glReadPixels(0, 0, fb_w, fb_h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        return;
+    }
+    // Off screen: resolve the multisampled frame, then read that.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target_fbo_);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fbo_);
+    glBlitFramebuffer(0, 0, target_w_, target_h_, 0, 0, target_w_, target_h_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, resolve_fbo_);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
     glReadPixels(0, 0, fb_w, fb_h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
 }  // namespace tsv
