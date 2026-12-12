@@ -484,7 +484,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
                 ParamRef ref;
                 if (k == "intensity" && d >= 0.0 && d <= 4.0) {
                     r.effect_intensity = d;
-                } else if (k == "speed" && d >= 0.0 && d <= 20.0) {
+                } else if (k == "speed" && d >= -20.0 && d <= 20.0) {  // < 0: runs backwards
                     r.effect_speed = d;
                 } else if (!parse_param_ref(k, ref) || ref.backdrop ||
                            !set_effect_param(r.fx_params, content_effect_slot(ref.effect, 0),

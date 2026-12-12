@@ -10,10 +10,10 @@ namespace {
 
 // Speed, scale and intensity are shared by every background; the fourth property is its own.
 constexpr EffectParam kBackdropOwn[kBackdropCount] = {
-    {"drift", 1.0f, 0.0f, 5.0f},      // gradient: how much the colour boundary wobbles
+    {"drift", 1.0f, -5.0f, 5.0f},     // gradient: how much the colour boundary wobbles (< 0: mirrored)
     {"height", 0.0f, -0.6f, 0.6f},    // aurora: where the curtains hang
     {"detail", 1.0f, 0.1f, 5.0f},     // plasma: pattern frequency
-    {"height", 1.0f, 0.0f, 4.0f},     // waves: wave amplitude
+    {"height", 1.0f, -4.0f, 4.0f},    // waves: wave amplitude (< 0: mirrored)
     {"density", 1.0f, 0.0f, 5.0f},    // stars: how many
     {"size", 1.0f, 0.2f, 5.0f},       // bokeh: disc size
     {"horizon", 0.0f, -0.5f, 0.5f},   // grid: horizon height
@@ -21,12 +21,12 @@ constexpr EffectParam kBackdropOwn[kBackdropCount] = {
 };
 
 constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
-    {{"strength", 1.0f, 0.0f, 5.0f}, {"radius", 1.0f, 0.25f, 4.0f}, {"pulse", 1.0f, 0.0f, 5.0f}, {}},  // glow
-    {{"strength", 1.0f, 0.0f, 3.0f},
+    {{"strength", 1.0f, -5.0f, 5.0f}, {"radius", 1.0f, 0.25f, 4.0f}, {"pulse", 1.0f, 0.0f, 5.0f}, {}},  // glow (< 0: dark halo)
+    {{"strength", 1.0f, -3.0f, 3.0f},  // < 0: light instead of shadow
      {"softness", 1.0f, 0.2f, 4.0f},
      {"distance", 1.0f, 0.0f, 10.0f},
      {"angle", 63.0f, -360.0f, 360.0f}},  // shadow
-    {{"strength", 1.0f, 0.0f, 5.0f},
+    {{"strength", 1.0f, -5.0f, 5.0f},  // < 0: a dark band
      {"width", 1.0f, 0.1f, 10.0f},
      {"interval", 1.0f, 0.1f, 10.0f},
      {"tilt", 0.6f, -3.0f, 3.0f}},  // shine
@@ -36,18 +36,18 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"reach", 1.0f, 0.1f, 5.0f}},  // ripple
     {{"amount", 1.0f, 0.0f, 10.0f},
      {"rate", 1.0f, 0.0f, 10.0f},
-     {"split", 1.0f, 0.0f, 10.0f},
+     {"split", 1.0f, -10.0f, 10.0f},  // < 0: fringes swap sides
      {"slices", 26.0f, 1.0f, 200.0f}},  // glitch
     {{"tint", 1.0f, 0.0f, 1.33f},
      {"scanlines", 1.0f, 0.0f, 3.5f},
      {"flicker", 1.0f, 0.0f, 10.0f},
      {"wobble", 1.0f, 0.0f, 20.0f}},  // hologram
-    {{"refraction", 1.0f, 0.0f, 10.0f},
+    {{"refraction", 1.0f, -10.0f, 10.0f},  // < 0: bends the other way
      {"light", 1.0f, 0.0f, 5.0f},
      {"opacity", 1.0f, 0.0f, 1.0f},
      {"tint", 0.12f, 0.0f, 1.0f}},  // glass: opacity = how much of the content becomes glass
     {{"width", 1.0f, 0.25f, 4.0f},
-     {"brightness", 1.0f, 0.0f, 5.0f},
+     {"brightness", 1.0f, -5.0f, 5.0f},  // < 0: a dark ink outline
      {"fill", 0.55f, 0.0f, 1.0f},
      {"flicker", 1.0f, 0.0f, 6.0f}},  // outline
 };
@@ -57,7 +57,7 @@ using BackdropTable = std::array<std::array<EffectParam, kParamsPerEffect>, kBac
 constexpr BackdropTable make_backdrop_table() {
     BackdropTable t{};
     for (int b = 0; b <= kBackdropCount; ++b) {
-        t[b][0] = {"speed", 1.0f, 0.0f, 20.0f};
+        t[b][0] = {"speed", 1.0f, -20.0f, 20.0f};  // < 0: runs backwards
         t[b][1] = {"scale", 1.0f, 0.05f, 20.0f};
         t[b][2] = {"intensity", 1.0f, 0.0f, 4.0f};
         t[b][3] = b == 0 ? EffectParam{} : kBackdropOwn[b - 1];

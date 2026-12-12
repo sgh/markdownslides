@@ -223,6 +223,21 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `glass` | `refraction` (1), `light` (1), `opacity` (1, how much of the content becomes glass), `tint` (0.12, of the content's own colour) |
 | `outline` | `width` (1), `brightness` (1), `fill` (0.55), `flicker` (1) |
 
+Some properties also take negative values, where the sign means something:
+
+| property | below zero |
+|---|---|
+| `background.speed`, `effect: … speed=` | the animation runs backwards |
+| `gradient.drift`, `waves.height` | the wobble / the waves are mirrored |
+| `glow.strength` | a dark halo instead of light |
+| `shadow.strength` | a soft light patch instead of a shadow |
+| `shine.strength` | a dark band sweeps across |
+| `glitch.split` | the colour fringes swap sides |
+| `glass.refraction` | the glass bends the background the other way |
+| `outline.brightness` | a dark ink outline instead of neon |
+
+A `*N` key binding passes through zero on these: lowering from 0 continues below it.
+
 Set them in the deck: `effect: glow glow.radius=2`, `background: aurora height=0.1` (or
 `aurora.height=0.1`). Or bind letters to change them live:
 

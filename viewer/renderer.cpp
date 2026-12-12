@@ -279,13 +279,17 @@ void main() {
         float dist = 0.0134 * u_p[10];
         vec2 off = vec2(-cos(ang) * dist / aspect, sin(ang) * dist);
         float sa = blurred(uv + off, 3.5 + log2(u_p[9])).a;
-        col *= 1.0 - clamp(0.6 * u_p[8] * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5), 0.0, 1.0);
+        float sk = 0.6 * u_p[8] * clamp(sa * 1.4, 0.0, 1.0) * min(I, 1.5);
+        if (sk >= 0.0) col *= 1.0 - clamp(sk, 0.0, 1.0);
+        else col += (vec3(1.0) - col) * clamp(-sk, 0.0, 1.0) * 0.7;  // strength < 0: cast light
     }
     if (fx(0)) {  // glow: blurred content added as light, gently breathing
         float lr = log2(u_p[5]);
         vec4 g = blurred(uv, 2.5 + lr) * 0.5 + blurred(uv, 4.0 + lr) * 0.6 + blurred(uv, 5.5 + lr) * 0.5;
         float pulse = 0.15 * u_p[6];
-        col += g.rgb * 0.9 * u_p[4] * I * (1.0 - pulse + pulse * sin(t * 2.0));
+        float gk = 0.9 * u_p[4] * I * (1.0 - pulse + pulse * sin(t * 2.0));
+        if (gk >= 0.0) col += g.rgb * gk;
+        else col *= 1.0 - clamp(-gk * g.a * 0.6, 0.0, 0.95);  // strength < 0: a dark halo
     }
     if (fx(6)) {  // glass: the content becomes clear glass that refracts the background
         // A smooth height field (blurred coverage) makes every stroke a rounded lens: its slope
@@ -329,7 +333,9 @@ void main() {
         float fl = 0.15 * u_p[35];
         float flicker = 1.0 - fl + fl * sin(t * 9.0 + sin(t * 23.0));
         float B = u_p[33] * I * flicker;
-        col += tube * ring * 1.25 * B + blurred(uv, 3.6 + log2(u_p[32])).rgb * 0.3 * B;
+        vec4 halo = blurred(uv, 3.6 + log2(u_p[32]));
+        if (B >= 0.0) col += tube * ring * 1.25 * B + halo.rgb * 0.3 * B;
+        else col *= 1.0 - clamp(-B * (ring * 0.9 + halo.a * 0.15), 0.0, 0.95);  // brightness < 0: ink
         c *= 1.0 - (1.0 - u_p[34]) * clamp(I, 0.0, 1.0);  // the glyph itself: dimmed fill
     }
     col = c.rgb + col * (1.0 - c.a);
