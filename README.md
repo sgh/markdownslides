@@ -327,7 +327,7 @@ Fenced `:::` blocks:
  <('-'<)
 :::
 
-::: marquee speed=14 color=gold
+::: marquee speed=14 color=gold     speed in columns per second (default 8)
 Text that scrolls across the full width of the screen
 :::
 

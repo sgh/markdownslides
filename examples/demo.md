@@ -130,7 +130,7 @@ align: center
 
 Frames are separated by `~~~` inside a `::: anim` block.
 
-::: marquee speed=14
+::: marquee
 🎞️ This is a marquee — it scrolls forever across the full width of the screen ✦ 
 :::
 ---

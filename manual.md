@@ -520,7 +520,7 @@ The lines are joined into one line of text that scrolls across the screen. `::: 
 
 | Parameter | Default | Range |
 |---|---|---|
-| `speed=` | 12 | columns per second, above 0, up to 500 |
+| `speed=` | 8 | columns per second, above 0, up to 500 |
 | `color=` | accent | a colour |
 
 ### Box
