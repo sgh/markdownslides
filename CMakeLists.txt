@@ -62,9 +62,9 @@ std::span<const BuiltinTheme> builtin_themes() {
 ]=])
 
 # The backend: parses decks, renders slides, runs transitions and plans the 3D stage. Serves
-# telnet clients directly and GPU viewers over the binary protocol.
-add_executable(telnetslides
-  src/main.cpp
+# telnet clients directly and GPU viewers over the binary protocol. A library, so the tests'
+# render_dump can use it too; telnetslides is its main().
+add_library(ts_backend STATIC
   src/deck.cpp
   src/font.cpp
   src/render.cpp
@@ -88,11 +88,11 @@ add_executable(telnetslides
   src/scene.cpp
   src/stb_image_impl.cpp
 )
-target_compile_options(telnetslides PRIVATE ${TS_WARNINGS})
-target_include_directories(telnetslides SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+target_compile_options(ts_backend PRIVATE ${TS_WARNINGS})
+target_include_directories(ts_backend SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 # Third-party code: don't apply the project's warning flags to it.
 set_source_files_properties(src/stb_image_impl.cpp PROPERTIES COMPILE_OPTIONS "-w")
-target_link_libraries(telnetslides PRIVATE ts_core Threads::Threads Freetype::Freetype Fontconfig::Fontconfig)
+target_link_libraries(ts_backend PUBLIC ts_core Threads::Threads Freetype::Freetype Fontconfig::Fontconfig)
 
 # SVG images (optional): rendered with librsvg at whatever size the viewer shows them.
 find_package(PkgConfig QUIET)
@@ -100,12 +100,15 @@ if(PkgConfig_FOUND)
   pkg_check_modules(RSVG IMPORTED_TARGET librsvg-2.0)
 endif()
 if(RSVG_FOUND)
-  target_link_libraries(telnetslides PRIVATE PkgConfig::RSVG)
-  target_compile_definitions(telnetslides PRIVATE TS_HAVE_SVG=1)
+  target_link_libraries(ts_backend PUBLIC PkgConfig::RSVG)
+  target_compile_definitions(ts_backend PRIVATE TS_HAVE_SVG=1)
 else()
-  target_compile_definitions(telnetslides PRIVATE TS_HAVE_SVG=0)
+  target_compile_definitions(ts_backend PRIVATE TS_HAVE_SVG=0)
   message(WARNING "librsvg not found: SVG images are not supported")
 endif()
+add_executable(telnetslides src/main.cpp)
+target_compile_options(telnetslides PRIVATE ${TS_WARNINGS})
+target_link_libraries(telnetslides PRIVATE ts_backend)
 install(TARGETS telnetslides RUNTIME DESTINATION bin)
 
 if(TELNETSLIDES_VIEWER)
@@ -134,32 +137,38 @@ target_compile_options(protocol_test PRIVATE ${TS_WARNINGS})
 target_link_libraries(protocol_test PRIVATE ts_core)
 add_test(NAME protocol_roundtrip COMMAND protocol_test)
 
+# render_dump: draws one slide, fully built, as character cells (what a terminal would show), for
+# the tests below. Not installed.
+add_executable(render_dump tests/render_dump.cpp)
+target_compile_options(render_dump PRIVATE ${TS_WARNINGS})
+target_link_libraries(render_dump PRIVATE ts_backend)
+
 add_test(NAME demo_deck_parses
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_deck_renders
-         COMMAND telnetslides --dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+         COMMAND render_dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_image_renders
-         COMMAND telnetslides --dump 9 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+         COMMAND render_dump 9 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
 add_test(NAME demo_scene_renders
-         COMMAND telnetslides --dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+         COMMAND render_dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
 add_test(NAME effects_deck_parses
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_deck_parses PROPERTIES FAIL_REGULAR_EXPRESSION "warning")
 # Key bindings and effect properties belong to the slide header, never to the slide's text.
 add_test(NAME effects_bindings_stay_in_header
-         COMMAND telnetslides --dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXPRESSION "bind:|glow\\.")
 # Pulse markup ({pulse} spans, ::: pulse sections, the pulse: setting) never shows as text; the
 # slide quotes some of it as inline code on purpose, so only the live markup is checked.
 add_test(NAME effects_pulse_markup_hidden
-         COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
                      FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.md[^│]*:::")
 # <!-- comments --> vanish (inline, whole lines, across lines); code and <!-- pause --> stay.
 add_test(NAME markdown_comments
-         COMMAND telnetslides --dump 1 --size 70x22 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
+         COMMAND render_dump 1 --size 70x22 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
 set_tests_properties(markdown_comments PROPERTIES PASS_REGULAR_EXPRESSION "Visible text\\..*kept in a fence"
                      FAIL_REGULAR_EXPRESSION "hidden|multi-line|not a heading|in the header")
 # auto-step: a deck default, true (0.5 s), 1 (a second, not true), false, and an out-of-range value warned about.
@@ -170,24 +179,24 @@ set_tests_properties(auto_step_parses PROPERTIES PASS_REGULAR_EXPRESSION
 # A theme file next to the deck (tests/themes/custom.theme: night with gold headings), and an
 # unknown theme, which falls back to the default with a warning.
 add_test(NAME custom_theme_used
-         COMMAND telnetslides --dump 1 --ansi --size 40x12 ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
+         COMMAND render_dump 1 --ansi --size 40x12 ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;220;48;5;235m")
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
-# --text prints every slide's words: a crawl's content too, tables as cells, no markup.
+# --text shows a slide's words as plain paragraphs: a crawl's content too, tables as cells, no
+# markup and no block letters.
 add_test(NAME plain_text
-         COMMAND telnetslides --text ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 12 --text --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(plain_text PROPERTIES PASS_REGULAR_EXPRESSION
-                     "Slide 1 / 14: Shader Effects.*A NEW RENDERER.*setting \\| what it does.*Slide 14 / 14"
-                     FAIL_REGULAR_EXPRESSION "\\*\\*")
+                     "Episode GPU.*A NEW RENDERER.*setting \\| what it does" FAIL_REGULAR_EXPRESSION "\\*\\*|█")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
-         COMMAND telnetslides --dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_sections_hidden PROPERTIES PASS_REGULAR_EXPRESSION "this list glows.*this one glitches"
                      FAIL_REGULAR_EXPRESSION "::: effect glow|glitch\\.amount")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
-         COMMAND telnetslides --dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "│ speed=  │"
                      FAIL_REGULAR_EXPRESSION "[|] setting|## A NEW|::: crawl speed")

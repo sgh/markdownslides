@@ -15,8 +15,9 @@ namespace ts {
 // Owns the current deck and reloads it when the file on disk changes. Shared by all sessions.
 class DeckSource {
 public:
-    // `still`: every version of the deck is made still (see make_still).
-    explicit DeckSource(std::string path, bool still = false);
+    // `still`: every version of the deck is made still (make_still); `text`: shown as plain
+    // text (make_text, which is still too).
+    explicit DeckSource(std::string path, bool still = false, bool text = false);
 
     bool load(std::string& error);
     // Current deck plus a generation number that changes on every successful reload.
@@ -28,6 +29,7 @@ public:
 private:
     std::string path_;
     bool still_ = false;
+    bool text_ = false;
     mutable std::mutex mutex_;
     std::shared_ptr<const Deck> deck_;
     std::uint64_t generation_ = 0;

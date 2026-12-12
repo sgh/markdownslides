@@ -726,14 +726,17 @@ flies to it.
 | Command | What it does |
 |---|---|
 | `telnetslides --check deck.md` | parses the deck, lists the slides with their settings, and prints every warning (with line numbers) |
-| `telnetslides --dump N deck.md` | prints slide N, fully built, as text |
-| `telnetslides --dump N --ansi --size 100x30 deck.md` | the same in colour, at a given size |
-| `telnetslides --dump N --at 1.5 deck.md` | a moment of the slide's scenes and marquees, 1.5 s in |
-| `telnetslides --text deck.md` | every slide's words as plain text: no layout, colours or markup; pictures as `[image: caption]`, ASCII art and scenes left out |
+| `telnetslides --text deck.md` | serve every slide as plain text (see below) |
 | `telnetslides --still deck.md` | serve the deck with no motion at all (see below) |
 | `telnetslides --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn by the GPU viewer at that size |
 | `telnetslides --local deck.md` | serves the deck on this machine only and opens the GPU viewer |
 | `telnetslides --help` | every transition, animation, theme, layout, background, effect and property name |
+
+**`--text`** shows every slide as plain text, in the viewer and in terminals: its words, every
+build step included, as left-aligned paragraphs from the top, in the theme's colours, with no
+backgrounds, effects or motion. Headings, lists, quotes, code, table cells, boxes and marquees
+become simple lines without markup; pictures become `[image: caption]`; ASCII art, frame
+animations and scenes are left out. It combines with `--local` and `--export`.
 
 **`--still`** takes every motion out of a deck. Slides cut, with no transitions and no text
 animations; backgrounds, effects, pulses, scenes, frame animations and marquees stand still;

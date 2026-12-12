@@ -44,12 +44,7 @@ struct Options {
     bool check = false;
     bool still = false;        // --still: no motion at all (see ts::make_still)
     std::string export_dir;    // --export: every slide as a PNG, through a local GPU viewer
-    int dump = 0;              // slide number
-    bool text = false;         // --text: every slide's words as plain text
-    bool ansi = false;
-    double at = 0.0;
-    int width = 80;
-    int height = 24;
+    bool text = false;         // --text: every slide shown as plain text (see ts::make_text)
 };
 
 void print_usage() {
@@ -73,11 +68,8 @@ void print_usage() {
         "                         crawls are shown flat\n"
         "      --export DIR       save every slide, fully built and still, as DIR/slide-01.png ... with\n"
         "                         the GPU viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
-        "      --text             print every slide's words as plain text (no layout or colours) and exit\n"
-        "  -d, --dump N           print slide N (fully built) to stdout and exit\n"
-        "      --ansi             with --dump: include colours\n"
-        "      --size WxH         with --dump: canvas size (default 80x24)\n"
-        "      --at SECONDS       with --dump: time since the slide appeared (previews scenes, marquees)\n"
+        "      --text             show every slide as plain text: its words, left-aligned from the top,\n"
+        "                         in the theme's colours, with no backgrounds, effects or motion\n"
         "  -h, --help             show this help\n"
         "\n"
         "transitions: {}\n"
@@ -132,10 +124,6 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.local = true;
         } else if (a == "-c" || a == "--check") {
             o.check = true;
-        } else if ((a == "-d" || a == "--dump") && has_value) {
-            if (!parse_int(argv[++i], o.dump) || o.dump < 1) {
-                return false;
-            }
         } else if (a == "--text") {
             o.text = true;
         } else if (a == "--still") {
@@ -144,21 +132,6 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.export_dir = argv[++i];
             o.still = true;
             o.local = true;
-        } else if (a == "--at" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::from_chars_result r = std::from_chars(v.data(), v.data() + v.size(), o.at);
-            if (r.ec != std::errc{} || r.ptr != v.data() + v.size() || o.at < 0.0) {
-                return false;
-            }
-        } else if (a == "--ansi") {
-            o.ansi = true;
-        } else if (a == "--size" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::size_t x = v.find('x');
-            if (x == std::string_view::npos || !parse_int(v.substr(0, x), o.width) ||
-                !parse_int(v.substr(x + 1), o.height) || o.width < 20 || o.height < 8) {
-                return false;
-            }
         } else if (!a.empty() && a.front() != '-' && o.file.empty()) {
             o.file = a;
         } else {
@@ -259,7 +232,7 @@ int main(int argc, char** argv) {
         return 64;
     }
 
-    ts::DeckSource source(options.file, options.still);
+    ts::DeckSource source(options.file, options.still, options.text);
     std::string error;
     if (!source.load(error)) {
         std::println(stderr, "error: {}", error);
@@ -271,31 +244,6 @@ int main(int argc, char** argv) {
     if (options.check) {
         return run_check(*deck);
     }
-    if (options.text) {
-        for (std::size_t i = 0; i < deck->slides.size(); ++i) {
-            const ts::Slide& s = deck->slides[i];
-            if (i > 0) {
-                std::println("");
-            }
-            std::println("=== Slide {} / {}{}{} ===", i + 1, deck->slides.size(), s.title.empty() ? "" : ": ",
-                         ts::utf8_encode(s.title));
-            std::println("");
-            std::print("{}", ts::utf8_encode(ts::slide_plain_text(s)));
-        }
-        return 0;
-    }
-    if (options.dump > 0) {
-        const int index = options.dump - 1;
-        if (index >= static_cast<int>(deck->slides.size())) {
-            std::println(stderr, "error: deck has only {} slide(s)", deck->slides.size());
-            return 1;
-        }
-        const ts::RenderOutput out = ts::render_slide(*deck, index, options.width, options.height,
-                                                      deck->slides[static_cast<std::size_t>(index)].steps, options.at);
-        std::print("{}", ts::canvas_to_text(out.frame, options.ansi));
-        return 0;
-    }
-
     std::signal(SIGPIPE, SIG_IGN);
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);

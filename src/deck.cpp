@@ -1910,6 +1910,84 @@ void make_still(Deck& deck) {
     }
 }
 
+namespace {
+
+// Plain text made safe for the inline parser: formatting characters escaped, leading spaces
+// (list nesting, code) kept as no-break spaces.
+std::u32string escape_inline(std::u32string_view line) {
+    std::u32string out;
+    bool leading = true;
+    for (char32_t c : line) {
+        if (leading && c == U' ') {
+            out.push_back(U'\u00A0');
+            continue;
+        }
+        leading = false;
+        if (c == U'\\' || c == U'*' || c == U'_' || c == U'~' || c == U'`' || c == U'{') {
+            out.push_back(U'\\');
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
+}  // namespace
+
+void make_text(Deck& deck) {
+    make_still(deck);
+    std::vector<SlideSettings*> all;
+    all.push_back(&deck.defaults);
+    for (Slide& slide : deck.slides) {
+        all.push_back(&slide.settings);
+    }
+    for (SlideSettings* s : all) {
+        s->backdrop.clear();
+        s->effects = 0;
+        s->align = Align::Left;
+        s->valign = VAlign::Top;
+        s->build = false;
+    }
+    for (Slide& slide : deck.slides) {
+        const std::u32string text = slide_plain_text(slide);
+        std::vector<Block> blocks;
+        // Lines without a blank between them (a list, a table, code) form one paragraph.
+        std::u32string paragraph;
+        std::size_t start = 0;
+        while (start <= text.size()) {
+            const std::size_t nl = text.find(U'\n', start);
+            const std::u32string_view line =
+                std::u32string_view(text).substr(start, nl == std::u32string::npos ? std::u32string::npos : nl - start);
+            if (line.empty()) {
+                if (!paragraph.empty()) {
+                    Block b;
+                    b.kind = BlockKind::Paragraph;
+                    b.text = paragraph;
+                    blocks.push_back(std::move(b));
+                    paragraph.clear();
+                }
+            } else {
+                if (!paragraph.empty()) {
+                    paragraph.push_back(U'\n');
+                }
+                paragraph += escape_inline(line);
+            }
+            if (nl == std::u32string::npos) {
+                break;
+            }
+            start = nl + 1;
+        }
+        if (!paragraph.empty()) {
+            Block b;
+            b.kind = BlockKind::Paragraph;
+            b.text = paragraph;
+            blocks.push_back(std::move(b));
+        }
+        slide.blocks = std::move(blocks);
+        slide.effect_sections.clear();
+        slide.steps = 0;
+    }
+}
+
 void load_deck_images(Deck& deck, const std::string& base_dir) {
     ImageMap loaded;
     for (Slide& slide : deck.slides) {

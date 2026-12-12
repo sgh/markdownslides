@@ -28,15 +28,17 @@ std::vector<std::string> watch_list(const std::string& path, const Deck& deck) {
 
 }  // namespace
 
-DeckSource::DeckSource(std::string path, bool still)
-    : path_(std::move(path)), still_(still), deck_(std::make_shared<const Deck>()) {}
+DeckSource::DeckSource(std::string path, bool still, bool text)
+    : path_(std::move(path)), still_(still), text_(text), deck_(std::make_shared<const Deck>()) {}
 
 bool DeckSource::load(std::string& error) {
     Deck deck;
     if (!load_deck_file(path_, deck, error)) {
         return false;
     }
-    if (still_) {
+    if (text_) {
+        make_text(deck);
+    } else if (still_) {
         make_still(deck);
     }
     std::vector<std::string> watched = watch_list(path_, deck);
@@ -81,7 +83,9 @@ void DeckSource::poll() {
     Deck deck;
     std::string error;
     const bool ok = load_deck_file(path_, deck, error);
-    if (ok && still_) {
+    if (ok && text_) {
+        make_text(deck);
+    } else if (ok && still_) {
         make_still(deck);
     }
     if (!ok) {

@@ -180,6 +180,10 @@ void load_deck_themes(Deck& deck, const std::string& base_dir);
 // backgrounds, effects, pulses and marquees stand still; a crawl's content is shown as ordinary
 // content. Front ends show still decks at time 0 (scenes and frame animations hold their start).
 void make_still(Deck& deck);
+// Shows every slide as plain text (--text): its words (slide_plain_text, every build step) as
+// left-aligned paragraphs from the top, in the theme's colours, with no animated background,
+// effects or motion (the deck is made still as well).
+void make_text(Deck& deck);
 // Reads, parses and loads the images of a deck file.
 bool load_deck_file(const std::string& path, Deck& deck, std::string& error);
 
