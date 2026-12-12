@@ -729,8 +729,17 @@ flies to it.
 | `telnetslides --dump N deck.md` | prints slide N, fully built, as text |
 | `telnetslides --dump N --ansi --size 100x30 deck.md` | the same in colour, at a given size |
 | `telnetslides --dump N --at 1.5 deck.md` | a moment of the slide's scenes and marquees, 1.5 s in |
+| `telnetslides --dump all deck.md` | every slide, fully built, as text (`--ansi` for colour) |
+| `telnetslides --still deck.md` | serve the deck with no motion at all (see below) |
+| `telnetslides --export DIR deck.md -- --size 1920x1080` | every slide, fully built and still, as `DIR/slide-01.png` …, drawn by the GPU viewer at that size |
 | `telnetslides --local deck.md` | serves the deck on this machine only and opens the GPU viewer |
 | `telnetslides --help` | every transition, animation, theme, layout, background, effect and property name |
+
+**`--still`** takes every motion out of a deck. Slides cut, with no transitions and no text
+animations; backgrounds, effects, pulses, scenes, frame animations and marquees stand still;
+`auto-step` is off (build steps still work with the keys); a crawl's content is shown flat, as
+ordinary content. It works for telnet and the GPU viewer alike, and with `--local`. `--export`
+uses it too.
 
 ### Presenting
 

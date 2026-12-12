@@ -42,7 +42,9 @@ struct Options {
     bool local = false;
     std::vector<std::string> viewer_args;  // after "--", passed to telnetslides-view with --local
     bool check = false;
-    int dump = 0;
+    bool still = false;        // --still: no motion at all (see ts::make_still)
+    std::string export_dir;    // --export: every slide as a PNG, through a local GPU viewer
+    int dump = 0;              // slide number, or -1: all of them
     bool ansi = false;
     double at = 0.0;
     int width = 80;
@@ -65,7 +67,12 @@ void print_usage() {
         "  -l, --local            preview: serve on this machine only and open the GPU viewer;\n"
         "                         arguments after -- go to the viewer (e.g. -- --fullscreen)\n"
         "  -c, --check            parse the deck, list slides and warnings, then exit\n"
-        "  -d, --dump N           print slide N (fully built) to stdout and exit\n"
+        "      --still            no motion: slides cut, with no transitions or text animations;\n"
+        "                         backgrounds, effects, scenes, marquees and auto-steps stand still,\n"
+        "                         crawls are shown flat\n"
+        "      --export DIR       save every slide, fully built and still, as DIR/slide-01.png ... with\n"
+        "                         the GPU viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
+        "  -d, --dump N|all       print slide N, or every slide, (fully built) to stdout and exit\n"
         "      --ansi             with --dump: include colours\n"
         "      --size WxH         with --dump: canvas size (default 80x24)\n"
         "      --at SECONDS       with --dump: time since the slide appeared (previews scenes, marquees)\n"
@@ -124,9 +131,18 @@ bool parse_args(int argc, char** argv, Options& o) {
         } else if (a == "-c" || a == "--check") {
             o.check = true;
         } else if ((a == "-d" || a == "--dump") && has_value) {
-            if (!parse_int(argv[++i], o.dump) || o.dump < 1) {
+            if (std::string_view(argv[i + 1]) == "all") {
+                o.dump = -1;
+                ++i;
+            } else if (!parse_int(argv[++i], o.dump) || o.dump < 1) {
                 return false;
             }
+        } else if (a == "--still") {
+            o.still = true;
+        } else if (a == "--export" && has_value) {
+            o.export_dir = argv[++i];
+            o.still = true;
+            o.local = true;
         } else if (a == "--at" && has_value) {
             const std::string_view v = argv[++i];
             const std::from_chars_result r = std::from_chars(v.data(), v.data() + v.size(), o.at);
@@ -209,6 +225,10 @@ int run_local(ts::DeckSource& source, const Options& options) {
     const std::string program = viewer_path();
     const std::string port = std::to_string(bound_port.load());
     std::vector<std::string> args{program, "127.0.0.1", port};
+    if (!options.export_dir.empty()) {
+        args.emplace_back("--export");
+        args.push_back(std::filesystem::absolute(options.export_dir).string());
+    }
     args.insert(args.end(), options.viewer_args.begin(), options.viewer_args.end());
     std::vector<char*> argv;
     for (std::string& a : args) {
@@ -238,7 +258,7 @@ int main(int argc, char** argv) {
         return 64;
     }
 
-    ts::DeckSource source(options.file);
+    ts::DeckSource source(options.file, options.still);
     std::string error;
     if (!source.load(error)) {
         std::println(stderr, "error: {}", error);
@@ -249,6 +269,18 @@ int main(int argc, char** argv) {
 
     if (options.check) {
         return run_check(*deck);
+    }
+    if (options.dump < 0) {
+        for (std::size_t i = 0; i < deck->slides.size(); ++i) {
+            const ts::RenderOutput out = ts::render_slide(*deck, static_cast<int>(i), options.width, options.height,
+                                                          deck->slides[i].steps, options.at);
+            if (i > 0) {
+                std::println("");
+            }
+            std::println("── slide {} / {} ──", i + 1, deck->slides.size());
+            std::print("{}", ts::canvas_to_text(out.frame, options.ansi));
+        }
+        return 0;
     }
     if (options.dump > 0) {
         const int index = options.dump - 1;

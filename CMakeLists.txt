@@ -175,6 +175,10 @@ set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
+# --dump all prints every slide; with --still a crawl's content is laid out flat like the rest.
+add_test(NAME dump_all_still
+         COMMAND telnetslides --still --dump all --size 100x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(dump_all_still PROPERTIES PASS_REGULAR_EXPRESSION "slide 1 / 14.*A NEW RENDERER.*slide 14 / 14")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
          COMMAND telnetslides --dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

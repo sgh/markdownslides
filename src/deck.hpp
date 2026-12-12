@@ -166,6 +166,7 @@ struct Deck {
     std::vector<Slide> slides;
     std::vector<std::string> warnings;
     std::vector<std::string> dependencies;  // image and theme files the deck uses (watched for live reload)
+    bool still = false;  // made still (make_still): slides are shown at time 0, nothing moves
 };
 
 // Parses deck text. Image blocks are recorded but not decoded; see load_deck_images.
@@ -175,6 +176,10 @@ void load_deck_images(Deck& deck, const std::string& base_dir);
 // Finds and reads every theme the deck uses (see theme.hpp); unknown ones fall back to the
 // default theme, with a warning.
 void load_deck_themes(Deck& deck, const std::string& base_dir);
+// Takes every motion out of a deck (--still): no transitions, text animations or auto-steps;
+// backgrounds, effects, pulses and marquees stand still; a crawl's content is shown as ordinary
+// content. Front ends show still decks at time 0 (scenes and frame animations hold their start).
+void make_still(Deck& deck);
 // Reads, parses and loads the images of a deck file.
 bool load_deck_file(const std::string& path, Deck& deck, std::string& error);
 

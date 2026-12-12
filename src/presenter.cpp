@@ -484,11 +484,13 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
         anim.serial = static_cast<std::uint32_t>(std::llround(animation_start_ * 1000.0)) ^
                       static_cast<std::uint32_t>(animation_base_step_ + 1) * 2654435761u;
     }
-    RichOutput out = render_rich(*deck_, index_, view, step_, std::max(0.0, t_now - slide_start_), anim, fonts);
+    // A still deck is always shown at time 0: scenes and frame animations hold their start.
+    const double slide_t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
+    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts);
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
-    busy_ = out.live || animation_active_;
+    busy_ = (out.live && !deck_->still) || animation_active_;
     dirty_ = false;
     return out;
 }
@@ -529,12 +531,12 @@ Canvas Presenter::compose() {
         graphics_.clear();
     } else {
         const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
-        const double t = std::max(0.0, t_now - slide_start_);
+        const double t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
         int w = 0;
         int h = 0;
         slide_size(index_, w, h);
         RenderOutput cur = render_slide(*deck_, index_, w, h, step_, t, stage_3d_);
-        busy = cur.live;
+        busy = cur.live && !deck_->still;
         frame = std::move(cur.frame);
         graphics_ = std::move(cur.graphics);
 

@@ -15,6 +15,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <set>
@@ -22,6 +24,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <zlib.h>
 
 namespace {
 
@@ -41,6 +45,7 @@ struct Options {
     int resize_w = 0;         // --resize: resize the window to this when the keys are sent (testing)
     int resize_h = 0;
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
+    std::string export_dir;  // --export: save every slide, fully built, as DIR/slide-NN.png, then exit
 };
 
 struct App {
@@ -53,6 +58,7 @@ struct App {
     ts::proto::ViewSize sent_view;
     bool drawing_allowed = false;  // the renderer is ready, and drawing from callbacks is safe
     double last_frame_at = -1.0;   // when a frame was last swapped
+    double last_applied_at = -1.0; // when a batch of messages from the server was last applied
     bool vsync = true;             // swap interval 1 (off while the window is being resized)
     bool relayout_pending = false;  // a new size was sent; the server's new layout has not come yet
     bool view_sent = false;
@@ -95,6 +101,8 @@ void print_usage() {
         "      --resize WxH       resize the window when the keys are sent (testing)\n"
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
+        "      --export DIR       save every slide, fully built, as DIR/slide-01.png ..., then exit\n"
+        "                         (with a server started with --still, nothing moves)\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
         "  -h, --help             show this help\n"
         "\n"
@@ -149,6 +157,8 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.then_keys = argv[++i];
         } else if (a == "--screenshot" && has_value) {
             o.screenshot = argv[++i];
+        } else if (a == "--export" && has_value) {
+            o.export_dir = argv[++i];
         } else if (a == "--after" && has_value) {
             const std::string_view v = argv[++i];
             if (std::from_chars(v.data(), v.data() + v.size(), o.shot_after).ec != std::errc{} || o.shot_after < 0.0) {
@@ -533,8 +543,68 @@ bool write_ppm(const std::string& path, int w, int h, const std::vector<std::uin
     return static_cast<bool>(out);
 }
 
+// PNG: 8-bit RGB, rows from the bottom-up GL read flipped. zlib does the compression and CRCs.
+void put_u32(std::string& out, std::uint32_t v) {
+    out.push_back(static_cast<char>((v >> 24) & 0xFF));
+    out.push_back(static_cast<char>((v >> 16) & 0xFF));
+    out.push_back(static_cast<char>((v >> 8) & 0xFF));
+    out.push_back(static_cast<char>(v & 0xFF));
+}
+
+void put_chunk(std::string& out, const char* type, const std::string& data) {
+    put_u32(out, static_cast<std::uint32_t>(data.size()));
+    const std::string body = std::string(type, 4) + data;
+    out += body;
+    put_u32(out, static_cast<std::uint32_t>(
+                     crc32(0L, reinterpret_cast<const Bytef*>(body.data()), static_cast<uInt>(body.size()))));
+}
+
+bool write_png(const std::string& path, int w, int h, const std::vector<std::uint8_t>& rgb) {
+    const std::size_t row = static_cast<std::size_t>(w) * 3;
+    std::vector<std::uint8_t> raw;
+    raw.reserve((row + 1) * static_cast<std::size_t>(h));
+    for (int y = h - 1; y >= 0; --y) {
+        raw.push_back(0);  // filter: none
+        const std::uint8_t* src = rgb.data() + static_cast<std::size_t>(y) * row;
+        raw.insert(raw.end(), src, src + row);
+    }
+    uLongf packed_size = compressBound(static_cast<uLong>(raw.size()));
+    std::vector<std::uint8_t> packed(packed_size);
+    if (compress2(packed.data(), &packed_size, raw.data(), static_cast<uLong>(raw.size()), 6) != Z_OK) {
+        return false;
+    }
+    std::string png("\x89PNG\r\n\x1a\n", 8);
+    std::string ihdr;
+    put_u32(ihdr, static_cast<std::uint32_t>(w));
+    put_u32(ihdr, static_cast<std::uint32_t>(h));
+    ihdr += std::string("\x08\x02\x00\x00\x00", 5);  // 8 bits, RGB, deflate, no filter, no interlace
+    put_chunk(png, "IHDR", ihdr);
+    put_chunk(png, "IDAT", std::string(reinterpret_cast<const char*>(packed.data()), packed_size));
+    put_chunk(png, "IEND", std::string());
+    std::ofstream out(path, std::ios::binary);
+    out.write(png.data(), static_cast<std::streamsize>(png.size()));
+    return static_cast<bool>(out);
+}
+
+// The number of slides: every slide has a track on the stage.
+int slide_count(const App& app) {
+    int n = 0;
+    for (const auto& [id, track] : app.tracks) {
+        n += (id != ts::proto::kHudLayer && id != ts::proto::kCameraTrack) ? 1 : 0;
+    }
+    return n;
+}
+
 int run(App& app) {
     const Options& o = app.options;
+    if (!o.export_dir.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(o.export_dir, ec);
+        if (!std::filesystem::is_directory(o.export_dir, ec)) {
+            std::println(stderr, "cannot create {}", o.export_dir);
+            return 1;
+        }
+    }
     if (glfwInit() == GLFW_FALSE) {
         std::println(stderr, "cannot initialise GLFW");
         return 1;
@@ -600,6 +670,10 @@ int run(App& app) {
 
     double keys_sent_at = -1.0;
     double then_sent_at = -1.0;
+    const bool exporting = !o.export_dir.empty();
+    int export_index = -1;  // the slide being exported; -1: not started
+    double export_key_at = -1.0;
+
     double shot_base = -1.0;
     double stats_since = app.now();
     int stats_frames = 0;
@@ -638,6 +712,7 @@ int run(App& app) {
             app.redraw = true;
         }
         if (ready > 0) {
+            app.last_applied_at = app.now();
             batch.erase(batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(ready));
             batch_since = batch.empty() ? -1.0 : app.now();
         }
@@ -680,6 +755,18 @@ int run(App& app) {
                 break;
             }
         }
+        // --export: PgUp shows the first slide fully built, PgDn each next one; a slide is saved
+        // once its updates have all arrived and nothing moves.
+        bool export_now = false;
+        if (exporting) {
+            app.redraw = true;
+            if (export_index < 0 && app.got_layer && t > 0.5) {
+                send_key(app, ts::KeyCode::PageUp);
+                export_index = 0;
+                export_key_at = t;
+            }
+            export_now = export_index >= 0 && !moving && t - export_key_at > 0.4 && t - app.last_applied_at > 0.3;
+        }
         if (app.redraw || moving || app.renderer.needs_animation(t)) {
             int fw = 0;
             int fh = 0;
@@ -687,6 +774,25 @@ int run(App& app) {
                 if (!o.screenshot.empty() && shot_base < 0.0 && app.got_layer && ((o.keys.empty() && o.resize_w == 0) || keys_sent_at >= 0.0) &&
                     (o.then_keys.empty() || then_sent_at >= 0.0)) {
                     shot_base = t;  // the first slide is in (and the keys were sent)
+                }
+                if (export_now) {
+                    std::vector<std::uint8_t> rgb;
+                    app.renderer.read_pixels(fw, fh, rgb);
+                    const int count = slide_count(app);
+                    const std::string file = std::format("{}/slide-{:0{}}.png", o.export_dir, export_index + 1,
+                                                         count >= 100 ? 3 : 2);
+                    if (!write_png(file, fw, fh, rgb)) {
+                        std::println(stderr, "cannot write {}", file);
+                        code = 1;
+                        break;
+                    }
+                    if (export_index + 1 >= count) {
+                        std::println("exported {} slide(s) to {}", count, o.export_dir);
+                        break;
+                    }
+                    send_key(app, ts::KeyCode::PageDown);
+                    ++export_index;
+                    export_key_at = app.now();
                 }
                 if (shot_base >= 0.0 && t >= shot_base + o.shot_after) {
                     std::vector<std::uint8_t> rgb;
@@ -730,9 +836,9 @@ int run(App& app) {
             glfwSwapInterval(app.vsync ? 1 : 0);
         }
 
-        if (moving || app.renderer.needs_animation(t) || !o.screenshot.empty()) {
+        if (moving || app.renderer.needs_animation(t) || !o.screenshot.empty() || exporting) {
             glfwPollEvents();  // swap interval paces the loop
-            if (!o.screenshot.empty() && !moving) {
+            if ((!o.screenshot.empty() || exporting) && !moving) {
                 glfwWaitEventsTimeout(0.01);
                 app.redraw = true;
             }

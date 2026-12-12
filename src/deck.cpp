@@ -1769,6 +1769,43 @@ void load_deck_themes(Deck& deck, const std::string& base_dir) {
     }
 }
 
+namespace {
+
+void make_settings_still(SlideSettings& s) {
+    s.transition = "none";
+    s.animation = "none";
+    s.auto_step = 0.0;
+    s.pulse_amount = 0.0;
+    s.effect_speed = 0.0;
+    s.fx_params[static_cast<std::size_t>(backdrop_slot(0))] = 0.0f;  // background speed
+    s.fx_params[static_cast<std::size_t>(backdrop_slot(4))] = 0.0f;  // stars.clouds
+}
+
+}  // namespace
+
+void make_still(Deck& deck) {
+    deck.still = true;
+    make_settings_still(deck.defaults);
+    for (Slide& slide : deck.slides) {
+        make_settings_still(slide.settings);
+        for (EffectSection& section : slide.effect_sections) {
+            section.speed = 0.0;
+        }
+        std::vector<Block> blocks;
+        for (Block& b : slide.blocks) {
+            if (b.kind == BlockKind::Crawl) {
+                continue;  // the crawl's settings: its content stays, as ordinary blocks
+            }
+            b.crawl = false;
+            if (b.kind == BlockKind::Marquee) {
+                b.speed = 0.0;
+            }
+            blocks.push_back(std::move(b));
+        }
+        slide.blocks = std::move(blocks);
+    }
+}
+
 void load_deck_images(Deck& deck, const std::string& base_dir) {
     ImageMap loaded;
     for (Slide& slide : deck.slides) {
