@@ -3,12 +3,12 @@
 #include "effect_params.hpp"
 #include "effects.hpp"
 #include "log.hpp"
+#include "parse.hpp"
 #include "slide_style.hpp"
 #include "server.hpp"
 
 #include <atomic>
 #include <cerrno>
-#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -80,11 +80,6 @@ void print_usage() {
         mds::content_effect_names(), mds::effect_param_names());
 }
 
-bool parse_int(std::string_view s, int& out) {
-    const std::from_chars_result r = std::from_chars(s.data(), s.data() + s.size(), out);
-    return r.ec == std::errc{} && r.ptr == s.data() + s.size();
-}
-
 bool parse_args(int argc, char** argv, Options& o) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
@@ -103,11 +98,11 @@ bool parse_args(int argc, char** argv, Options& o) {
         } else if ((a == "-b" || a == "--bind") && has_value) {
             o.server.bind_address = argv[++i];
         } else if ((a == "-m" || a == "--max-clients") && has_value) {
-            if (!parse_int(argv[++i], o.server.max_clients) || o.server.max_clients < 1) {
+            if (!mds::parse_number_in(std::string_view(argv[++i]), 1, 100000, o.server.max_clients)) {
                 return false;
             }
         } else if ((a == "-f" || a == "--fps") && has_value) {
-            if (!parse_int(argv[++i], o.server.fps) || o.server.fps < 1 || o.server.fps > 120) {
+            if (!mds::parse_number_in(std::string_view(argv[++i]), 1, 120, o.server.fps)) {
                 return false;
             }
         } else if (a == "-l" || a == "--local") {

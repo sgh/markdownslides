@@ -170,6 +170,7 @@ void main() {
 // back into the shape's rest space with the pose the server computed, and tests the shape.
 constexpr const char* kShapeFs = R"(#version 330 core
 uniform vec2 u_layer;     // layer size in pixels
+uniform vec2 u_res;       // target pixels per layer pixel (below 1 when the slide is drawn small)
 uniform vec3 u_map;       // scene -> layer pixels: origin x, origin y (from top), pixels per unit
 uniform int u_kind;
 uniform vec4 u_color;
@@ -307,12 +308,13 @@ vec4 shade(vec2 q) {
 }
 
 void main() {
-    // Pixel position from the top-left of the layer, then into scene units.
-    vec2 pix = vec2(gl_FragCoord.x, u_layer.y - gl_FragCoord.y) - vec2(0.5);
+    // The target pixel's corner from the top-left, samples inside it, then each into layer
+    // pixels and scene units.
+    vec2 pix = vec2(gl_FragCoord.x, u_layer.y * u_res.y - gl_FragCoord.y) - vec2(0.5);
     vec4 acc = vec4(0.0);  // premultiplied
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
-            vec2 w = (pix + (vec2(i, j) + 0.5) / 4.0 - u_map.xy) / u_map.z;
+            vec2 w = ((pix + (vec2(i, j) + 0.5) / 4.0) / u_res - u_map.xy) / u_map.z;
             if (w.x < u_clip.x || w.x >= u_clip.z || w.y < u_clip.y || w.y >= u_clip.w) continue;
             // Undo the translation, the rotation about the pivot, then the scaling about the anchor.
             vec2 q0 = w - u_pose0.xy - u_pose1.xy;
@@ -2244,7 +2246,12 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(shape_program_);
         const GLuint p = shape_program_;
+        // The target's size against the layer's, per axis (render_layer rounds it to pixels).
+        const float res_x = std::round(width * render_scale_) / width;
+        const float res_y = std::round(height * render_scale_) / height;
+        const float margin = 1.0f / std::min(res_x, res_y);  // one target pixel, in layer pixels
         glUniform2f(loc(p, "u_layer"), width, height);
+        glUniform2f(loc(p, "u_res"), res_x, res_y);
         glUniform3f(loc(p, "u_map"), fx, fy, k);
         glUniform1i(loc(p, "u_bitmap"), 0);
         for (const mds::proto::ShapeInstance& s : g.shapes) {
@@ -2256,8 +2263,8 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             if (x1 <= x0 || y1 <= y0) {
                 continue;
             }
-            glUniform4f(loc(p, "u_rect"), fx + x0 * k - 1.0f, fy + y0 * k - 1.0f, (x1 - x0) * k + 2.0f,
-                        (y1 - y0) * k + 2.0f);
+            glUniform4f(loc(p, "u_rect"), fx + x0 * k - margin, fy + y0 * k - margin, (x1 - x0) * k + 2.0f * margin,
+                        (y1 - y0) * k + 2.0f * margin);
             glUniform1i(loc(p, "u_kind"), s.kind);
             glUniform4f(loc(p, "u_color"), static_cast<float>(s.color & 0xFF) / 255.0f,
                         static_cast<float>((s.color >> 8) & 0xFF) / 255.0f,

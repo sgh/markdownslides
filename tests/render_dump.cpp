@@ -9,10 +9,10 @@
 
 #include "deck.hpp"
 #include "fonts.hpp"
+#include "parse.hpp"
 #include "rich.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
 #include <print>
@@ -21,11 +21,6 @@
 #include <vector>
 
 namespace {
-
-bool parse_int(std::string_view s, int& out) {
-    const std::from_chars_result r = std::from_chars(s.data(), s.data() + s.size(), out);
-    return r.ec == std::errc{} && r.ptr == s.data() + s.size();
-}
 
 int usage() {
     std::println(stderr, "usage: render_dump N DECK [--size WxH] [--at SECONDS] [--still] [--text] [--colors]");
@@ -65,16 +60,11 @@ int main(int argc, char** argv) {
         const std::string_view a = argv[i];
         const bool has_value = i + 1 < argc;
         if (a == "--size" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::size_t x = v.find('x');
-            if (x == std::string_view::npos || !parse_int(v.substr(0, x), width) || !parse_int(v.substr(x + 1), height) ||
-                width < 100 || height < 100) {
+            if (!mds::parse_size(argv[++i], 100, 100, width, height)) {
                 return usage();
             }
         } else if (a == "--at" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::from_chars_result r = std::from_chars(v.data(), v.data() + v.size(), at);
-            if (r.ec != std::errc{} || r.ptr != v.data() + v.size() || at < 0.0) {
+            if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, at)) {
                 return usage();
             }
         } else if (a == "--still") {
@@ -83,7 +73,7 @@ int main(int argc, char** argv) {
             text = true;
         } else if (a == "--colors") {
             colors = true;
-        } else if (slide == 0 && parse_int(a, slide)) {
+        } else if (slide == 0 && mds::parse_number(a, slide)) {
             if (slide < 1) {
                 return usage();
             }

@@ -1,6 +1,7 @@
 #include "deck.hpp"
 
 #include "effects.hpp"
+#include "parse.hpp"
 #include "slide_style.hpp"
 
 #include <algorithm>
@@ -78,18 +79,6 @@ bool parse_bool_value(std::string_view v, bool& out) {
         return true;
     }
     return false;
-}
-
-bool parse_double_value(std::string_view v, double& out) {
-    double d = 0.0;
-    const char* first = v.data();
-    const char* last = v.data() + v.size();
-    const std::from_chars_result r = std::from_chars(first, last, d);
-    if (r.ec != std::errc{} || r.ptr != last) {
-        return false;
-    }
-    out = d;
-    return true;
 }
 
 std::vector<std::u32string> split_lines(std::string_view source) {
@@ -268,7 +257,7 @@ bool parse_binding(const std::string& raw, KeyBinding& out) {
     double d = 0.0;
     if (!step.empty() && (step.front() == '*' || step.front() == 'x')) {
         out.op = BindOp::Multiply;
-        if (!parse_double_value(step.substr(1), d) || d <= 1.0) {
+        if (!parse_number(step.substr(1), d) || d <= 1.0) {
             return false;
         }
     } else {
@@ -276,7 +265,7 @@ bool parse_binding(const std::string& raw, KeyBinding& out) {
         if (!step.empty() && step.front() == '+') {
             step.remove_prefix(1);
         }
-        if (!parse_double_value(step, d) || d <= 0.0) {
+        if (!parse_number(step, d) || d <= 0.0) {
             return false;
         }
     }
@@ -305,7 +294,7 @@ bool parse_vector_value(std::string_view v, std::array<double, 3>& out) {
         while (!part.empty() && part.back() == ' ') {
             part.remove_suffix(1);
         }
-        if (n >= 3 || !parse_double_value(part, r[static_cast<std::size_t>(n)])) {
+        if (n >= 3 || !parse_number(part, r[static_cast<std::size_t>(n)])) {
             return false;
         }
         ++n;
@@ -321,176 +310,242 @@ bool parse_vector_value(std::string_view v, std::array<double, 3>& out) {
     return true;
 }
 
-SettingResult apply_setting(SlideSettings& s, const std::string& key, const std::string& raw_value) {
-    const std::string value = ascii_lower(raw_value);
+// "background: COLOUR", or "background: EFFECT [COLOUR...] [speed=S] [scale=S] [intensity=I]"
+SettingResult apply_background(SlideSettings& s, std::string_view value) {
     double d = 0.0;
-    bool b = false;
-    if (key == "transition") {
-        if (!is_transition_name(value)) {
+    std::vector<std::string_view> words;
+    std::string_view rest = value;
+    while (!rest.empty()) {
+        const std::size_t sp = rest.find_first_of(" \t,");
+        if (sp != 0) {
+            words.push_back(rest.substr(0, sp));
+        }
+        if (sp == std::string_view::npos) {
+            break;
+        }
+        rest.remove_prefix(sp + 1);
+    }
+    if (words.empty()) {
+        return SettingResult::Invalid;
+    }
+    if (!is_backdrop_name(words[0])) {
+        Color c = kDefaultColor;
+        if (words.size() != 1 || (words[0] != "default" && !color_by_name(words[0], c))) {
             return SettingResult::Invalid;
         }
-        s.transition = value;
+        s.background = c;
+        s.backdrop.clear();
+        return SettingResult::Applied;
+    }
+    SlideSettings r = s;
+    r.backdrop = std::string(words[0]);
+    r.backdrop_colors = {kUnsetColor, kUnsetColor, kUnsetColor};
+    const int bidx = backdrop_index(words[0]);
+    const EffectParam* defs = backdrop_params(bidx);
+    const EffectParams fresh = default_effect_params(bidx);
+    for (int k = 0; k < kBackdropParamCount; ++k) {
+        r.fx_params[static_cast<std::size_t>(backdrop_slot(k))] = fresh[static_cast<std::size_t>(backdrop_slot(k))];
+    }
+    std::size_t colours = 0;
+    for (std::size_t i = 1; i < words.size(); ++i) {
+        const std::string_view w = words[i];
+        const std::size_t eq = w.find('=');
+        if (eq != std::string_view::npos) {
+            // speed=, scale=, intensity=, the background's own property (height= ...), or
+            // the same written in full: aurora.height=, background.speed=
+            const std::string_view name = w.substr(0, eq);
+            if (!parse_number(w.substr(eq + 1), d)) {
+                return SettingResult::Invalid;
+            }
+            int k = -1;
+            if (name.find('.') != std::string_view::npos) {
+                ParamRef ref;
+                if (parse_param_ref(name, ref) && !ref.crawl && ref.backdrop && (ref.effect == 0 || ref.effect == bidx)) {
+                    k = ref.k;
+                }
+            } else {
+                k = effect_param_index(defs, name);
+            }
+            if (!set_effect_param(r.fx_params, 0, defs, k, d)) {
+                return SettingResult::Invalid;
+            }
+            continue;
+        }
+        Color c = kDefaultColor;
+        if (colours >= 3 || !color_by_name(w, c)) {
+            return SettingResult::Invalid;
+        }
+        r.backdrop_colors[colours++] = c;
+    }
+    if (r.backdrop_colors[0] != kUnsetColor) {
+        r.background = r.backdrop_colors[0];
+    }
+    s = r;
+    return SettingResult::Applied;
+}
+
+// "effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V...]", or "none"
+SettingResult apply_effects(SlideSettings& s, std::string_view value) {
+    double d = 0.0;
+    SlideSettings r = s;
+    r.effects = 0;
+    r.effect_intensity = 1.0;
+    r.effect_speed = 1.0;
+    const EffectParams fresh = default_effect_params(0);
+    for (std::size_t slot = kParamsPerEffect; slot < static_cast<std::size_t>(kContentSlotsEnd); ++slot) {
+        r.fx_params[slot] = fresh[slot];
+    }
+    std::string_view rest = value;
+    while (!rest.empty()) {
+        const std::size_t sp = rest.find_first_of(" \t,+");
+        const std::string_view w = rest.substr(0, sp);
+        rest = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
+        if (w.empty() || w == "none") {
+            continue;
+        }
+        const std::size_t eq = w.find('=');
+        if (eq != std::string_view::npos) {
+            const std::string_view k = w.substr(0, eq);
+            if (!parse_number(w.substr(eq + 1), d)) {
+                return SettingResult::Invalid;
+            }
+            ParamRef ref;
+            if (k == "intensity" && d >= 0.0 && d <= 4.0) {
+                r.effect_intensity = d;
+            } else if (k == "speed" && d >= -20.0 && d <= 20.0) {  // < 0: runs backwards
+                r.effect_speed = d;
+            } else if (!parse_param_ref(k, ref) || ref.backdrop || ref.crawl ||
+                       !set_effect_param(r.fx_params, ref.effect, content_effect_params(ref.effect), ref.k, d)) {
+                return SettingResult::Invalid;  // glow.radius=1.5 sets one property
+            }
+            continue;
+        }
+        const int idx = content_effect_index(w);
+        if (idx == 0) {
+            return SettingResult::Invalid;
+        }
+        r.effects = static_cast<std::uint16_t>(r.effects | (1u << (idx - 1)));
+    }
+    s = r;
+    return SettingResult::Applied;
+}
+
+constexpr Named<Align> kAligns[] = {
+    {"block", Align::Block}, {"center", Align::Center}, {"centre", Align::Center}, {"left", Align::Left}};
+constexpr Named<VAlign> kVAligns[] = {
+    {"middle", VAlign::Middle}, {"center", VAlign::Middle}, {"centre", VAlign::Middle}, {"top", VAlign::Top}};
+
+SettingResult result(bool ok) {
+    return ok ? SettingResult::Applied : SettingResult::Invalid;
+}
+
+// "pulse: PERIOD [AMOUNT]"
+bool parse_pulse(std::string_view value, SlideSettings& s) {
+    const std::size_t sp = value.find(' ');
+    double period = 0.0;
+    double amount = s.pulse_amount;
+    if (!parse_number_in(value.substr(0, sp), 0.1, 30.0, period)) {
+        return false;
+    }
+    if (sp != std::string_view::npos) {
+        std::string_view rest = value.substr(sp + 1);
+        while (!rest.empty() && rest.front() == ' ') {
+            rest.remove_prefix(1);
+        }
+        if (!parse_number_in(rest, 0.0, 5.0, amount)) {
+            return false;
+        }
+    }
+    s.pulse_period = period;
+    s.pulse_amount = amount;
+    return true;
+}
+
+// "auto-step: SECONDS" (0: off), "auto-step: true" (half a second), or "false". A number is read
+// as seconds first: "1" is a second, not "true".
+bool parse_auto_step(std::string_view value, double& out) {
+    double d = 0.0;
+    bool b = false;
+    if (parse_number(value, d)) {
+        if (d != 0.0 && (d < 0.1 || d > 60.0)) {
+            return false;
+        }
+        out = d;
+        return true;
+    }
+    if (!parse_bool_value(value, b)) {
+        return false;
+    }
+    out = b ? kDefaultAutoStep : 0.0;
+    return true;
+}
+
+// "font-size: 2", "0.75" or "150%"
+bool parse_font_scale(std::string_view v, double& out) {
+    double scale = 1.0;
+    const bool percent = v.ends_with('%');
+    if (percent) {
+        v.remove_suffix(1);
+    }
+    if (!parse_number(v, scale)) {
+        return false;
+    }
+    if (percent) {
+        scale /= 100.0;
+    }
+    if (scale < 0.5 || scale > 4.0) {
+        return false;
+    }
+    out = scale;
+    return true;
+}
+
+bool parse_color_value(std::string_view value, Color& out) {
+    Color c = kDefaultColor;
+    if (value != "default" && !color_by_name(value, c)) {
+        return false;
+    }
+    out = c;
+    return true;
+}
+
+SettingResult apply_setting(SlideSettings& s, const std::string& key, const std::string& raw_value) {
+    const std::string value = ascii_lower(raw_value);
+    if (key == "transition" || key == "animation") {
+        if (!(key == "transition" ? is_transition_name(value) : is_animation_name(value))) {
+            return SettingResult::Invalid;
+        }
+        (key == "transition" ? s.transition : s.animation) = value;
         return SettingResult::Applied;
     }
     if (key == "transition-time" || key == "transition-duration") {
-        if (!parse_double_value(value, d) || d < 0.0 || d > 10.0) {
-            return SettingResult::Invalid;
-        }
-        s.transition_time = d;
-        s.transition_time_set = true;
-        return SettingResult::Applied;
-    }
-    if (key == "animation") {
-        if (!is_animation_name(value)) {
-            return SettingResult::Invalid;
-        }
-        s.animation = value;
-        return SettingResult::Applied;
-    }
-    if (key == "pulse") {
-        // "pulse: PERIOD [AMOUNT]"
-        const std::size_t sp = value.find(' ');
-        double period = 0.0;
-        double amount = s.pulse_amount;
-        if (!parse_double_value(std::string_view(value).substr(0, sp), period) || period < 0.1 || period > 30.0) {
-            return SettingResult::Invalid;
-        }
-        if (sp != std::string::npos) {
-            std::string_view rest = std::string_view(value).substr(sp + 1);
-            while (!rest.empty() && rest.front() == ' ') {
-                rest.remove_prefix(1);
-            }
-            if (!parse_double_value(rest, amount) || amount < 0.0 || amount > 5.0) {
-                return SettingResult::Invalid;
-            }
-        }
-        s.pulse_period = period;
-        s.pulse_amount = amount;
-        return SettingResult::Applied;
+        const bool ok = parse_number_in(value, 0.0, 10.0, s.transition_time);
+        s.transition_time_set = s.transition_time_set || ok;
+        return result(ok);
     }
     if (key == "animation-speed") {
-        if (!parse_double_value(value, d) || d <= 0.0 || d > 20.0) {
-            return SettingResult::Invalid;
-        }
-        s.animation_speed = d;
-        return SettingResult::Applied;
+        return result(parse_number_in(value, kAboveZero, 20.0, s.animation_speed));
+    }
+    if (key == "pulse") {
+        return result(parse_pulse(value, s));
     }
     if (key == "align") {
-        if (value == "block") {
-            s.align = Align::Block;
-        } else if (value == "center" || value == "centre") {
-            s.align = Align::Center;
-        } else if (value == "left") {
-            s.align = Align::Left;
-        } else {
-            return SettingResult::Invalid;
-        }
-        return SettingResult::Applied;
+        return result(lookup(kAligns, value, s.align));
     }
     if (key == "valign") {
-        if (value == "middle" || value == "center" || value == "centre") {
-            s.valign = VAlign::Middle;
-        } else if (value == "top") {
-            s.valign = VAlign::Top;
-        } else {
-            return SettingResult::Invalid;
-        }
-        return SettingResult::Applied;
+        return result(lookup(kVAligns, value, s.valign));
     }
     if (key == "footer" || key == "build") {
-        if (!parse_bool_value(value, b)) {
-            return SettingResult::Invalid;
-        }
-        (key == "footer" ? s.footer : s.build) = b;
-        return SettingResult::Applied;
+        return result(parse_bool_value(value, key == "footer" ? s.footer : s.build));
     }
     if (key == "auto-step") {
-        // "auto-step: SECONDS" (0: off), "auto-step: true" (half a second), or "false". A number
-        // is read as seconds first: "1" is a second, not "true".
-        if (parse_double_value(value, d)) {
-            if (d != 0.0 && (d < 0.1 || d > 60.0)) {
-                return SettingResult::Invalid;
-            }
-            s.auto_step = d;
-            return SettingResult::Applied;
-        }
-        if (!parse_bool_value(value, b)) {
-            return SettingResult::Invalid;
-        }
-        s.auto_step = b ? kDefaultAutoStep : 0.0;
-        return SettingResult::Applied;
+        return result(parse_auto_step(value, s.auto_step));
     }
     if (key == "background" || key == "bg") {
-        // "background: COLOUR", or "background: EFFECT [COLOUR...] [speed=S] [scale=S] [intensity=I]"
-        std::vector<std::string_view> words;
-        std::string_view rest = value;
-        while (!rest.empty()) {
-            const std::size_t sp = rest.find_first_of(" \t,");
-            if (sp != 0) {
-                words.push_back(rest.substr(0, sp));
-            }
-            if (sp == std::string_view::npos) {
-                break;
-            }
-            rest.remove_prefix(sp + 1);
-        }
-        if (words.empty()) {
-            return SettingResult::Invalid;
-        }
-        if (!is_backdrop_name(words[0])) {
-            Color c = kDefaultColor;
-            if (words.size() != 1 || (words[0] != "default" && !color_by_name(words[0], c))) {
-                return SettingResult::Invalid;
-            }
-            s.background = c;
-            s.backdrop.clear();
-            return SettingResult::Applied;
-        }
-        SlideSettings r = s;
-        r.backdrop = std::string(words[0]);
-        r.backdrop_colors = {kUnsetColor, kUnsetColor, kUnsetColor};
-        const int bidx = backdrop_index(words[0]);
-        const EffectParam* defs = backdrop_params(bidx);
-        const EffectParams fresh = default_effect_params(bidx);
-        for (int k = 0; k < kBackdropParamCount; ++k) {
-            r.fx_params[static_cast<std::size_t>(backdrop_slot(k))] = fresh[static_cast<std::size_t>(backdrop_slot(k))];
-        }
-        std::size_t colours = 0;
-        for (std::size_t i = 1; i < words.size(); ++i) {
-            const std::string_view w = words[i];
-            const std::size_t eq = w.find('=');
-            if (eq != std::string_view::npos) {
-                // speed=, scale=, intensity=, the background's own property (height= ...), or
-                // the same written in full: aurora.height=, background.speed=
-                const std::string_view name = w.substr(0, eq);
-                if (!parse_double_value(w.substr(eq + 1), d)) {
-                    return SettingResult::Invalid;
-                }
-                int k = -1;
-                if (name.find('.') != std::string_view::npos) {
-                    ParamRef ref;
-                    if (parse_param_ref(name, ref) && !ref.crawl && ref.backdrop && (ref.effect == 0 || ref.effect == bidx)) {
-                        k = ref.k;
-                    }
-                } else {
-                    k = effect_param_index(defs, name);
-                }
-                if (!set_effect_param(r.fx_params, 0, defs, k, d)) {
-                    return SettingResult::Invalid;
-                }
-                continue;
-            }
-            Color c = kDefaultColor;
-            if (colours >= 3 || !color_by_name(w, c)) {
-                return SettingResult::Invalid;
-            }
-            r.backdrop_colors[colours++] = c;
-        }
-        if (r.backdrop_colors[0] != kUnsetColor) {
-            r.background = r.backdrop_colors[0];
-        }
-        s = r;
-        return SettingResult::Applied;
+        return apply_background(s, value);
+    }
+    if (key == "effect" || key == "effects") {
+        return apply_effects(s, value);
     }
     if (key == "bind") {
         KeyBinding binding;
@@ -500,94 +555,22 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         s.bindings.push_back(binding);
         return SettingResult::Applied;
     }
-    if (key == "effect" || key == "effects") {
-        // "effect: NAME [NAME...] [intensity=I] [speed=S]", or "none"
-        SlideSettings r = s;
-        r.effects = 0;
-        r.effect_intensity = 1.0;
-        r.effect_speed = 1.0;
-        const EffectParams fresh = default_effect_params(0);
-        for (std::size_t slot = kParamsPerEffect; slot < static_cast<std::size_t>(kContentSlotsEnd); ++slot) {
-            r.fx_params[slot] = fresh[slot];
-        }
-        std::string_view rest = value;
-        while (!rest.empty()) {
-            const std::size_t sp = rest.find_first_of(" \t,+");
-            const std::string_view w = rest.substr(0, sp);
-            rest = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
-            if (w.empty() || w == "none") {
-                continue;
-            }
-            const std::size_t eq = w.find('=');
-            if (eq != std::string_view::npos) {
-                const std::string_view k = w.substr(0, eq);
-                if (!parse_double_value(w.substr(eq + 1), d)) {
-                    return SettingResult::Invalid;
-                }
-                ParamRef ref;
-                if (k == "intensity" && d >= 0.0 && d <= 4.0) {
-                    r.effect_intensity = d;
-                } else if (k == "speed" && d >= -20.0 && d <= 20.0) {  // < 0: runs backwards
-                    r.effect_speed = d;
-                } else if (!parse_param_ref(k, ref) || ref.backdrop || ref.crawl ||
-                           !set_effect_param(r.fx_params, ref.effect, content_effect_params(ref.effect), ref.k, d)) {
-                    return SettingResult::Invalid;  // glow.radius=1.5 sets one property
-                }
-                continue;
-            }
-            const int idx = content_effect_index(w);
-            if (idx == 0) {
-                return SettingResult::Invalid;
-            }
-            r.effects = static_cast<std::uint16_t>(r.effects | (1u << (idx - 1)));
-        }
-        s = r;
-        return SettingResult::Applied;
+    if (key == "foreground" || key == "fg") {
+        return result(parse_color_value(value, s.foreground));
     }
-    if (key == "foreground" || key == "fg" || key == "accent") {
-        Color c = kDefaultColor;
-        if (value != "default" && !color_by_name(value, c)) {
-            return SettingResult::Invalid;
-        }
-        if (key == "foreground" || key == "fg") {
-            s.foreground = c;
-        } else if (key == "accent") {
-            s.accent = c;
-        } else {
-            s.background = c;
-        }
-        return SettingResult::Applied;
+    if (key == "accent") {
+        return result(parse_color_value(value, s.accent));
     }
     if (key == "font-size" || key == "text-size") {
-        std::string_view v = value;
-        double scale = 1.0;
-        if (v.ends_with('%')) {
-            v.remove_suffix(1);
-            if (!parse_double_value(v, scale)) {
-                return SettingResult::Invalid;
-            }
-            scale /= 100.0;
-        } else if (!parse_double_value(v, scale)) {
-            return SettingResult::Invalid;
-        }
-        if (scale < 0.5 || scale > 4.0) {
-            return SettingResult::Invalid;
-        }
-        s.font_size = scale;
-        return SettingResult::Applied;
+        return result(parse_font_scale(value, s.font_size));
     }
-    if (key == "position" || key == "rotation") {
-        std::array<double, 3> v{};
-        if (!parse_vector_value(value, v)) {
-            return SettingResult::Invalid;
-        }
-        if (key == "position") {
-            s.position = v;
-            s.has_position = true;
-        } else {
-            s.rotation = v;
-        }
-        return SettingResult::Applied;
+    if (key == "position") {
+        const bool ok = parse_vector_value(value, s.position);
+        s.has_position = s.has_position || ok;
+        return result(ok);
+    }
+    if (key == "rotation") {
+        return result(parse_vector_value(value, s.rotation));
     }
     if (key == "theme") {
         // Any name: built-in or a theme file, found when the deck is loaded (load_deck_themes).
@@ -942,27 +925,17 @@ void BodyParser::apply_param(Block& block, std::string_view kind, std::u32string
     }
     const std::string key = narrow_lower(token.substr(0, eq));
     const std::string value = narrow_lower(token.substr(eq + 1));
-    double d = 0.0;
     bool ok = true;
     if (key == "color" || key == "colour") {
         ok = color_by_name(value, block.color);
     } else if (key == "fps") {
-        ok = parse_double_value(value, d) && d > 0.0 && d <= 60.0;
-        if (ok) {
-            block.fps = d;
-        }
+        ok = parse_number_in(value, kAboveZero, 60.0, block.fps);
     } else if (key == "speed") {
-        ok = parse_double_value(value, d) && d > 0.0 && d <= 500.0;
-        if (ok) {
-            block.speed = d;
-        }
+        ok = parse_number_in(value, kAboveZero, 500.0, block.speed);
     } else if (key == "loop") {
         ok = parse_bool_value(value, block.loop);
     } else if (key == "tilt" && block.kind == BlockKind::Crawl) {
-        ok = parse_double_value(value, d) && d >= 10.0 && d <= 80.0;
-        if (ok) {
-            block.tilt = d;
-        }
+        ok = parse_number_in(value, 10.0, 80.0, block.tilt);
     } else {
         warn(line_index, std::format("unknown parameter '{}' for ::: {}", key, kind));
         return;
@@ -979,8 +952,7 @@ bool parse_dimension(std::string_view text, Dimension& d) {
         text.remove_suffix(1);
     }
     int v = 0;
-    const std::from_chars_result r = std::from_chars(text.data(), text.data() + text.size(), v);
-    if (r.ec != std::errc{} || r.ptr != text.data() + text.size() || v <= 0 || (percent ? v > 100 : v > 1000)) {
+    if (!parse_number_in(text, 1, percent ? 100 : 1000, v)) {
         return false;
     }
     d.value = v;

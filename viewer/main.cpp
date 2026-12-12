@@ -8,11 +8,11 @@
 #include <GLFW/glfw3.h>
 
 #include "connection.hpp"
+#include "parse.hpp"
 #include "protocol.hpp"
 #include "renderer.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -124,18 +124,11 @@ bool parse_args(int argc, char** argv, Options& o) {
             print_usage();
             std::exit(0);
         } else if (a == "--font-size" && has_value) {
-            const std::string_view v = argv[++i];
-            if (std::from_chars(v.data(), v.data() + v.size(), o.font_size).ec != std::errc{} || o.font_size < 6 ||
-                o.font_size > 200) {
+            if (!mds::parse_number_in(argv[++i], 6, 200, o.font_size)) {
                 return false;
             }
         } else if (a == "--size" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::size_t x = v.find('x');
-            if (x == std::string_view::npos ||
-                std::from_chars(v.data(), v.data() + x, o.width).ec != std::errc{} ||
-                std::from_chars(v.data() + x + 1, v.data() + v.size(), o.height).ec != std::errc{} || o.width < 200 ||
-                o.height < 150) {
+            if (!mds::parse_size(argv[++i], 200, 150, o.width, o.height)) {
                 return false;
             }
         } else if (a == "-F" || a == "--fullscreen") {
@@ -143,17 +136,11 @@ bool parse_args(int argc, char** argv, Options& o) {
         } else if (a == "--stats") {
             o.stats = true;
         } else if (a == "--keys-delay" && has_value) {
-            const std::string_view v = argv[++i];
-            if (std::from_chars(v.data(), v.data() + v.size(), o.keys_delay).ec != std::errc{} || o.keys_delay < 0.0) {
+            if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, o.keys_delay)) {
                 return false;
             }
         } else if (a == "--resize" && has_value) {
-            const std::string_view v = argv[++i];
-            const std::size_t x = v.find('x');
-            if (x == std::string_view::npos ||
-                std::from_chars(v.data(), v.data() + x, o.resize_w).ec != std::errc{} ||
-                std::from_chars(v.data() + x + 1, v.data() + v.size(), o.resize_h).ec != std::errc{} ||
-                o.resize_w < 100 || o.resize_h < 100) {
+            if (!mds::parse_size(argv[++i], 100, 100, o.resize_w, o.resize_h)) {
                 return false;
             }
         } else if (a == "--keys" && has_value) {
@@ -165,8 +152,7 @@ bool parse_args(int argc, char** argv, Options& o) {
         } else if (a == "--export" && has_value) {
             o.export_dir = argv[++i];
         } else if (a == "--after" && has_value) {
-            const std::string_view v = argv[++i];
-            if (std::from_chars(v.data(), v.data() + v.size(), o.shot_after).ec != std::errc{} || o.shot_after < 0.0) {
+            if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, o.shot_after)) {
                 return false;
             }
         } else if (!a.empty() && a.front() != '-' && positional < 2) {

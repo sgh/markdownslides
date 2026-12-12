@@ -3,9 +3,9 @@
 #include "deck.hpp"
 #include "font.hpp"
 #include "hash.hpp"
+#include "parse.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
 #include <numbers>
@@ -64,23 +64,18 @@ std::vector<std::u32string> tokenize(std::u32string_view line) {
     return tokens;
 }
 
-bool parse_number(std::string_view s, double& out) {
+// A number for a scene: a leading '+' is allowed, and it must be within kMaxCoordinate.
+bool parse_coord(std::string_view s, double& out) {
     if (!s.empty() && s.front() == '+') {
         s.remove_prefix(1);
     }
-    double v = 0.0;
-    const std::from_chars_result r = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (r.ec != std::errc{} || r.ptr != s.data() + s.size() || !std::isfinite(v) || std::abs(v) > kMaxCoordinate) {
-        return false;
-    }
-    out = v;
-    return true;
+    return parse_number_in(s, -kMaxCoordinate, kMaxCoordinate, out);
 }
 
 bool parse_pair(std::string_view s, double& a, double& b) {
     const std::size_t comma = s.find(',');
-    return comma != std::string_view::npos && parse_number(s.substr(0, comma), a) &&
-           parse_number(s.substr(comma + 1), b);
+    return comma != std::string_view::npos && parse_coord(s.substr(0, comma), a) &&
+           parse_coord(s.substr(comma + 1), b);
 }
 
 bool parse_rgba(std::string_view s, Rgba& out) {
@@ -129,29 +124,76 @@ bool is_round(ShapeKind k) {
     return k == ShapeKind::Circle || k == ShapeKind::Wheel || k == ShapeKind::Gear;
 }
 
+// The plain numeric attributes of a scene element: the names it is written as (space-separated),
+// the field it sets and its range.
+struct NumberKey {
+    std::string_view names;
+    double SceneElement::* field;
+    double lo;
+    double hi;
+};
+
+constexpr double kAny = kMaxCoordinate;
+constexpr NumberKey kNumberKeys[] = {
+    {"x x1 cx", &SceneElement::x, -kAny, kAny},
+    {"y y1 cy", &SceneElement::y, -kAny, kAny},
+    {"x2", &SceneElement::x2, -kAny, kAny},
+    {"y2", &SceneElement::y2, -kAny, kAny},
+    {"w width", &SceneElement::w, kAboveZero, kAny},
+    {"h height", &SceneElement::h, kAboveZero, kAny},
+    {"r radius", &SceneElement::r, kAboveZero, kAny},
+    {"thickness rim stroke", &SceneElement::thickness, 0.0, kAny},
+    {"scale size", &SceneElement::scale, kAboveZero, kAny},
+    {"spacing", &SceneElement::spacing, kAboveZero, kAny},
+    {"mark", &SceneElement::mark, 0.0, kAny},
+    {"angle", &SceneElement::angle, -kAny, kAny},
+    {"rotate spin", &SceneElement::spin, -kAny, kAny},
+    {"bounce jump hop", &SceneElement::jump, 0.0, kAny},
+    {"squash", &SceneElement::squash, 0.0, 0.9},
+    {"pulse", &SceneElement::pulse, 0.0, 0.95},
+    {"orbit", &SceneElement::orbit, -kAny, kAny},
+    {"wave bob", &SceneElement::wave, -kAny, kAny},
+    {"shake", &SceneElement::shake, 0.0, kAny},
+    {"hue", &SceneElement::hue, -kAny, kAny},
+    {"phase", &SceneElement::phase, -kAny, kAny},
+    {"period duration", &SceneElement::period, kAboveZero, kAny},
+    {"delay", &SceneElement::delay, 0.0, kAny},
+};
+
+// Whether `key` is one of the space-separated `names`.
+bool names_contain(std::string_view names, std::string_view key) {
+    while (!names.empty()) {
+        const std::size_t sp = names.find(' ');
+        if (names.substr(0, sp) == key) {
+            return true;
+        }
+        names = sp == std::string_view::npos ? std::string_view{} : names.substr(sp + 1);
+    }
+    return false;
+}
+
+constexpr Named<MoveMode> kModes[] = {{"loop", MoveMode::Loop},       {"repeat", MoveMode::Loop},
+                                      {"bounce", MoveMode::Bounce},   {"pingpong", MoveMode::Bounce},
+                                      {"ping-pong", MoveMode::Bounce}, {"once", MoveMode::Once}};
+constexpr Named<Ease> kEases[] = {
+    {"linear", Ease::Linear}, {"smooth", Ease::Smooth},   {"in", Ease::In},         {"out", Ease::Out},
+    {"back", Ease::Back},     {"elastic", Ease::Elastic}, {"bounce", Ease::Bounce}, {"spring", Ease::Elastic},
+};
+
 // Returns false if the key is unknown; sets `valid` to false if the value is bad.
 bool apply_element_key(SceneElement& e, const std::string& key, const std::string& raw, bool& valid) {
     const std::string value = lower(raw);
     double d = 0.0;
     valid = true;
-    if (key == "x" || key == "x1" || key == "cx") {
-        valid = parse_number(value, e.x);
-    } else if (key == "y" || key == "y1" || key == "cy") {
-        valid = parse_number(value, e.y);
-    } else if (key == "x2") {
-        valid = parse_number(value, e.x2);
-    } else if (key == "y2") {
-        valid = parse_number(value, e.y2);
-    } else if (key == "w" || key == "width") {
-        valid = parse_number(value, e.w) && e.w > 0.0;
-    } else if (key == "h" || key == "height") {
-        valid = parse_number(value, e.h) && e.h > 0.0;
-    } else if (key == "r" || key == "radius") {
-        valid = parse_number(value, e.r) && e.r > 0.0;
-    } else if (key == "thickness" || key == "rim" || key == "stroke") {
-        valid = parse_number(value, e.thickness) && e.thickness >= 0.0;
-    } else if (key == "spokes" || key == "teeth") {
-        valid = parse_number(value, d) && d >= 0.0 && d <= 200.0;
+    for (const NumberKey& k : kNumberKeys) {
+        if (names_contain(k.names, key)) {
+            double& field = e.*k.field;
+            valid = parse_coord(value, field) && field >= k.lo && field <= k.hi;
+            return true;
+        }
+    }
+    if (key == "spokes" || key == "teeth") {
+        valid = parse_coord(value, d) && d >= 0.0 && d <= 200.0;
         e.count = static_cast<int>(d);
     } else if (key == "points") {
         valid = parse_points(value, e.points);
@@ -163,35 +205,21 @@ bool apply_element_key(SceneElement& e, const std::string& key, const std::strin
             }
         }
         valid = render_big_text(text, e.glyphs);
-    } else if (key == "scale" || key == "size") {
-        valid = parse_number(value, e.scale) && e.scale > 0.0;
     } else if (key == "src") {
         e.src = raw;
         valid = !raw.empty();
-    } else if (key == "spacing") {
-        valid = parse_number(value, e.spacing) && e.spacing > 0.0;
-    } else if (key == "mark") {
-        valid = parse_number(value, e.mark) && e.mark >= 0.0;
     } else if (key == "color" || key == "colour" || key == "fill") {
         valid = parse_rgba(value, e.color);
         e.has_color = valid;
     } else if (key == "color2" || key == "hub" || key == "marks" || key == "hole") {
         valid = parse_rgba(value, e.color2);
         e.has_color2 = valid;
-    } else if (key == "angle") {
-        valid = parse_number(value, e.angle);
-    } else if (key == "rotate" || key == "spin") {
-        valid = parse_number(value, e.spin);
     } else if (key == "rpm") {
-        valid = parse_number(value, d);
+        valid = parse_coord(value, d);
         e.spin = d * 6.0;
     } else if (key == "speed") {
-        valid = parse_number(value, d);
-        if (e.kind == ShapeKind::Belt) {
-            e.belt_speed = d;
-        } else {
-            e.surface_speed = d;
-        }
+        valid = parse_coord(value, d);
+        (e.kind == ShapeKind::Belt ? e.belt_speed : e.surface_speed) = d;
     } else if (key == "swing") {
         valid = parse_pair(value, e.swing_from, e.swing_to);
         e.swinging = valid;
@@ -207,56 +235,14 @@ bool apply_element_key(SceneElement& e, const std::string& key, const std::strin
         valid = parse_pair(value, e.target.x, e.target.y);
         e.has_target = valid;
     } else if (key == "mode") {
-        if (value == "loop" || value == "repeat") {
-            e.mode = MoveMode::Loop;
-        } else if (value == "bounce" || value == "pingpong" || value == "ping-pong") {
-            e.mode = MoveMode::Bounce;
-        } else if (value == "once") {
-            e.mode = MoveMode::Once;
-        } else {
-            valid = false;
-        }
+        valid = lookup(kModes, value, e.mode);
     } else if (key == "path") {
         valid = parse_points(value, e.path, 2);
     } else if (key == "ease" || key == "easing") {
-        struct EaseName {
-            std::string_view name;
-            Ease ease;
-        };
-        static constexpr EaseName kEases[] = {
-            {"linear", Ease::Linear}, {"smooth", Ease::Smooth},   {"in", Ease::In},         {"out", Ease::Out},
-            {"back", Ease::Back},     {"elastic", Ease::Elastic}, {"bounce", Ease::Bounce}, {"spring", Ease::Elastic},
-        };
-        valid = false;
-        for (const EaseName& n : kEases) {
-            if (n.name == value) {
-                e.ease = n.ease;
-                valid = true;
-            }
-        }
-    } else if (key == "bounce" || key == "jump" || key == "hop") {
-        valid = parse_number(value, e.jump) && e.jump >= 0.0;
-    } else if (key == "squash") {
-        valid = parse_number(value, e.squash) && e.squash >= 0.0 && e.squash <= 0.9;
-    } else if (key == "pulse") {
-        valid = parse_number(value, e.pulse) && e.pulse >= 0.0 && e.pulse <= 0.95;
-    } else if (key == "orbit") {
-        valid = parse_number(value, e.orbit);
-    } else if (key == "wave" || key == "bob") {
-        valid = parse_number(value, e.wave);
-    } else if (key == "shake") {
-        valid = parse_number(value, e.shake) && e.shake >= 0.0;
+        valid = lookup(kEases, value, e.ease);
     } else if (key == "fade" || key == "blink") {
-        valid = parse_number(value, e.fade_min) && e.fade_min >= 0.0 && e.fade_min < 1.0;
+        valid = parse_coord(value, e.fade_min) && e.fade_min >= 0.0 && e.fade_min < 1.0;
         e.fading = valid;
-    } else if (key == "hue") {
-        valid = parse_number(value, e.hue);
-    } else if (key == "phase") {
-        valid = parse_number(value, e.phase);
-    } else if (key == "period" || key == "duration") {
-        valid = parse_number(value, e.period) && e.period > 0.0;
-    } else if (key == "delay") {
-        valid = parse_number(value, e.delay) && e.delay >= 0.0;
     } else {
         return false;
     }
@@ -650,11 +636,11 @@ bool parse_scene_element(std::u32string_view line, SceneElement& e, std::vector<
 bool apply_scene_header(std::string_view key, std::string_view value, Scene& scene, bool& valid) {
     valid = true;
     if (key == "size") {
-        const std::size_t x = value.find('x');
         double w = 0.0;
         double h = 0.0;
-        valid = x != std::string_view::npos && parse_number(value.substr(0, x), w) &&
-                parse_number(value.substr(x + 1), h) && w >= 1.0 && h >= 1.0 && w <= 4000.0 && h <= 4000.0;
+        const std::size_t x = value.find('x');
+        valid = x != std::string_view::npos && parse_coord(value.substr(0, x), w) &&
+                parse_coord(value.substr(x + 1), h) && w >= 1.0 && h >= 1.0 && w <= 4000.0 && h <= 4000.0;
         if (valid) {
             scene.width = static_cast<int>(w);
             scene.height = static_cast<int>(h);
@@ -663,7 +649,7 @@ bool apply_scene_header(std::string_view key, std::string_view value, Scene& sce
     }
     if (key == "fps") {
         double fps = 0.0;
-        valid = parse_number(value, fps) && fps >= 1.0 && fps <= 60.0;
+        valid = parse_coord(value, fps) && fps >= 1.0 && fps <= 60.0;
         if (valid) {
             scene.fps = fps;
         }
