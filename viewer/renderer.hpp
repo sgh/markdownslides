@@ -88,10 +88,13 @@ private:
         };
         std::vector<FxClock> fx_clocks;
         double crawl_origin = -1.0; // viewer time the crawl started (it restarts when back in view)
+        double crawl_t = 0.0;       // the crawl's clock: seconds since it started, times crawl.speed
+        float crawl_rate = 1.0f;    // crawl.speed as shown (gliding towards the server's value)
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
         std::vector<ts::proto::GraphicItem> graphics;
         ts::proto::BackdropSpec backdrop;  // as the server last sent it
+        bool backdrop_set = false;         // ... if it has sent one
         // What is drawn: property values glide towards `backdrop` instead of jumping.
         ts::proto::BackdropSpec shown;
         bool shown_valid = false;

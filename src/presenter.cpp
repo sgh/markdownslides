@@ -300,8 +300,8 @@ bool Presenter::apply_binding(char32_t c) {
         if (b.ref.backdrop && (bidx == 0 || (b.ref.effect != 0 && b.ref.effect != bidx))) {
             continue;  // written for another background
         }
-        const int slot = b.ref.backdrop ? backdrop_slot(b.ref.k) : content_effect_slot(b.ref.effect, b.ref.k);
-        const EffectParam& def = b.ref.backdrop ? backdrop_params(bidx)[b.ref.k] : content_effect_params(b.ref.effect)[b.ref.k];
+        const int slot = param_slot(b.ref);
+        const EffectParam& def = param_def(b.ref, bidx);
         EffectParams params = effect_params(index_);
         float& v = params[static_cast<std::size_t>(slot)];
         switch (b.op) {
@@ -330,7 +330,7 @@ std::vector<std::u32string> Presenter::binding_help() const {
         if (b.ref.backdrop && (bidx == 0 || (b.ref.effect != 0 && b.ref.effect != bidx))) {
             continue;
         }
-        const int slot = b.ref.backdrop ? backdrop_slot(b.ref.k) : content_effect_slot(b.ref.effect, b.ref.k);
+        const int slot = param_slot(b.ref);
         const std::string step = b.op == BindOp::Add ? std::format("+{0:g} / -{0:g}", b.value)
                                                       : std::format("×{0:.3g} / ÷{0:.3g}", b.value);
         std::u32string line = {b.key, U' ', U'/', U' ', static_cast<char32_t>(b.key - U'a' + U'A')};

@@ -236,6 +236,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `hologram` | `tint` (1), `scanlines` (1), `flicker` (1), `wobble` (1) |
 | `glass` | `refraction` (1), `light` (1), `opacity` (1, how much of the content becomes glass), `tint` (0.12, of the content's own colour) |
 | `outline` | `width` (1), `brightness` (1), `fill` (0.55), `flicker` (1) |
+| `crawl` | `speed` (1, 0…10): how fast a `::: crawl` rises, times its `speed=`; 0 stops it. For key bindings: `bind: s crawl.speed *1.5` |
 
 Some properties also take negative values, where the sign means something:
 

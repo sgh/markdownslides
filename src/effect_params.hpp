@@ -7,6 +7,7 @@
 //   slots 0..3                  the slide's background: speed, scale, intensity, and one of its own
 //   slots 4 + 4 * (n - 1) + k   content effect n (content_effect_index(), 1-based), property k
 //   slot 36                     the background's second own property (most have none)
+//   slot 37                     crawl.speed: how fast a ::: crawl rises, times its speed=
 
 #include <array>
 #include <string>
@@ -19,7 +20,8 @@ inline constexpr int kBackdropCount = 8;
 inline constexpr int kContentEffectCount = 8;
 inline constexpr int kBackdropParamCount = kParamsPerEffect + 1;  // backgrounds have one more
 inline constexpr int kContentSlotsEnd = kParamsPerEffect * (1 + kContentEffectCount);
-inline constexpr int kParamSlots = kContentSlotsEnd + 1;
+inline constexpr int kCrawlSlot = kContentSlotsEnd + 1;
+inline constexpr int kParamSlots = kContentSlotsEnd + 2;
 
 using EffectParams = std::array<float, kParamSlots>;
 
@@ -54,8 +56,12 @@ struct ParamRef {
     bool backdrop = false;
     int effect = 0;  // 1-based backdrop or content effect index
     int k = 0;
+    bool crawl = false;  // crawl.speed (then the others are unused)
 };
 bool parse_param_ref(std::string_view text, ParamRef& out);
+// The slot a property is kept in, and its definition (`backdrop`: the slide's background).
+int param_slot(const ParamRef& ref);
+const EffectParam& param_def(const ParamRef& ref, int backdrop);
 // The property a slot holds, as "glow.radius" (the background's under its name, if any).
 std::string param_label(int slot, int backdrop);
 // Every property, for --help and error messages: "glow: strength radius pulse; ...".

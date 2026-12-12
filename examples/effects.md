@@ -176,6 +176,7 @@ background: stars #000000 speed=0.3
 transition: fade
 footer: false
 bind: c stars.clouds *1.5
+bind: s crawl.speed *1.5
 
 ::: crawl speed=1.2 color=gold loop=true
 # Episode GPU
@@ -191,6 +192,7 @@ A crawl is a `::: crawl` section around ordinary content: headings, paragraphs, 
 | `speed=` | lines per second             |
 | `tilt=`  | how far the plane leans back |
 | `loop=`  | starts over when it is gone  |
+| `s` / `S` | faster / slower (crawl.speed) |
 
 It starts when the slide comes into view, and starts over when you come back to it...
 :::

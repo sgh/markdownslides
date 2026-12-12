@@ -59,6 +59,9 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"flicker", 1.0f, 0.0f, 6.0f}},  // outline
 };
 
+// crawl.speed: a ::: crawl rises at its speed= times this (0 stops it).
+constexpr EffectParam kCrawlSpeed = {"speed", 1.0f, 0.0f, 10.0f};
+
 using BackdropTable = std::array<std::array<EffectParam, kBackdropParamCount>, kBackdropCount + 1>;
 
 constexpr BackdropTable make_backdrop_table() {
@@ -107,7 +110,22 @@ EffectParams default_effect_params(int backdrop) {
             p[static_cast<std::size_t>(content_effect_slot(e, k))] = c[k].def;
         }
     }
+    p[kCrawlSlot] = kCrawlSpeed.def;
     return p;
+}
+
+int param_slot(const ParamRef& ref) {
+    if (ref.crawl) {
+        return kCrawlSlot;
+    }
+    return ref.backdrop ? backdrop_slot(ref.k) : content_effect_slot(ref.effect, ref.k);
+}
+
+const EffectParam& param_def(const ParamRef& ref, int backdrop) {
+    if (ref.crawl) {
+        return kCrawlSpeed;
+    }
+    return ref.backdrop ? backdrop_params(backdrop)[ref.k] : content_effect_params(ref.effect)[ref.k];
 }
 
 bool parse_param_ref(std::string_view text, ParamRef& out) {
@@ -117,6 +135,14 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
     }
     const std::string_view owner = text.substr(0, dot);
     const std::string_view name = text.substr(dot + 1);
+    if (owner == "crawl") {
+        if (name != kCrawlSpeed.name) {
+            return false;
+        }
+        out = ParamRef{};
+        out.crawl = true;
+        return true;
+    }
     if (owner == "background" || owner == "bg") {
         // Shared properties only: the fourth differs between backgrounds.
         const int k = param_index(backdrop_params(0), kBackdropParamCount, name);
@@ -148,6 +174,9 @@ bool parse_param_ref(std::string_view text, ParamRef& out) {
 }
 
 std::string param_label(int slot, int backdrop) {
+    if (slot == kCrawlSlot) {
+        return std::format("crawl.{}", kCrawlSpeed.name);
+    }
     if (slot < kParamsPerEffect || slot >= kContentSlotsEnd) {
         const int k = slot < kParamsPerEffect ? slot : kParamsPerEffect + (slot - kContentSlotsEnd);
         const std::string owner = backdrop > 0 ? std::string(backdrop_name(backdrop)) : std::string("background");
@@ -176,6 +205,7 @@ std::string effect_param_names() {
             }
         }
     }
+    out += std::format("; crawl: {}", kCrawlSpeed.name);
     return out;
 }
 

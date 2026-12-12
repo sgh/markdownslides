@@ -336,6 +336,7 @@ in `background:`. Values outside the range make the setting invalid.
 | | `brightness` | 1 | −5…5 | brightness; below 0 a dark ink outline |
 | | `fill` | 0.55 | 0…1 | how much of the fill remains |
 | | `flicker` | 1 | 0…6 | neon flicker |
+| `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
 `telnetslides --help` also lists every property.
@@ -353,6 +354,7 @@ bind: w glow.radius *1.25          // w: ×1.25, W: ÷1.25
 bind: a glow.strength +0.25        // a: +0.25, A: −0.25
 bind: v background.speed *1.5      // background.* follows whichever background the slide has
 bind: c stars.clouds *1.5
+bind: s crawl.speed *1.5          // the ::: crawl rises faster (s) or slower (S)
 ```
 
 - The lowercase letter raises the property by STEP and the capital lowers it by the same step.
@@ -474,6 +476,8 @@ It is a period of slides...
   a dark or `stars` background.
 - *GPU viewer:* it runs at full frame rate. It starts when its slide comes into view and starts
   over when you come back. Terminals show the content flat.
+- To change its speed while presenting, bind a key to `crawl.speed` (a multiplier of `speed=`,
+  0–10; 0 stops it): `bind: s crawl.speed *1.5`. The change glides, without a jump.
 
 ---
 

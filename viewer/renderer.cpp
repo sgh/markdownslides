@@ -111,7 +111,7 @@ uniform float u_fx_intensity;
 // Effect properties (layout: src/effect_params.hpp): 0..3 the background's (speed, scale,
 // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
 // glitch 20, hologram 24, glass 28, outline 32.
-uniform float u_p[37];
+uniform float u_p[38];
 // A ::: effect section's pass: the background is the slide's picture so far, not its backdrop.
 uniform int u_under_mode;
 uniform float u_top_level;  // the content texture's smallest mip level
@@ -1340,6 +1340,15 @@ bool Renderer::animated(const Layer& layer) {
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
+    // The crawl's clock runs at crawl.speed, which glides to a new value like the others.
+    const float crawl_goal = layer.backdrop_set ? layer.backdrop.params[ts::kCrawlSlot] : 1.0f;
+    layer.crawl_rate += (crawl_goal - layer.crawl_rate) * static_cast<float>(1.0 - std::exp(-dt / 0.08));
+    if (std::abs(crawl_goal - layer.crawl_rate) <= 1e-4f) {
+        layer.crawl_rate = crawl_goal;
+    }
+    if (layer.crawl_origin >= 0.0) {
+        layer.crawl_t += dt * layer.crawl_rate;
+    }
     // ::: effect sections: their own clocks, at their own speeds and properties.
     for (std::size_t i = 0; i < layer.fx_clocks.size() && i < layer.list.fx_groups.size(); ++i) {
         const ts::proto::FxGroup& g = layer.list.fx_groups[i];
@@ -1971,7 +1980,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (draw_list(layer.list, 0, chrome, lw, lh, time - layer.anim_origin,
-                      time, layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
+                      time, layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t)) {
             break;
         }
         // The atlas is full: start it over (every other layer must then be drawn again too).
@@ -2042,7 +2051,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 draw_group_ = static_cast<int>(g + 1);
                 if (!draw_list(layer.list, 0, chrome, lw, lh,
                                time - layer.anim_origin, time,
-                               layer.crawl_origin < 0.0 ? -1.0 : time - layer.crawl_origin)) {
+                               layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t)) {
                     atlas_.reset();
                     invalidate_layers();  // drawn again (whole) on the next pass
                 }
@@ -2191,6 +2200,7 @@ void Renderer::draw(const ts::Pose& camera, std::vector<LayerInstance> instances
                     // The crawl runs while the slide can be seen, and starts over when it comes back.
                     if (vis && l.crawl_origin < 0.0) {
                         l.crawl_origin = time;
+                        l.crawl_t = 0.0;
                     } else if (!vis && l.crawl_origin >= 0.0) {
                         l.crawl_origin = -1.0;
                         l.dirty = true;  // back to the start: the text waits below the edge
@@ -2438,6 +2448,7 @@ void Renderer::set_bitmap(std::uint32_t id, int width, int height, const std::ve
 void Renderer::set_backdrop(std::uint16_t id, const ts::proto::BackdropSpec& spec) {
     Layer& layer = layers_[id];
     layer.backdrop = spec;
+    layer.backdrop_set = true;
     layer.dirty = true;
 }
 

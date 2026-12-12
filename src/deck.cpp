@@ -469,7 +469,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
                 int k = -1;
                 if (name.find('.') != std::string_view::npos) {
                     ParamRef ref;
-                    if (parse_param_ref(name, ref) && ref.backdrop && (ref.effect == 0 || ref.effect == bidx)) {
+                    if (parse_param_ref(name, ref) && !ref.crawl && ref.backdrop && (ref.effect == 0 || ref.effect == bidx)) {
                         k = ref.k;
                     }
                 } else {
@@ -529,7 +529,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
                     r.effect_intensity = d;
                 } else if (k == "speed" && d >= -20.0 && d <= 20.0) {  // < 0: runs backwards
                     r.effect_speed = d;
-                } else if (!parse_param_ref(k, ref) || ref.backdrop ||
+                } else if (!parse_param_ref(k, ref) || ref.backdrop || ref.crawl ||
                            !set_effect_param(r.fx_params, ref.effect, content_effect_params(ref.effect), ref.k, d)) {
                     return SettingResult::Invalid;  // glow.radius=1.5 sets one property
                 }
