@@ -436,8 +436,8 @@ std::string draw(std::uint16_t layer, const DrawList& list) {
         }
         if (op.animated) {
             const OpAnim& a = op.anim;
-            const float fields[9] = {a.delay, a.duration, a.dx, a.dy, a.alpha_from, a.alpha_rate, a.flash_at, a.flash_w,
-                                     a.noise_until};
+            const float fields[10] = {a.delay,      a.duration, a.dx,      a.dy,          a.alpha_from,
+                                      a.alpha_rate, a.flash_at, a.flash_w, a.noise_until, a.w_from};
             for (float f : fields) {
                 body.f32(f);
             }
@@ -531,8 +531,9 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
         kind &= 0x0Fu;
         if (animated) {
             op.animated = true;
-            float* fields[9] = {&op.anim.delay,      &op.anim.duration, &op.anim.dx,      &op.anim.dy,         &op.anim.alpha_from,
-                                &op.anim.alpha_rate, &op.anim.flash_at, &op.anim.flash_w, &op.anim.noise_until};
+            float* fields[10] = {&op.anim.delay,      &op.anim.duration, &op.anim.dx,          &op.anim.dy,
+                                 &op.anim.alpha_from, &op.anim.alpha_rate, &op.anim.flash_at, &op.anim.flash_w,
+                                 &op.anim.noise_until, &op.anim.w_from};
             for (float* f : fields) {
                 *f = static_cast<float>(r.f32());
             }

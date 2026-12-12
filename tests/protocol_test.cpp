@@ -168,6 +168,7 @@ void test_display_messages() {
     text.animated = true;
     text.anim.delay = 0.25f;
     text.anim.ease = ts::proto::Ease::Bounce;
+    text.anim.w_from = 12.5f;
     list.ops = {rect, text};
     list.chrome_from = 1;
     list.pulse_period = 0.8f;
@@ -191,7 +192,7 @@ void test_display_messages() {
               back.ops[1].font == 3 && back.ops[1].deco == ts::proto::kDecoUnderline,
           "text op");
     check(back.ops[0].pulse == 0 && back.ops[1].pulse == 3 && back.ops[1].animated && back.ops[1].anim.delay == 0.25f &&
-              back.ops[1].anim.ease == ts::proto::Ease::Bounce,
+              back.ops[1].anim.ease == ts::proto::Ease::Bounce && back.ops[1].anim.w_from == 12.5f,
           "pulse group and timeline together");
     check(back.crawl_speed == 90.0f && back.crawl_tilt == 55.0f && back.crawl_loop && back.ops[0].crawl &&
               !back.ops[1].crawl,

@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 3;
+inline constexpr std::uint16_t kVersion = 4;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -228,7 +228,8 @@ enum DecoFlags : std::uint8_t { kDecoUnderline = 1, kDecoStrike = 2 };
 // is offset by (1 - ease(e)) * (dx, dy) and its alpha scaled by
 // alpha_from + (1 - alpha_from) * clamp(e * alpha_rate). Text also whitens by
 // 0.85 * exp(-((t - flash_at) / flash_w)^2) when flash_w > 0, and shows random noise glyphs
-// while t < noise_until.
+// while t < noise_until. A rect with w_from >= 0 grows from that width to its own, by the same
+// eased e (its left edge stays put).
 enum class Ease : std::uint8_t { Linear = 0, Out = 1, Bounce = 2 };
 
 struct OpAnim {
@@ -237,6 +238,7 @@ struct OpAnim {
     float alpha_from = 1, alpha_rate = 1;
     float flash_at = 0, flash_w = 0;
     float noise_until = 0;
+    float w_from = -1;  // rects: starting width (negative: no growth)
 };
 
 struct DrawOp {

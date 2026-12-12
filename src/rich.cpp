@@ -1192,15 +1192,27 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
                 // Appears with the first glyph typed inside it (a code pill with its first letter,
                 // a panel with its first line); a shape with no text in it (a bullet, a rule)
                 // with the first glyph at or below its top edge.
+                // A pill on one line grows with its text, its right edge following the typing.
                 double inside = -1.0;
+                double last = -1.0;
+                double first_right = 0.0;
+                double last_right = 0.0;
+                bool one_line = true;
+                double first_y = 0.0;
                 double below = n / kTypeRate;
                 int j = 0;
                 for (const FinalOp& g : ops) {
                     if (g.animated && g.op.kind == proto::OpKind::Text) {
                         const double gx = g.op.x + (g.op.xs.empty() ? 0.0 : g.op.xs.front()) + 0.5;
-                        if (inside < 0.0 && gx >= f.op.x && gx <= f.op.x + f.op.w && g.op.y >= f.op.y &&
-                            g.op.y <= f.op.y + f.op.h) {
-                            inside = j / kTypeRate;
+                        if (gx >= f.op.x && gx <= f.op.x + f.op.w && g.op.y >= f.op.y && g.op.y <= f.op.y + f.op.h) {
+                            if (inside < 0.0) {
+                                inside = j / kTypeRate;
+                                first_right = g.op.x + g.op.w;
+                                first_y = g.op.y;
+                            }
+                            one_line = one_line && g.op.y == first_y;
+                            last = j / kTypeRate;
+                            last_right = g.op.x + g.op.w;
                         }
                         if (g.op.y >= f.op.y) {
                             below = std::min(below, j / kTypeRate);
@@ -1209,6 +1221,12 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
                     }
                 }
                 m.delay = static_cast<float>(inside >= 0.0 ? inside : below);
+                if (inside >= 0.0 && one_line && last > inside) {
+                    const double pad = f.op.x + f.op.w - last_right;  // room after the last letter
+                    m.w_from = static_cast<float>(std::max(1.0, first_right + pad - f.op.x));
+                    m.duration = static_cast<float>(last - inside);
+                    m.alpha_rate = 1e6f;  // there at once; only the width moves
+                }
                 break;
             }
             case AnimationKind::Lines:

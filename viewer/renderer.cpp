@@ -1231,6 +1231,7 @@ struct OpState {
     float alpha = 1.0f;
     float flash = 0.0f;  // whitening, 0..1
     bool noise = false;  // show a random glyph instead
+    float grow = 1.0f;   // eased progress, for rects that grow (OpAnim::w_from)
     float scale = 1.0f;  // pulse: scale around (cx, cy)
     float cx = 0.0f;
     float cy = 0.0f;
@@ -1277,6 +1278,7 @@ void op_state(const ts::proto::OpAnim& a, double t, OpState& st) {
         e = tf >= a.delay ? 1.0f : 0.0f;
     }
     const float move = 1.0f - ease_value(a.ease, e);
+    st.grow = ease_value(a.ease, e);
     st.dx = move * a.dx;
     st.dy = move * a.dy;
     st.alpha = a.alpha_from + (1.0f - a.alpha_from) * std::clamp(e * a.alpha_rate, 0.0f, 1.0f);
@@ -1497,7 +1499,11 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             }
             const float x = pulse_x(st, op.x + st.dx);
             const float y = pulse_y(st, op.y + st.dy);
-            push_rect(v, x, y, op.w * st.scale, op.h * st.scale, op.radius * st.scale, fill, stroke,
+            float w = op.w;
+            if (op.animated && op.anim.w_from >= 0.0f) {
+                w = op.anim.w_from + (op.w - op.anim.w_from) * st.grow;  // grows from its left edge
+            }
+            push_rect(v, x, y, w * st.scale, op.h * st.scale, op.radius * st.scale, fill, stroke,
                       op.stroke_w * st.scale);
             continue;
         }
