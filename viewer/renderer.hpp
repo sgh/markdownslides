@@ -73,6 +73,7 @@ private:
         ts::proto::DrawList list;
         bool has_list = false;
         bool anim_running = false;  // ops with timelines that have not settled yet
+        bool pulsing = false;       // the list has pulse groups: redraw while it can be seen
         double anim_origin = 0.0;   // viewer time at which the animation clock reads 0
         double anim_end = 0.0;      // clock time at which every op has settled
         std::vector<ts::proto::GraphicItem> graphics;
@@ -120,8 +121,9 @@ private:
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.
     // Ops [begin, end) only.
     // `anim_t`: the content animation clock for the ops' timelines.
+    // pulse_t: the clock of pulse groups (they beat forever, so any steady clock will do).
     bool draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width, float height,
-                   double anim_t);
+                   double anim_t, double pulse_t);
     void draw_graphics(const Layer& layer, float width, float height);
     void render_layer(Layer& layer, double time, bool overlay);
     // Moves a layer's shown properties towards the sent ones and advances its phases by `dt`.

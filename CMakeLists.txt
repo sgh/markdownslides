@@ -118,3 +118,9 @@ set_tests_properties(effects_deck_parses PROPERTIES FAIL_REGULAR_EXPRESSION "war
 add_test(NAME effects_bindings_stay_in_header
          COMMAND telnetslides --dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
 set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXPRESSION "bind:|glow\\.")
+# Pulse markup ({pulse} spans, ::: pulse sections, the pulse: setting) never shows as text; the
+# slide quotes some of it as inline code on purpose, so only the live markup is checked.
+add_test(NAME effects_pulse_markup_hidden
+         COMMAND telnetslides --dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.slides)
+set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
+                     FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.slides[^│]*:::")

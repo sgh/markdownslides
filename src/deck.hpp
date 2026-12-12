@@ -20,6 +20,7 @@ struct Span {
     std::uint8_t attr = 0;
     Color fg = kDefaultColor;  // explicit colour override, or -1 to inherit
     bool code = false;
+    std::uint8_t pulse = 0;  // {pulse} span: its number within the text (1, 2, ...), 0 = none
 };
 
 enum class BlockKind {
@@ -64,6 +65,7 @@ struct Block {
     Dimension width;
     Dimension height;
     int source_line = 0;
+    int pulse = 0;  // inside a `::: pulse` section: the section's number on the slide, 0 = none
     // Scene blocks (`width`/`height` above set the on-screen size). Only modified while the deck
     // is being loaded; shared read-only afterwards.
     std::shared_ptr<Scene> scene;
@@ -89,6 +91,9 @@ struct SlideSettings {
     double transition_time = 0.6;
     std::string animation = "none";
     double animation_speed = 1.0;
+    // `pulse: PERIOD [AMOUNT]`: how {pulse} spans and ::: pulse sections breathe.
+    double pulse_period = 1.2;  // seconds per beat
+    double pulse_amount = 1.0;  // 1 = grow by 6 % and brighten a little
     Align align = Align::Block;
     VAlign valign = VAlign::Middle;
     bool footer = true;

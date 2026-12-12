@@ -164,20 +164,29 @@ void test_display_messages() {
     text.deco = ts::proto::kDecoUnderline;
     text.text = U"Hi 🚀";
     text.xs = {0.0f, 20.0f, 30.0f, 40.0f};
+    text.pulse = 3;
+    text.animated = true;
+    text.anim.delay = 0.25f;
+    text.anim.ease = ts::proto::Ease::Bounce;
     list.ops = {rect, text};
     list.chrome_from = 1;
+    list.pulse_period = 0.8f;
+    list.pulse_amount = 2.5f;
     const std::string msg = ts::proto::draw(42, list);
     std::uint16_t layer = 0;
     ts::proto::DrawList back;
     check(ts::proto::parse_draw(std::string_view(msg).substr(5), layer, back), "draw list parses");
     check(layer == 42 && back.ops.size() == 2 && back.clear == list.clear && back.width == 1280.0f &&
-              back.chrome_from == 1,
+              back.chrome_from == 1 && back.pulse_period == 0.8f && back.pulse_amount == 2.5f,
           "draw list header");
     check(back.ops[0].kind == ts::proto::OpKind::Rect && back.ops[0].radius == 8.0f && back.ops[0].stroke == rect.stroke,
           "rect op");
     check(back.ops[1].kind == ts::proto::OpKind::Text && back.ops[1].text == text.text && back.ops[1].xs == text.xs &&
               back.ops[1].font == 3 && back.ops[1].deco == ts::proto::kDecoUnderline,
           "text op");
+    check(back.ops[0].pulse == 0 && back.ops[1].pulse == 3 && back.ops[1].animated && back.ops[1].anim.delay == 0.25f &&
+              back.ops[1].anim.ease == ts::proto::Ease::Bounce,
+          "pulse group and timeline together");
 
     const std::string fmsg = ts::proto::font(5, ts::proto::kFontBold, "Noto Sans", 2, std::string(5000, 'x'));
     std::uint8_t id = 0;

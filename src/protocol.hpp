@@ -58,7 +58,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 2;
+inline constexpr std::uint16_t kVersion = 3;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -256,6 +256,10 @@ struct DrawOp {
     std::uint8_t deco = 0;
     std::u32string text;
     std::vector<float> xs;
+    // Pulse group (1, 2, ...; 0 = none): the ops of a group swell and brighten together around
+    // the group's centre, without end (see DrawList::pulse_period). While a slide is laid out the
+    // server uses wider private keys; on the wire it fits in 16 bits.
+    std::uint32_t pulse = 0;
 };
 
 struct DrawList {
@@ -270,6 +274,9 @@ struct DrawList {
     // later). The viewer runs the clock from there. `anim_serial` tells restarts apart.
     float anim_time = 0;
     std::uint32_t anim_serial = 0;
+    // Pulse groups: seconds per beat, and strength (1 = grow by 6 %, brighten a little).
+    float pulse_period = 1.2f;
+    float pulse_amount = 1.0f;
 };
 
 std::string draw(std::uint16_t layer, const DrawList& list);

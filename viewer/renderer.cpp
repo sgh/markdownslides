@@ -1008,7 +1008,9 @@ void Renderer::set_draw(std::uint16_t id, ts::proto::DrawList list, double now) 
     layer.anim_origin = now - static_cast<double>(layer.list.anim_time);
     layer.anim_end = 0.0;
     layer.anim_running = false;
+    layer.pulsing = false;
     for (const ts::proto::DrawOp& op : layer.list.ops) {
+        layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
             const ts::proto::OpAnim& a = op.anim;
             layer.anim_running = true;
@@ -1032,9 +1034,10 @@ void Renderer::start_transition(const ts::proto::TransitionSpec& spec, double no
 bool Renderer::animated(const Layer& layer) {
     // Effects whose look changes over time (glass and shadow only follow the backdrop).
     constexpr std::uint16_t kMoving = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
-    const bool backdrop = layer.backdrop.effect != 0 && layer.backdrop.speed > 0.0f;
-    const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed > 0.0f;
-    return backdrop || fx;
+    // Speeds below zero run backwards: only 0 stands still.
+    const bool backdrop = layer.backdrop.effect != 0 && layer.backdrop.speed != 0.0f;
+    const bool fx = (layer.backdrop.effects & kMoving) != 0 && layer.backdrop.fx_speed != 0.0f;
+    return backdrop || fx || layer.pulsing;
 }
 
 void Renderer::advance_effects(Layer& layer, double dt) {
@@ -1181,7 +1184,19 @@ struct OpState {
     float alpha = 1.0f;
     float flash = 0.0f;  // whitening, 0..1
     bool noise = false;  // show a random glyph instead
+    float scale = 1.0f;  // pulse: scale around (cx, cy)
+    float cx = 0.0f;
+    float cy = 0.0f;
 };
+
+// A point of an op, after its pulse scaling.
+float pulse_x(const OpState& st, float x) {
+    return st.cx + (x - st.cx) * st.scale;
+}
+
+float pulse_y(const OpState& st, float y) {
+    return st.cy + (y - st.cy) * st.scale;
+}
 
 float ease_value(ts::proto::Ease ease, float e) {
     if (ease == ts::proto::Ease::Out) {
@@ -1268,12 +1283,40 @@ void push_rect(std::vector<float>& v, float x, float y, float w, float h, float 
 }  // namespace
 
 bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std::size_t end, float width,
-                         float height, double anim_t) {
+                         float height, double anim_t, double pulse_t) {
     std::vector<float> v;
     end = std::min(end, list.ops.size());
     v.reserve((end > begin ? end - begin : 0) * 6 * kOpsFloats * 4);
     const float inv = 1.0f / static_cast<float>(TextAtlas::kSize);
     const float none[4] = {0, 0, 0, 0};
+    // Pulse groups: each swells around the centre of its bounds, all on one beat.
+    std::vector<float> bounds;  // per group: min x, min y, max x, max y
+    for (std::size_t k = begin; k < end; ++k) {
+        const ts::proto::DrawOp& op = list.ops[k];
+        if (op.pulse == 0) {
+            continue;
+        }
+        const std::size_t g = 4 * (op.pulse - 1);
+        if (bounds.size() < g + 4) {
+            const std::size_t from = bounds.size();
+            bounds.resize(g + 4);
+            for (std::size_t i = from; i < bounds.size(); i += 4) {
+                bounds[i] = bounds[i + 1] = 1e30f;
+                bounds[i + 2] = bounds[i + 3] = -1e30f;
+            }
+        }
+        const bool text = op.kind == ts::proto::OpKind::Text;
+        const float top = text ? op.y - 0.85f * op.size : op.y;
+        const float bottom = text ? op.y + 0.25f * op.size : op.y + op.h;
+        bounds[g] = std::min(bounds[g], op.x);
+        bounds[g + 1] = std::min(bounds[g + 1], top);
+        bounds[g + 2] = std::max(bounds[g + 2], op.x + op.w);
+        bounds[g + 3] = std::max(bounds[g + 3], bottom);
+    }
+    const double period = std::max(0.1, static_cast<double>(list.pulse_period));
+    const float beat = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * pulse_t / period));
+    const float grow = 0.06f * list.pulse_amount * beat;
+    const float glow = std::min(0.6f, 0.22f * list.pulse_amount * beat);
     for (std::size_t k = begin; k < end; ++k) {
         const ts::proto::DrawOp& src = list.ops[k];
         OpState st;
@@ -1283,10 +1326,25 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
                 continue;
             }
         }
+        if (src.pulse != 0 && 4 * src.pulse <= bounds.size()) {
+            const std::size_t g = 4 * (src.pulse - 1);
+            st.scale = 1.0f + grow;
+            st.cx = 0.5f * (bounds[g] + bounds[g + 2]);
+            st.cy = 0.5f * (bounds[g + 1] + bounds[g + 3]);
+            st.flash = std::max(st.flash, glow);
+        }
         const ts::proto::DrawOp& op = src;
         if (op.kind == ts::proto::OpKind::Rect) {
-            push_rect(v, op.x + st.dx, op.y + st.dy, op.w, op.h, op.radius, scale_alpha(op.fill, st.alpha),
-                      scale_alpha(op.stroke, st.alpha), op.stroke_w);
+            std::uint32_t fill = scale_alpha(op.fill, st.alpha);
+            std::uint32_t stroke = scale_alpha(op.stroke, st.alpha);
+            if (op.pulse != 0) {
+                fill = whiten(fill, st.flash * 0.4f);  // panels and bullets brighten less than text
+                stroke = whiten(stroke, st.flash);
+            }
+            const float x = pulse_x(st, op.x + st.dx);
+            const float y = pulse_y(st, op.y + st.dy);
+            push_rect(v, x, y, op.w * st.scale, op.h * st.scale, op.radius * st.scale, fill, stroke,
+                      op.stroke_w * st.scale);
             continue;
         }
         std::uint32_t packed = scale_alpha(op.color, st.alpha);
@@ -1304,7 +1362,7 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
         const int px = static_cast<int>(std::lround(op.size));
         // Moving glyphs are placed at sub-pixel positions so the motion is smooth; still ones snap
         // to whole pixels to stay crisp.
-        const bool moving = st.dx != 0.0f || st.dy != 0.0f;
+        const bool moving = st.dx != 0.0f || st.dy != 0.0f || st.scale != 1.0f;
         for (std::size_t i = 0; i < op.text.size(); ++i) {
             TextAtlas::Glyph g;
             char32_t ch = op.text[i];
@@ -1322,19 +1380,29 @@ bool Renderer::draw_list(const ts::proto::DrawList& list, std::size_t begin, std
             }
             const float bx = op.x + op.xs[i] + st.dx;
             const float by = op.y + st.dy;
-            const float x0 = (moving ? bx : std::round(bx)) + g.left;
-            const float y0 = (moving ? by : std::round(by)) - g.top;
+            float x0 = (moving ? bx : std::round(bx)) + g.left;
+            float y0 = (moving ? by : std::round(by)) - g.top;
+            float x1 = x0 + static_cast<float>(g.w);
+            float y1 = y0 + static_cast<float>(g.h);
+            if (st.scale != 1.0f) {
+                x0 = pulse_x(st, x0);
+                y0 = pulse_y(st, y0);
+                x1 = pulse_x(st, x1);
+                y1 = pulse_y(st, y1);
+            }
             const float rect[4] = {0, 0, 0, 0};
-            push_quad(v, x0, y0, x0 + static_cast<float>(g.w), y0 + static_cast<float>(g.h), g.x * inv, g.y * inv,
+            push_quad(v, x0, y0, x1, y1, g.x * inv, g.y * inv,
                       (g.x + g.w) * inv, (g.y + g.h) * inv, color, none, rect, g.color ? 2.0f : 1.0f);
         }
         // Decorations: thin bars under or through the run.
         const float th = std::max(1.0f, op.size * 0.06f);
         if ((op.deco & ts::proto::kDecoUnderline) != 0) {
-            push_rect(v, op.x + st.dx, op.y + st.dy + op.size * 0.12f, op.w, th, th * 0.5f, packed, 0, 0.0f);
+            push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy + op.size * 0.12f), op.w * st.scale,
+                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f);
         }
         if ((op.deco & ts::proto::kDecoStrike) != 0) {
-            push_rect(v, op.x + st.dx, op.y + st.dy - op.size * 0.3f, op.w, th, th * 0.5f, packed, 0, 0.0f);
+            push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy - op.size * 0.3f), op.w * st.scale,
+                      th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f);
         }
     }
     if (v.empty()) {
@@ -1387,7 +1455,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     const std::size_t n_ops = layer.list.ops.size();
     const std::size_t chrome = overlay ? n_ops : std::min<std::size_t>(layer.list.chrome_from, n_ops);
     for (int attempt = 0; attempt < 2; ++attempt) {
-        if (draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin)) {
+        if (draw_list(layer.list, 0, chrome, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
+                      time)) {
             break;
         }
         // The atlas is full: start it over (every other layer must then be drawn again too).
@@ -1441,7 +1510,8 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         glViewport(0, 0, w, h);
         glClear(GL_COLOR_BUFFER_BIT);
         if (chrome < n_ops &&
-            !draw_list(layer.list, chrome, n_ops, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin)) {
+            !draw_list(layer.list, chrome, n_ops, static_cast<float>(w), static_cast<float>(h), time - layer.anim_origin,
+                       time)) {
             atlas_.reset();
             invalidate_layers();  // drawn again (whole) on the next pass
         }

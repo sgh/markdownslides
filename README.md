@@ -147,6 +147,7 @@ Lines starting with `//` are comments (outside code blocks).
 | `title` | deck title (footer) / slide title (for `--check`) | |
 | `author` | deck header only, shown in the footer | |
 | `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
+| `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` spans and `::: pulse` sections, in seconds; amount 1 grows them by 6 % | `1.2 1` |
 | `transition-time` | seconds | `0.6` |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
 | `animation-speed` | multiplier | `1.0` |
@@ -278,6 +279,7 @@ GPU viewer.
 | line ending in `\` | hard line break |
 | `![caption](path.png)` | image (see below) |
 | `::: scene` … `:::` | animated vector drawing (see below) |
+| `::: pulse` … `:::` | ordinary blocks inside (text, lists, quotes, code) pulse together as one section |
 
 Fenced `:::` blocks:
 
@@ -407,6 +409,7 @@ Preview a moment of an animation without a terminal: `telnetslides --dump N --at
 | `{#ff8800}text{/}` | 24-bit truecolour |
 | `{b}` `{i}` `{u}` `{dim}` `{blink}` `{rev}` | attributes |
 | `{rainbow}text{/}` | per-character rainbow |
+| `{pulse}text{/}` | the text beats: swells a little and brightens, again and again (GPU viewer) |
 | `\*` | escape a formatting character |
 
 Named colours: `black red green yellow blue magenta cyan white gray orange pink purple lime teal brown gold silver`.

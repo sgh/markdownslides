@@ -128,6 +128,7 @@ struct G {
     Rgb hl_color;
     double adv = 0.0;
     double x = 0.0;   // pen position within the line
+    std::uint8_t pulse = 0;  // {pulse} span number within its text
 };
 
 struct BaseStyle {
@@ -199,7 +200,11 @@ std::vector<G> shape_spans(FontSet& fonts, const std::vector<Span>& spans, const
         const double sz = span.code ? size * kCodeScale : size;
         const int font = FontSet::base_id(role, bold, italic);
         for (char32_t ch : span.text) {
+            const std::size_t before = out.size();
             shape_char(fonts, out, ch, font, sz, color, alpha, deco, hl, hl_color);
+            if (out.size() > before) {
+                out.back().pulse = span.pulse;
+            }
         }
     }
     return out;
@@ -329,7 +334,7 @@ proto::DrawOp rect_op(double x, double y, double w, double h, double radius, std
 
 bool same_run(const G& a, const G& b) {
     return a.font == b.font && a.size == b.size && a.color.r == b.color.r && a.color.g == b.color.g &&
-           a.color.b == b.color.b && a.alpha == b.alpha && a.deco == b.deco;
+           a.color.b == b.color.b && a.alpha == b.alpha && a.deco == b.deco && a.pulse == b.pulse;
 }
 
 // Emits one line: highlight pills first, then runs of glyphs that share font, size and colour.
@@ -350,6 +355,7 @@ void emit_line(std::vector<POp>& ops, const TLine& line, double x0, double basel
         ops.push_back(POp{rect_op(x0 + left, baseline - 0.92 * size, right - left, 1.22 * size, 0.24 * size,
                                   pack(gs[i].hl_color, gs[i].alpha)),
                           step});
+        ops.back().op.pulse = gs[i].pulse;
         i = j;
     }
     for (std::size_t i = 0; i < gs.size();) {
@@ -363,6 +369,7 @@ void emit_line(std::vector<POp>& ops, const TLine& line, double x0, double basel
         op.size = static_cast<float>(gs[i].size);
         op.color = pack(gs[i].color, gs[i].alpha);
         op.deco = gs[i].deco;
+        op.pulse = gs[i].pulse;
         op.x = static_cast<float>(x0 + gs[i].x);
         op.y = static_cast<float>(baseline);
         op.w = static_cast<float>(gs[j - 1].x + gs[j - 1].adv - gs[i].x);
@@ -469,6 +476,7 @@ private:
     int auto_pics_ = 0;
     bool in_list_ = false;
     bool prev_heading_ = false;
+    std::uint32_t blocks_ = 0;  // blocks laid out so far (makes {pulse} groups unique per block)
 };
 
 bool is_list_kind(BlockKind k) {
@@ -476,6 +484,8 @@ bool is_list_kind(BlockKind k) {
 }
 
 void RichLayout::add(const Block& b) {
+    const std::size_t first_piece = pieces_.empty() ? 0 : pieces_.size() - 1;
+    const std::size_t first_op = pieces_.empty() ? 0 : pieces_.back().ops.size();
     if (!is_list_kind(b.kind)) {
         in_list_ = false;
     }
@@ -496,6 +506,20 @@ void RichLayout::add(const Block& b) {
         case BlockKind::Scene: add_scene(b); break;
     }
     prev_heading_ = b.kind == BlockKind::Heading;
+    // Pulse groups of what this block added: a ::: pulse section pulses as a whole (text, bullets,
+    // panels); otherwise each {pulse} span on its own. Ops hold the span's number until here.
+    ++blocks_;
+    for (std::size_t pi = first_piece; pi < pieces_.size(); ++pi) {
+        std::vector<POp>& ops = pieces_[pi].ops;
+        for (std::size_t k = pi == first_piece ? first_op : 0; k < ops.size(); ++k) {
+            std::uint32_t& g = ops[k].op.pulse;
+            if (b.pulse != 0) {
+                g = (1u << 24) | static_cast<std::uint32_t>(b.pulse);
+            } else if (g != 0) {
+                g = (blocks_ << 8) | g;
+            }
+        }
+    }
 }
 
 void RichLayout::add_heading(const Block& b) {
@@ -1295,9 +1319,23 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         out.list.anim_time = static_cast<float>(animation.elapsed);
         out.list.anim_serial = animation.serial;
     }
+    // Pulse groups are numbered 1, 2, ... on the wire.
+    std::vector<std::uint32_t> groups;
     for (FinalOp& f : final_ops) {
+        if (f.op.pulse != 0) {
+            std::size_t gi = 0;
+            while (gi < groups.size() && groups[gi] != f.op.pulse) {
+                ++gi;
+            }
+            if (gi == groups.size()) {
+                groups.push_back(f.op.pulse);
+            }
+            f.op.pulse = static_cast<std::uint32_t>(gi + 1);
+        }
         out.list.ops.push_back(std::move(f.op));
     }
+    out.list.pulse_period = static_cast<float>(st.pulse_period);
+    out.list.pulse_amount = static_cast<float>(st.pulse_amount);
     out.list.chrome_from = static_cast<std::uint32_t>(out.list.ops.size());
     if (footer) {
         footer_ops(out.list.ops, fonts, deck, index, pal, make_sizes(H, view.text_scale, false), W, H);

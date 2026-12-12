@@ -1,5 +1,6 @@
 #include "protocol.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -411,9 +412,15 @@ std::string draw(std::uint16_t layer, const DrawList& list) {
     body.u32(list.chrome_from);
     body.f32(list.anim_time);
     body.u32(list.anim_serial);
+    body.f32(list.pulse_period);
+    body.f32(list.pulse_amount);
     body.u32(static_cast<std::uint32_t>(list.ops.size()));
     for (const DrawOp& op : list.ops) {
-        body.u8(static_cast<std::uint32_t>(op.kind) | (op.animated ? 0x80u : 0u));
+        // Flags in the kind byte: 0x80 a timeline follows, 0x40 a u16 pulse group follows.
+        body.u8(static_cast<std::uint32_t>(op.kind) | (op.animated ? 0x80u : 0u) | (op.pulse != 0 ? 0x40u : 0u));
+        if (op.pulse != 0) {
+            body.u16(std::min<std::uint32_t>(op.pulse, 0xFFFFu));
+        }
         if (op.animated) {
             const OpAnim& a = op.anim;
             const float fields[9] = {a.delay, a.duration, a.dx, a.dy, a.alpha_from, a.alpha_rate, a.flash_at, a.flash_w,
@@ -473,6 +480,8 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
     list.chrome_from = r.u32();
     list.anim_time = static_cast<float>(r.f32());
     list.anim_serial = r.u32();
+    list.pulse_period = static_cast<float>(r.f32());
+    list.pulse_amount = static_cast<float>(r.f32());
     const std::uint32_t n = r.u32();
     if (!r.ok() || n > r.remaining()) {
         return false;
@@ -481,8 +490,12 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
     for (std::uint32_t k = 0; k < n && r.ok(); ++k) {
         DrawOp op;
         std::uint32_t kind = r.u8();
-        if ((kind & 0x80u) != 0) {
-            kind &= 0x7Fu;
+        const bool animated = (kind & 0x80u) != 0;
+        if ((kind & 0x40u) != 0) {
+            op.pulse = r.u16();
+        }
+        kind &= 0x3Fu;
+        if (animated) {
             op.animated = true;
             float* fields[9] = {&op.anim.delay,      &op.anim.duration, &op.anim.dx,      &op.anim.dy,         &op.anim.alpha_from,
                                 &op.anim.alpha_rate, &op.anim.flash_at, &op.anim.flash_w, &op.anim.noise_until};

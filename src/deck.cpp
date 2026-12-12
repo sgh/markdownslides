@@ -193,7 +193,7 @@ constexpr std::string_view kSlideKeys[] = {
     "align",      "valign",          "footer",              "build",     "theme",
     "title",      "foreground",      "background",          "accent",    "fg",
     "bg",         "position",        "rotation",            "font-size", "text-size",
-    "effect",     "effects",         "bind",
+    "effect",     "effects",         "bind",                "pulse",
 };
 
 bool is_slide_key(std::string_view key) {
@@ -339,6 +339,27 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
             return SettingResult::Invalid;
         }
         s.animation = value;
+        return SettingResult::Applied;
+    }
+    if (key == "pulse") {
+        // "pulse: PERIOD [AMOUNT]"
+        const std::size_t sp = value.find(' ');
+        double period = 0.0;
+        double amount = s.pulse_amount;
+        if (!parse_double_value(std::string_view(value).substr(0, sp), period) || period < 0.1 || period > 30.0) {
+            return SettingResult::Invalid;
+        }
+        if (sp != std::string::npos) {
+            std::string_view rest = std::string_view(value).substr(sp + 1);
+            while (!rest.empty() && rest.front() == ' ') {
+                rest.remove_prefix(1);
+            }
+            if (!parse_double_value(rest, amount) || amount < 0.0 || amount > 5.0) {
+                return SettingResult::Invalid;
+            }
+        }
+        s.pulse_period = period;
+        s.pulse_amount = amount;
         return SettingResult::Applied;
     }
     if (key == "animation-speed") {
@@ -645,6 +666,9 @@ private:
     std::u32string paragraph_;
     Ctx ctx_ = Ctx::None;
     int step_ = 0;
+    int pulse_ = 0;         // the open ::: pulse section, 0 = none
+    int pulse_count_ = 0;   // sections opened so far
+    std::size_t pulse_line_ = 0;
 };
 
 void BodyParser::warn(std::size_t line_index, std::string_view message) {
@@ -655,6 +679,7 @@ Block& BodyParser::add(BlockKind kind) {
     Block& b = slide_.blocks.emplace_back();
     b.kind = kind;
     b.step = step_;
+    b.pulse = pulse_;
     return b;
 }
 
@@ -988,6 +1013,24 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             ctx_ = Ctx::None;
             continue;
         }
+        // "::: pulse" ... ":::" wraps ordinary content (any blocks) that pulses as one section.
+        if (t.starts_with(U":::") && narrow_lower(trim(t.substr(3))) == "pulse") {
+            flush_paragraph();
+            ctx_ = Ctx::None;
+            if (pulse_ != 0) {
+                warn(i, "::: pulse inside ::: pulse; continuing the outer section");
+            } else {
+                pulse_ = ++pulse_count_;
+                pulse_line_ = i;
+            }
+            continue;
+        }
+        if (t == U":::" && pulse_ != 0) {
+            flush_paragraph();
+            ctx_ = Ctx::None;
+            pulse_ = 0;
+            continue;
+        }
         if (t.starts_with(U":::") && t.size() > 3) {
             flush_paragraph();
             i = parse_fenced(lines, i);
@@ -1076,6 +1119,9 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
         }
     }
     flush_paragraph();
+    if (pulse_ != 0) {
+        warn(pulse_line_, "unterminated ::: pulse section (it pulses to the end of the slide)");
+    }
 }
 
 void report_setting(std::vector<std::string>& warnings, int line, const std::string& key, const std::u32string& value,
@@ -1138,17 +1184,20 @@ namespace {
 struct InlineTag {
     std::uint8_t attr = 0;
     Color fg = kDefaultColor;
+    std::uint8_t pulse = 0;  // {pulse}: the span's number
     bool rainbow = false;
 };
 
 constexpr Color kRainbow[] = {196, 208, 226, 46, 51, 33, 201};
 
-void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code) {
-    if (out.empty() || out.back().attr != attr || out.back().fg != fg || out.back().code != code) {
+void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code, std::uint8_t pulse) {
+    if (out.empty() || out.back().attr != attr || out.back().fg != fg || out.back().code != code ||
+        out.back().pulse != pulse) {
         Span s;
         s.attr = attr;
         s.fg = fg;
         s.code = code;
+        s.pulse = pulse;
         out.push_back(s);
     }
     out.back().text.push_back(c);
@@ -1183,12 +1232,17 @@ std::vector<Span> parse_inline(std::u32string_view s) {
     std::uint8_t md_attr = 0;
     bool code = false;
     std::size_t rainbow_index = 0;
+    int pulses = 0;
     for (std::size_t i = 0; i < s.size(); ++i) {
         const char32_t c = s[i];
         std::uint8_t attr = md_attr;
         Color fg = kDefaultColor;
+        std::uint8_t pulse = 0;
         for (const InlineTag& t : tags) {
             attr = static_cast<std::uint8_t>(attr | t.attr);
+            if (t.pulse != 0) {
+                pulse = t.pulse;  // the innermost {pulse} span
+            }
             if (t.fg != kDefaultColor) {
                 fg = t.fg;
             }
@@ -1203,14 +1257,14 @@ std::vector<Span> parse_inline(std::u32string_view s) {
             if (c == U'`') {
                 code = false;
             } else {
-                push_char(out, c, attr, fg, true);
+                push_char(out, c, attr, fg, true, pulse);
             }
             continue;
         }
         const char32_t next = i + 1 < s.size() ? s[i + 1] : U'\0';
         const char32_t prev = i > 0 ? s[i - 1] : U' ';
         if (c == U'\\' && i + 1 < s.size()) {
-            push_char(out, next, attr, fg, false);
+            push_char(out, next, attr, fg, false, pulse);
             ++i;
             continue;
         }
@@ -1248,6 +1302,12 @@ std::vector<Span> parse_inline(std::u32string_view s) {
                     i = close;
                     continue;
                 }
+                if (name == "pulse" && pulses < 255) {
+                    tag.pulse = static_cast<std::uint8_t>(++pulses);
+                    tags.push_back(tag);
+                    i = close;
+                    continue;
+                }
                 if (tag_by_name(name, tag)) {
                     tags.push_back(tag);
                     i = close;
@@ -1255,7 +1315,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
                 }
             }
         }
-        push_char(out, c, attr, fg, false);
+        push_char(out, c, attr, fg, false, pulse);
     }
     return out;
 }

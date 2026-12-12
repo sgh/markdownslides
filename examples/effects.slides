@@ -151,6 +151,27 @@ animation: lines
 - every effect has properties: `glow.radius`, `ripple.wavelength`, `aurora.height`…
 - `bind: w glow.radius *1.25`: w and W change it live
 ---
+background: bokeh #0b0716 #f472b6 #fbbf24 speed=0.5
+effect: glow glow.strength=0.8
+transition: dissolve
+pulse: 1.1 1.2
+
+## {pulse}Pulsing{/} parts of a slide
+
+Wrap a word or a phrase: `{pulse}hot{/}` makes {pulse}{gold}this{/}{/} beat.
+
+- an ordinary bullet
+- {pulse}a whole bullet line{/}
+- the beat is `pulse: PERIOD AMOUNT`, here 1.1 s and 1.2
+
+::: pulse
+> `::: pulse` … `:::` wraps whole blocks: this quote and its code pulse as one
+
+```sh
+telnetslides --local effects.slides
+```
+:::
+---
 background: gradient
 transition: fade
 animation: typewriter
