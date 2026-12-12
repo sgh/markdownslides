@@ -19,7 +19,7 @@ every slide, runs transitions and animations, and directs the 3D stage. It serve
 protocols at once:
 
 - **telnet** (port 2323): slides rendered into a character grid and sent as ANSI escapes.
-- **TSG1** (port 2324): a compact binary protocol for `telnetslides-view`. For GPU viewers
+- **TSG1** (the same port, 2323): a compact binary protocol for `telnetslides-view`. For GPU viewers
   the backend lays slides out like presentation software, not like a terminal. It uses
   proportional fonts measured with FreeType, at the viewer's pixel size. Each slide becomes a
   zlib-compressed *display list*: text runs with exact glyph positions, and rounded rectangles
@@ -70,7 +70,7 @@ telnetslides --dump 3 --size 100x30 talk.slides  # print slide 3 as text
 | Option | Meaning |
 |---|---|
 | `-p, --port` | telnet port (default 2323) |
-| `-g, --gpu-port` | port for GPU viewers (default 2324); `--no-gpu` disables it |
+| `-g, --gpu-port` | port for GPU viewers (default: the telnet port; the server tells telnet clients and viewers apart by their first bytes); `--no-gpu` disables it |
 | `-b, --bind` | bind address (default `0.0.0.0`) |
 | `-m, --max-clients` | simultaneous viewers (default 64) |
 | `-f, --fps` | animation frame rate (default 30) |
@@ -86,8 +86,8 @@ query.
 ### The GPU viewer
 
 ```sh
-telnetslides-view                          # localhost 2324
-telnetslides-view talk.example.org 2324 --fullscreen --font-size 22
+telnetslides-view                          # localhost 2323
+telnetslides-view talk.example.org --fullscreen --font-size 22
 ```
 
 | Option | Meaning |

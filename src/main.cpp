@@ -57,7 +57,7 @@ void print_usage() {
         "\n"
         "options:\n"
         "  -p, --port PORT        telnet port to listen on (default 2323)\n"
-        "  -g, --gpu-port PORT    port for GPU viewers, telnetslides-view (default 2324)\n"
+        "  -g, --gpu-port PORT    port for GPU viewers, telnetslides-view (default: the telnet port, shared)\n"
         "      --no-gpu           do not accept GPU viewers\n"
         "  -b, --bind ADDRESS     address to bind (default 0.0.0.0, use :: for IPv6)\n"
         "  -m, --max-clients N    maximum simultaneous viewers (default 64)\n"
@@ -88,6 +88,7 @@ bool parse_int(std::string_view s, int& out) {
 }
 
 bool parse_args(int argc, char** argv, Options& o) {
+    bool gpu_port_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
         const bool has_value = i + 1 < argc;
@@ -104,8 +105,10 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.server.port = argv[++i];
         } else if ((a == "-g" || a == "--gpu-port") && has_value) {
             o.server.gpu_port = argv[++i];
+            gpu_port_given = true;
         } else if (a == "--no-gpu") {
             o.server.gpu_port.clear();
+            gpu_port_given = true;
         } else if ((a == "-b" || a == "--bind") && has_value) {
             o.server.bind_address = argv[++i];
         } else if ((a == "-m" || a == "--max-clients") && has_value) {
@@ -145,6 +148,9 @@ bool parse_args(int argc, char** argv, Options& o) {
             std::println(stderr, "unknown or incomplete option: {}", a);
             return false;
         }
+    }
+    if (!gpu_port_given) {
+        o.server.gpu_port = o.server.port;  // GPU viewers share the telnet port unless told otherwise
     }
     return !o.file.empty();
 }

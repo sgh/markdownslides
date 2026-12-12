@@ -27,7 +27,7 @@ namespace {
 
 struct Options {
     std::string host = "localhost";
-    std::string port = "2324";
+    std::string port = "2323";
     int font_size = 18;  // text zoom: 18 = as designed; scaled by the monitor's content scale
     bool fullscreen = false;
     int width = 1280;
@@ -77,7 +77,7 @@ void print_usage() {
     std::println(
         "usage: telnetslides-view [options] [host [port]]\n"
         "\n"
-        "GPU viewer for a telnetslides server (default localhost 2324).\n"
+        "GPU viewer for a telnetslides server (default localhost 2323).\n"
         "\n"
         "options:\n"
         "      --font-size N      text zoom, 18 = 100 % (default 18)\n"

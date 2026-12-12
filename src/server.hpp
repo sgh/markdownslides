@@ -10,7 +10,9 @@ namespace ts {
 struct ServerOptions {
     std::string bind_address = "0.0.0.0";
     std::string port = "2323";  // telnet; empty disables it
-    std::string gpu_port = "2324";  // GPU viewer protocol; empty disables it, "0" picks a free port
+    // GPU viewer protocol; the same as `port` shares that port (connections are told apart by their
+    // first bytes), empty disables it, "0" picks a free port.
+    std::string gpu_port = "2323";
     std::atomic<int>* bound_gpu_port = nullptr;  // if set, receives the GPU port once listening (-1: failed)
     int max_clients = 64;
     int fps = 30;

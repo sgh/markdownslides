@@ -5,6 +5,7 @@
 #include "session.hpp"
 
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <list>
@@ -70,6 +71,53 @@ void gpu_client_main(std::stop_token stop, int fd, DeckSource* source, int fps, 
     finished->store(true);
 }
 
+// True if the client's first bytes are a GPU viewer's hello: a message header (u32 length, type
+// Hello = 1) and the protocol magic "TSG1". Peeks without consuming; waits up to 250 ms. A telnet
+// client sends nothing at first, or telnet negotiation, and is told apart at its first byte.
+bool is_gpu_viewer(int fd) {
+    static constexpr unsigned char kHello[] = {1, 'T', 'S', 'G', '1'};  // bytes 4..8
+    unsigned char buf[9] = {};
+    for (int waited = 0; waited < 250; waited += 10) {
+        pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (::poll(&pfd, 1, 10) < 0 && errno != EINTR) {
+            return false;
+        }
+        const ssize_t n = ::recv(fd, buf, sizeof buf, MSG_PEEK | MSG_DONTWAIT);
+        if (n == 0) {
+            return false;  // closed: whoever it was, the telnet session ends at once
+        }
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        // Compare what has arrived; the length field (bytes 0..3) can be anything.
+        for (ssize_t i = 4; i < n; ++i) {
+            if (buf[i] != kHello[i - 4]) {
+                return false;
+            }
+        }
+        if (n >= static_cast<ssize_t>(sizeof buf)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A connection on the port shared by telnet and GPU viewers: find out which it is.
+void shared_client_main(std::stop_token stop, int fd, DeckSource* source, SessionOptions options, int fps,
+                        const std::atomic<bool>* shutdown, std::shared_ptr<std::atomic<bool>> finished, std::string peer) {
+    if (is_gpu_viewer(fd)) {
+        log_message(std::format("{} is a GPU viewer", peer));
+        gpu_client_main(stop, fd, source, fps, shutdown, std::move(finished), std::move(peer));
+    } else {
+        client_main(stop, fd, source, options, std::move(finished), std::move(peer));
+    }
+}
+
 int open_listener(const std::string& bind_address, const std::string& port) {
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
@@ -116,8 +164,17 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
         log_message(std::format("serving on {}:{}  (connect with: telnet <host> {})", options.bind_address,
                                 options.port, options.port));
     }
+    // The same port for both (the default): one listener, and each connection is told apart by
+    // its first bytes.
+    const bool shared = !options.port.empty() && options.gpu_port == options.port;
     int gpu_fd = -1;
-    if (!options.gpu_port.empty()) {
+    if (shared) {
+        log_message(std::format("GPU viewers on the same port  (connect with: telnetslides-view <host> {})",
+                                options.port));
+        if (options.bound_gpu_port != nullptr) {
+            options.bound_gpu_port->store(std::atoi(options.port.c_str()));
+        }
+    } else if (!options.gpu_port.empty()) {
         gpu_fd = open_listener(options.bind_address, options.gpu_port);
         if (gpu_fd < 0) {
             if (telnet_fd >= 0) {
@@ -202,7 +259,10 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
 
             ClientSlot& slot = clients.emplace_back();
             slot.finished = std::make_shared<std::atomic<bool>>(false);
-            if (gpu) {
+            if (shared) {
+                slot.thread = std::jthread(shared_client_main, fd, &source, session_options, options.fps, &shutdown,
+                                           slot.finished, peer);
+            } else if (gpu) {
                 slot.thread = std::jthread(gpu_client_main, fd, &source, options.fps, &shutdown, slot.finished, peer);
             } else {
                 slot.thread = std::jthread(client_main, fd, &source, session_options, slot.finished, peer);
