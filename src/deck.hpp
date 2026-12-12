@@ -92,6 +92,7 @@ struct KeyBinding {
 struct SlideSettings {
     std::string transition = "none";
     double transition_time = 0.6;
+    bool transition_time_set = false;  // given in the deck (else some transitions take longer)
     std::string animation = "none";
     double animation_speed = 1.0;
     // `pulse: PERIOD [AMOUNT]`: how {pulse} spans and ::: pulse sections breathe.

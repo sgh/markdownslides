@@ -334,6 +334,7 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
             return SettingResult::Invalid;
         }
         s.transition_time = d;
+        s.transition_time_set = true;
         return SettingResult::Applied;
     }
     if (key == "animation") {

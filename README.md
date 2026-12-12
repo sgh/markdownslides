@@ -172,7 +172,8 @@ their comments as text, and `<!-- pause -->` alone on a line is a pause.
 
 Transitions run when changing slides. A slide's transition is how it arrives; going back from it plays
 that same transition in reverse (an iris that opened closes again), so going back retraces going
-forward. 3D camera moves run the other way.
+forward. The exception is `explode`: going back blows up the slide you are leaving. An explosion takes 2
+seconds unless `transition-time` is set. 3D camera moves run the other way.
 
 **3D stage.** In the GPU viewer every slide has a place in space (from `layout`, or
 `position`/`rotation`), and changing slides moves the camera:
