@@ -1,7 +1,7 @@
 #include "deck.hpp"
 
 #include "effects.hpp"
-#include "render.hpp"
+#include "slide_style.hpp"
 
 #include <algorithm>
 #include <charconv>

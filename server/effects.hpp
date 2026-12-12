@@ -1,7 +1,5 @@
 #pragma once
 
-#include "canvas.hpp"
-
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -28,8 +26,7 @@ enum class TransitionKind {
     ZoomIn,
     ZoomOut,
     Random,
-    // 3D transitions: performed by the GPU client by moving the camera and slide layers through
-    // the 3D stage. Terminal viewers get a flat stand-in (see flat_transition).
+    // 3D transitions: the viewer moves the camera and slide layers through the 3D stage.
     Fly,
     Zoom,
     Cube,
@@ -64,16 +61,4 @@ bool is_3d_transition(TransitionKind kind);
 bool is_one_way_transition(TransitionKind kind);
 // How long a transition takes when the deck does not say (seconds): some need longer to be seen.
 double default_transition_time(TransitionKind kind, double fallback);
-// The cell-based transition used instead of a 3D one where there is no 3D stage (terminals).
-TransitionKind flat_transition(TransitionKind kind);
-
-// Blends `from` into `to`; progress runs from 0 (all `from`) to 1 (all `to`).
-Canvas apply_transition(TransitionKind kind, const Canvas& from, const Canvas& to, double progress,
-                        std::uint32_t seed);
-
-// Animates the cells where `content` differs from `base`, `t` seconds into the animation.
-// Writes the frame to `out` and returns true once the animation has finished.
-bool apply_animation(AnimationKind kind, const Canvas& content, const Canvas& base, double t, double speed,
-                     std::uint32_t seed, Canvas& out);
-
 }  // namespace ts

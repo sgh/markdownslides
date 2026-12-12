@@ -113,12 +113,10 @@ void finish_scene_images(Scene& scene);
 
 // True if anything in the scene still moves at time t.
 bool scene_is_live(const Scene& scene, double t);
-// Renders the scene at time t into straight RGBA pixels (width x height).
-std::vector<std::uint8_t> render_scene(const Scene& scene, int width, int height, double t, Rgba default_color);
 
-// An element's placement at one moment, as render_scene applies it: rest space is scaled about
-// `anchor`, rotated about `pivot`, then translated by (dx, dy). GPU viewers receive these and test
-// pixels against the shapes themselves, at full resolution.
+// An element's placement at one moment: rest space is scaled about `anchor`, rotated about
+// `pivot`, then translated by (dx, dy). The viewer receives these and tests pixels against the
+// shapes itself, at full resolution.
 struct ElementPose {
     const SceneElement* element = nullptr;
     double dx = 0.0;

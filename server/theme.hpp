@@ -12,7 +12,7 @@
 // ($XDG_CONFIG_HOME or ~/.config, then telnetslides/themes/NAME.theme), then among the built-in
 // ones; `theme: some/path.theme` names a file (relative to the deck).
 
-#include "canvas.hpp"
+#include "cells.hpp"
 
 #include <span>
 #include <string>

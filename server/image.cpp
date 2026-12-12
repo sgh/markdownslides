@@ -75,71 +75,6 @@ std::vector<std::uint8_t> resample(const std::vector<std::uint8_t>& src, int sw,
     return out;
 }
 
-// One output pixel after alpha handling: either an opaque colour or transparent.
-struct Pixel {
-    Color color = kDefaultColor;
-    bool opaque = false;
-};
-
-Pixel resolve_pixel(const std::uint8_t* p, bool have_bg, int br, int bgc, int bb) {
-    Pixel px;
-    const int a = p[3];
-    if (have_bg) {
-        px.opaque = true;
-        px.color = rgb((p[0] * a + br * (255 - a)) / 255, (p[1] * a + bgc * (255 - a)) / 255,
-                       (p[2] * a + bb * (255 - a)) / 255);
-    } else if (a >= kAlphaThreshold) {
-        px.opaque = true;
-        px.color = rgb(p[0], p[1], p[2]);
-    }
-    return px;
-}
-
-}  // namespace
-
-std::vector<std::vector<Cell>> pixels_to_cells(const std::vector<std::uint8_t>& px, int columns, int pixel_rows,
-                                               Color background) {
-    int br = 0;
-    int bgc = 0;
-    int bb = 0;
-    const bool have_bg = color_to_rgb(background, br, bgc, bb);
-    Style empty;
-    empty.bg = background;
-
-    const int rows = (pixel_rows + 1) / 2;
-    std::vector<std::vector<Cell>> out(static_cast<std::size_t>(std::max(0, rows)));
-    for (int row = 0; row < rows; ++row) {
-        std::vector<Cell>& line = out[static_cast<std::size_t>(row)];
-        line.reserve(static_cast<std::size_t>(columns));
-        const int ty = row * 2;
-        const int by = ty + 1;
-        for (int x = 0; x < columns; ++x) {
-            const std::size_t xi = static_cast<std::size_t>(x);
-            const Pixel top = resolve_pixel(px.data() + (static_cast<std::size_t>(ty) * static_cast<std::size_t>(columns) + xi) * 4,
-                                            have_bg, br, bgc, bb);
-            Pixel bottom;  // transparent when the image has an odd number of pixel rows
-            if (by < pixel_rows) {
-                bottom = resolve_pixel(px.data() + (static_cast<std::size_t>(by) * static_cast<std::size_t>(columns) + xi) * 4,
-                                       have_bg, br, bgc, bb);
-            } else if (have_bg) {
-                bottom.opaque = true;
-                bottom.color = background;
-            }
-            Cell c{U' ', empty};
-            if (top.opaque && bottom.opaque) {
-                c = Cell{U'▀', Style{top.color, bottom.color, 0}};
-            } else if (top.opaque) {
-                c = Cell{U'▀', Style{top.color, background, 0}};
-            } else if (bottom.opaque) {
-                c = Cell{U'▄', Style{bottom.color, background, 0}};
-            }
-            line.push_back(c);
-        }
-    }
-    return out;
-}
-
-namespace {
 
 bool looks_like_svg(const std::string& path, const std::vector<char>& data) {
     if (path.ends_with(".svg") || path.ends_with(".SVG") || path.ends_with(".svgz")) {
@@ -248,7 +183,6 @@ bool Image::load_svg(const std::string& data, std::string& error) {
     height_ = h;
     rgba_ = std::move(rgba);
     const std::lock_guard lock(cache_mutex_);
-    cache_.clear();
     rasters_.clear();
     return true;
 #else
@@ -328,37 +262,7 @@ bool Image::load(const std::string& path, std::string& error) {
     width_ = w;
     height_ = h;
     rgba_ = std::move(rgba);
-    const std::lock_guard lock(cache_mutex_);
-    cache_.clear();
     return true;
-}
-
-std::vector<std::vector<Cell>> Image::cells(int columns, int pixel_rows, Color background) const {
-    if (columns <= 0 || pixel_rows <= 0 || width_ <= 0 || height_ <= 0) {
-        return {};
-    }
-    {
-        const std::lock_guard lock(cache_mutex_);
-        for (const CacheEntry& e : cache_) {
-            if (e.columns == columns && e.pixel_rows == pixel_rows && e.background == background) {
-                return e.rows;
-            }
-        }
-    }
-
-    std::vector<std::vector<Cell>> out = pixels_to_cells(resample(rgba_, width_, height_, columns, pixel_rows), columns, pixel_rows, background);
-
-    const std::lock_guard lock(cache_mutex_);
-    if (cache_.size() >= kMaxCacheEntries) {
-        cache_.erase(cache_.begin());
-    }
-    CacheEntry entry;
-    entry.columns = columns;
-    entry.pixel_rows = pixel_rows;
-    entry.background = background;
-    entry.rows = out;
-    cache_.push_back(std::move(entry));
-    return out;
 }
 
 }  // namespace ts

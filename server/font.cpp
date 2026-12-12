@@ -101,12 +101,6 @@ const Glyph* find_glyph(char32_t c) {
     return nullptr;
 }
 
-int glyph_width(const Glyph& g) {
-    return static_cast<int>(std::strlen(g.rows[0]));
-}
-
-}  // namespace
-
 bool big_text_supported(std::u32string_view text) {
     for (char32_t c : text) {
         if (find_glyph(c) == nullptr) {
@@ -116,16 +110,7 @@ bool big_text_supported(std::u32string_view text) {
     return !text.empty();
 }
 
-int big_text_width(std::u32string_view text) {
-    int w = 0;
-    for (char32_t c : text) {
-        const Glyph* g = find_glyph(c);
-        if (g != nullptr) {
-            w += glyph_width(*g) + 1;
-        }
-    }
-    return w > 0 ? w - 1 : 0;
-}
+}  // namespace
 
 bool render_big_text(std::u32string_view text, std::vector<std::u32string>& rows) {
     if (!big_text_supported(text)) {

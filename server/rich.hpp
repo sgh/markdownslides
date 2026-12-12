@@ -4,7 +4,7 @@
 #include "effects.hpp"
 #include "fonts.hpp"
 #include "protocol.hpp"
-#include "render.hpp"
+#include "slide_style.hpp"
 
 #include <cstdint>
 #include <string_view>

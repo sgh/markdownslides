@@ -1,6 +1,6 @@
 #pragma once
 
-// Binary protocol between the slideshow backend and the GPU viewer ("TSG").
+// Binary protocol between the slideshow server and the viewer ("TSG").
 //
 // Every message is   u32 length | u8 type | payload   where length counts type + payload.
 // All integers are little-endian, floats are IEEE-754 binary32.
@@ -9,21 +9,18 @@
 //   Hello   u32 magic 'TSG1', u16 version, ViewSize
 //   Resize  ViewSize
 //   Key     u8 KeyCode, u32 code point
-// ViewSize = u16 cols, u16 rows, u16 cell_w, u16 cell_h, u16 view_w, u16 view_h (pixels)
+// ViewSize = u16 view_w, u16 view_h (the window, in pixels), u16 text_px (the viewer's text size)
 //
 // Server -> viewer
 //   Welcome u16 version, title (UTF-8, rest of payload)
 //   Reset   (empty) forget every layer and track
-//   Layer   u16 id, u8 flags, u16 cols, u16 rows, u32 raw size, data (zlib if flags & 2)
-//           data = runs of  u16 y, u16 x, u16 n, n * Cell  (flags & 1: full frame, else delta)
-//           Cell = u32 code point, i32 fg, i32 bg, u8 attr (Color encoding of canvas.hpp)
 //   Stage   u16 tracks; per track: u16 id, u8 motions; per motion: f32 delay, f32 duration,
 //           u8 ease, u8 path, Pose from, Pose to, vec3 aux, vec3 axis, f32 angle
 //           Pose = vec3 position, vec4 rotation (x y z w), f32 width, f32 height, f32 opacity
 //   Bye     (empty) the presentation ended (viewer quit)
 //   Bitmap  u32 id, u16 width, u16 height, u32 raw size, zlib(RGBA, straight alpha)
-//   Graphics u16 layer, u16 items, GraphicItem*: native-resolution pictures drawn over a layer's
-//           cells (images, and vector scenes re-sent every animation frame); see encode_graphics
+//   Graphics u16 layer, u16 items, GraphicItem*: pictures drawn on a layer (images, and vector
+//           scenes re-sent every animation frame); see encode_graphics
 //   Draw    u16 layer, u32 raw size, zlib(DrawList): what a slide (or the overlay layer) shows,
 //           as vector text and shapes in layer pixels; see encode_draw_list
 //   Font    u8 id, u8 flags, u16 family length, family, u32 raw size, zlib(font file); raw size 0
@@ -44,7 +41,7 @@
 // Layer ids: slide index, or kHudLayer for the screen-space overlay. Track ids: layer ids, or
 // kCameraTrack.
 
-#include "canvas.hpp"
+#include "cells.hpp"
 #include "effect_slots.hpp"
 #include "keys.hpp"
 #include "stage_math.hpp"
@@ -58,7 +55,7 @@
 namespace ts::proto {
 
 inline constexpr std::uint32_t kMagic = 0x31475354u;  // "TSG1"
-inline constexpr std::uint16_t kVersion = 12;
+inline constexpr std::uint16_t kVersion = 13;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -72,7 +69,6 @@ enum class MsgType : std::uint8_t {
     Ping = 0x04,
     Welcome = 0x81,
     Reset = 0x82,
-    Layer = 0x83,
     Stage = 0x84,
     Bye = 0x85,
     Bitmap = 0x86,
@@ -91,12 +87,9 @@ enum class MsgType : std::uint8_t {
 };
 
 struct ViewSize {
-    int cols = 80;
-    int rows = 24;
-    int cell_w = 10;
-    int cell_h = 20;
     int view_w = 800;
     int view_h = 480;
+    int text_px = 18;  // the viewer's text size: its font size times its zoom
 };
 
 // Little-endian writer for message payloads.
@@ -380,20 +373,5 @@ bool parse_reload(std::string_view payload, ReloadSpec& spec);
 
 std::string forget(const std::vector<std::uint32_t>& bitmaps);
 bool parse_forget(std::string_view payload, std::vector<std::uint32_t>& bitmaps);
-
-// Encodes successive canvases of one layer as full or delta Layer messages.
-class LayerEncoder {
-public:
-    void invalidate() noexcept { valid_ = false; }
-    // Returns an empty string if nothing changed since the last call.
-    std::string encode(std::uint16_t id, const Canvas& frame);
-
-private:
-    Canvas prev_;
-    bool valid_ = false;
-};
-
-// Applies a Layer message to `canvas` (resized on full frames). Returns false on malformed data.
-bool apply_layer(std::string_view payload, std::uint16_t& id, Canvas& canvas, std::string& error);
 
 }  // namespace ts::proto

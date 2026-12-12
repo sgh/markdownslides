@@ -1,8 +1,7 @@
 #include "gpu_session.hpp"
 
 #include "log.hpp"
-#include "render.hpp"
-#include "session.hpp"
+#include "slide_style.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -18,14 +17,30 @@
 #include <iterator>
 
 #include <poll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace ts {
 
 namespace {
 
-constexpr int kMaxCols = 500;  // same limits as the presenter
-constexpr int kMaxRows = 250;
+// Writes all of `data`, retrying on EINTR. False if the viewer is gone or stuck (the socket's
+// send timeout).
+bool send_all(int fd, std::string_view data) {
+    std::size_t off = 0;
+    while (off < data.size()) {
+        const ssize_t n = ::send(fd, data.data() + off, data.size() - off, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        off += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
 
 std::uint32_t pack(Rgba c) {
     return static_cast<std::uint32_t>(c.r) | (static_cast<std::uint32_t>(c.g) << 8) |
@@ -131,7 +146,7 @@ void fit(double w, double h, double area_w, double area_h, double& out_w, double
 }  // namespace
 
 GpuSession::GpuSession(DeckSource& source, int fd, int fps, const std::atomic<bool>* shutdown)
-    : fd_(fd), fps_(fps), shutdown_(shutdown), presenter_(source, true) {}
+    : fd_(fd), fps_(fps), shutdown_(shutdown), presenter_(source) {}
 
 bool GpuSession::send(std::string_view data) {
     if (closed_) {
@@ -147,7 +162,7 @@ bool GpuSession::flush() {
         return !closed_;
     }
     out_ += proto::message(proto::MsgType::Sync, {});
-    const bool ok = send_all(fd_, out_, true);
+    const bool ok = send_all(fd_, out_);
     out_.clear();
     if (!ok) {
         closed_ = true;
@@ -156,13 +171,9 @@ bool GpuSession::flush() {
 }
 
 void GpuSession::apply_view(const proto::ViewSize& view) {
-    proto::ViewSize v = view;
-    v.cols = std::clamp(v.cols, 20, kMaxCols);
-    v.rows = std::clamp(v.rows, 8, kMaxRows);
-    const bool changed = v.cols != view_.cols || v.rows != view_.rows || v.cell_w != view_.cell_w ||
-                         v.cell_h != view_.cell_h || v.view_w != view_.view_w || v.view_h != view_.view_h;
-    view_ = v;
-    presenter_.set_size(v.cols, v.rows);
+    const bool changed =
+        view.text_px != view_.text_px || view.view_w != view_.view_w || view.view_h != view_.view_h;
+    view_ = view;
     if (changed) {
         needs_rebuild_ = true;
     }
@@ -301,7 +312,7 @@ RichView GpuSession::rich_view() const {
     RichView v;
     v.width = std::max(64, view_.view_w);
     v.height = std::max(48, view_.view_h);
-    v.text_scale = std::clamp(static_cast<double>(view_.cell_h) / 18.0, 0.4, 4.0);
+    v.text_scale = std::clamp(static_cast<double>(view_.text_px) / 18.0, 0.4, 4.0);
     return v;
 }
 

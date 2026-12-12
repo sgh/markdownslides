@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -22,26 +23,17 @@ bool near(double a, double b, double eps = 1e-3) {
     return std::fabs(a - b) <= eps;
 }
 
-// Feeds `stream` through a MessageReader one byte at a time and applies every Layer message.
-bool apply_stream(const std::string& stream, ts::Canvas& canvas, int& messages) {
+// Feeds `stream` through a MessageReader one byte at a time; returns its messages' payloads.
+bool read_stream(const std::string& stream, std::vector<ts::proto::MsgType>& types, std::vector<std::string>& payloads) {
     ts::proto::MessageReader reader;
-    messages = 0;
     for (char c : stream) {
         reader.feed(&c, 1);
         ts::proto::MsgType type{};
         std::string payload;
         bool error = false;
         while (reader.next(type, payload, error)) {
-            ++messages;
-            if (type != ts::proto::MsgType::Layer) {
-                return false;
-            }
-            std::uint16_t id = 0;
-            std::string err;
-            if (!ts::proto::apply_layer(payload, id, canvas, err) || id != 7) {
-                std::fprintf(stderr, "apply_layer: %s\n", err.c_str());
-                return false;
-            }
+            types.push_back(type);
+            payloads.push_back(payload);
         }
         if (error) {
             return false;
@@ -50,41 +42,82 @@ bool apply_stream(const std::string& stream, ts::Canvas& canvas, int& messages) 
     return true;
 }
 
-void test_layers() {
-    ts::Canvas a(120, 40, ts::Style{ts::rgb(10, 20, 30), 4, 0});
-    a.write(3, 2, U"Hello, GPU! 🚀 漢字", ts::Style{196, ts::kDefaultColor, ts::kAttrBold});
-    for (int x = 0; x < 120; ++x) {
-        a.put(x, 30, U'▀', ts::Style{ts::rgb(x * 2, 255 - x, 7), ts::rgb(1, 2, x), 0});
+void test_draw_and_graphics() {
+    ts::proto::DrawList list;
+    list.width = 1280.0f;
+    list.height = 800.0f;
+    list.clear = 0xFF1A1410u;
+    list.pulse_period = 1.2f;
+    list.marquees.push_back(ts::proto::Marquee{40.0f, 900.0f});
+    list.fx_groups.resize(1);
+    list.fx_groups[0].effects = 5;
+    list.fx_groups[0].params[3] = 0.25f;
+    ts::proto::DrawOp text;
+    text.kind = ts::proto::OpKind::Text;
+    text.text = U"Hello, GPU! 🚀 漢字";
+    for (std::size_t i = 0; i < text.text.size(); ++i) {
+        text.xs.push_back(static_cast<float>(i) * 9.5f);
     }
-    ts::proto::LayerEncoder enc;
-    const std::string full = enc.encode(7, a);
-    check(!full.empty(), "full frame is sent");
-    check(enc.encode(7, a).empty(), "unchanged frame sends nothing");
+    text.size = 32.0f;
+    text.color = 0xFF00D7FFu;
+    text.pulse = 3;
+    text.marquee = 1;
+    text.fx_group = 1;
+    text.animated = true;
+    text.anim.dx = -40.0f;
+    text.anim.ease = ts::proto::Ease::Bounce;
+    list.ops.push_back(text);
+    ts::proto::DrawOp rect;
+    rect.kind = ts::proto::OpKind::Rect;
+    rect.w = 300.0f;
+    rect.h = 4.0f;
+    rect.radius = 2.0f;
+    rect.fill = 0x80FFFFFFu;
+    list.ops.push_back(rect);
 
-    ts::Canvas b = a;
-    b.write(10, 20, U"changed", ts::Style{ts::kDefaultColor, ts::kTransparentColor, ts::kAttrUnderline});
-    const std::string delta = enc.encode(7, b);
-    check(!delta.empty() && delta.size() < 400, "small change gives a small delta");
+    ts::proto::GraphicItem g;
+    g.kind = ts::proto::GraphicKind::Scene;
+    g.bitmap = 42;
+    ts::proto::ShapeInstance shape;
+    shape.kind = 3;
+    shape.r = 12.0f;
+    shape.points = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    g.shapes.push_back(shape);
 
-    ts::Canvas got;
-    int n = 0;
-    check(apply_stream(full + delta, got, n), "stream applies");
-    check(n == 2, "two messages");
-    ts::Canvas want = b;
-    want.normalize_wide();
-    check(got == want, "decoded canvas equals the source");
-
-    ts::Canvas c(50, 10);
-    const std::string resized = enc.encode(7, c);
-    check(apply_stream(resized, got, n) && got.width() == 50 && got.height() == 10, "resize sends a full frame");
+    std::vector<ts::proto::MsgType> types;
+    std::vector<std::string> payloads;
+    check(read_stream(ts::proto::draw(7, list) + ts::proto::graphics(7, {g}), types, payloads) && types.size() == 2 &&
+              types[0] == ts::proto::MsgType::Draw && types[1] == ts::proto::MsgType::Graphics,
+          "draw and graphics framed");
+    if (types.size() != 2) {
+        return;
+    }
+    std::uint16_t layer = 0;
+    ts::proto::DrawList back;
+    check(ts::proto::parse_draw(payloads[0], layer, back) && layer == 7, "draw parsed");
+    check(back.ops.size() == 2 && back.ops[0].text == text.text && back.ops[0].xs == text.xs &&
+              back.ops[0].pulse == 3 && back.ops[0].marquee == 1 && back.ops[0].fx_group == 1 &&
+              back.ops[0].animated && back.ops[0].anim.ease == ts::proto::Ease::Bounce &&
+              near(back.ops[0].anim.dx, -40.0) && back.ops[0].color == text.color,
+          "text op round trip");
+    check(back.ops.size() == 2 && back.ops[1].kind == ts::proto::OpKind::Rect && near(back.ops[1].w, 300.0) &&
+              back.ops[1].fill == rect.fill && !back.ops[1].animated,
+          "rect op round trip");
+    check(back.clear == list.clear && back.marquees.size() == 1 && near(back.marquees[0].period, 900.0) &&
+              back.fx_groups.size() == 1 && back.fx_groups[0].effects == 5 && near(back.fx_groups[0].params[3], 0.25),
+          "draw list round trip");
+    std::vector<ts::proto::GraphicItem> items;
+    check(ts::proto::parse_graphics(payloads[1], layer, items) && items.size() == 1 &&
+              items[0].kind == ts::proto::GraphicKind::Scene && items[0].bitmap == 42 && items[0].shapes.size() == 1 &&
+              items[0].shapes[0].points == shape.points && near(items[0].shapes[0].r, 12.0),
+          "graphics round trip");
+    // A truncated draw list is rejected, not read past its end.
+    check(!ts::proto::parse_draw(payloads[0].substr(0, payloads[0].size() - 3), layer, back), "truncated draw rejected");
 }
 
 void test_control_messages() {
     ts::proto::ViewSize v;
-    v.cols = 133;
-    v.rows = 41;
-    v.cell_w = 11;
-    v.cell_h = 23;
+    v.text_px = 23;
     v.view_w = 1470;
     v.view_h = 950;
     ts::proto::MessageReader reader;
@@ -96,7 +129,7 @@ void test_control_messages() {
     bool error = false;
     ts::proto::ViewSize back;
     check(reader.next(type, payload, error) && type == ts::proto::MsgType::Hello, "hello framed");
-    check(ts::proto::parse_hello(payload, back) && back.cols == 133 && back.cell_h == 23 && back.view_w == 1470,
+    check(ts::proto::parse_hello(payload, back) && back.text_px == 23 && back.view_w == 1470,
           "hello parsed");
     ts::KeyEvent ev;
     check(reader.next(type, payload, error) && ts::proto::parse_key(payload, ev) && ev.code == ts::KeyCode::Char &&
@@ -301,7 +334,7 @@ void test_pause() {
 int main() {
     test_pause();
     test_display_messages();
-    test_layers();
+    test_draw_and_graphics();
     test_control_messages();
     test_stage();
     if (g_failures == 0) {

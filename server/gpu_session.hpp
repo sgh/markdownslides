@@ -6,7 +6,7 @@
 #include "stage.hpp"
 
 #include "fonts.hpp"
-#include "render.hpp"
+#include "slide_style.hpp"
 #include "rich.hpp"
 
 #include <atomic>

@@ -10,12 +10,6 @@ namespace ts::proto {
 
 namespace {
 
-constexpr std::uint32_t kFlagFull = 1;
-constexpr std::uint32_t kFlagCompressed = 2;
-constexpr std::size_t kCellBytes = 13;
-constexpr std::size_t kCompressThreshold = 512;
-constexpr int kMaxGrid = 4096;
-
 // Each *_fields template lists a structure's fields once: with a Writer it writes them, with a
 // Reader it reads into them (protocol.hpp). Checks on what was read follow in the parse_*.
 
@@ -34,41 +28,21 @@ std::uint32_t count_fields(IO& io, V& v, std::uint32_t max) {
     return static_cast<std::uint32_t>(std::min<std::size_t>(n, v.size()));
 }
 
-template <class IO, class C>
-void cell_fields(IO& io, C& c) {
-    io.v32(c.ch);
-    io.vi32(c.style.fg);
-    io.vi32(c.style.bg);
-    io.v8(c.style.attr);
-}
-
 template <class IO, class S>
 void view_size_fields(IO& io, S& s) {
-    io.v16(s.cols);
-    io.v16(s.rows);
-    io.v16(s.cell_w);
-    io.v16(s.cell_h);
     io.v16(s.view_w);
     io.v16(s.view_h);
+    io.v16(s.text_px);
 }
 
 bool read_view_size(Reader& r, ViewSize& s) {
     ViewSize v;
     view_size_fields(r, v);
-    if (!r.ok() || v.cols < 1 || v.rows < 1 || v.cell_w < 1 || v.cell_h < 1 || v.view_w < 1 || v.view_h < 1) {
+    if (!r.ok() || v.view_w < 1 || v.view_h < 1 || v.text_px < 1) {
         return false;
     }
     s = v;
     return true;
-}
-
-void put_run(Writer& w, const Canvas& frame, int y, int x0, int x1) {
-    w.u16(static_cast<std::uint32_t>(y));
-    w.u16(static_cast<std::uint32_t>(x0));
-    w.u16(static_cast<std::uint32_t>(x1 - x0));
-    for (int x = x0; x < x1; ++x) {
-        cell_fields(w, frame.at(x, y));
-    }
 }
 
 }  // namespace
@@ -743,100 +717,6 @@ bool parse_graphics(std::string_view payload, std::uint16_t& layer, std::vector<
         }
     }
     return r.ok() && r.remaining() == 0;
-}
-
-std::string LayerEncoder::encode(std::uint16_t id, const Canvas& input) {
-    Canvas frame = input;
-    frame.normalize_wide();
-    const bool full = !valid_ || !prev_.same_size(frame);
-    if (!full && prev_ == frame) {
-        return {};
-    }
-
-    Writer runs;
-    for (int y = 0; y < frame.height(); ++y) {
-        if (full) {
-            put_run(runs, frame, y, 0, frame.width());
-            continue;
-        }
-        int x = 0;
-        while (x < frame.width()) {
-            if (prev_.at(x, y) == frame.at(x, y)) {
-                ++x;
-                continue;
-            }
-            int end = x + 1;
-            while (end < frame.width() && prev_.at(end, y) != frame.at(end, y)) {
-                ++end;
-            }
-            put_run(runs, frame, y, x, end);
-            x = end;
-        }
-    }
-    prev_ = std::move(frame);
-    valid_ = true;
-
-    const std::string& raw = runs.data();
-    std::uint32_t flags = full ? kFlagFull : 0;
-    std::string body = raw.size() >= kCompressThreshold ? deflate(raw, 1) : std::string();
-    if (!body.empty() && body.size() < raw.size()) {
-        flags |= kFlagCompressed;
-    } else {
-        body = raw;
-    }
-
-    Writer w;
-    w.u16(id);
-    w.u8(flags);
-    w.u16(static_cast<std::uint32_t>(prev_.width()));
-    w.u16(static_cast<std::uint32_t>(prev_.height()));
-    w.u32(static_cast<std::uint32_t>(raw.size()));
-    w.bytes(body);
-    return message(MsgType::Layer, w.data());
-}
-
-bool apply_layer(std::string_view payload, std::uint16_t& id, Canvas& canvas, std::string& error) {
-    Reader r(payload);
-    id = static_cast<std::uint16_t>(r.u16());
-    const std::uint32_t flags = r.u8();
-    const int cols = static_cast<int>(r.u16());
-    const int rows = static_cast<int>(r.u16());
-    const std::uint32_t raw_size = r.u32();
-    if (!r.ok() || cols < 1 || rows < 1 || cols > kMaxGrid || rows > kMaxGrid || raw_size > kMaxMessage) {
-        error = "bad layer header";
-        return false;
-    }
-    std::string inflated;
-    std::string_view data = r.rest();
-    if ((flags & kFlagCompressed) != 0) {
-        if (!inflate(data, raw_size, inflated)) {
-            error = "corrupt compressed layer";
-            return false;
-        }
-        data = inflated;
-    }
-    if ((flags & kFlagFull) != 0) {
-        if (canvas.width() != cols || canvas.height() != rows) {
-            canvas = Canvas(cols, rows);
-        }
-    } else if (canvas.width() != cols || canvas.height() != rows) {
-        error = "delta for a layer of a different size";
-        return false;
-    }
-    Reader runs(data);
-    while (runs.remaining() > 0) {
-        const int y = static_cast<int>(runs.u16());
-        const int x = static_cast<int>(runs.u16());
-        const int n = static_cast<int>(runs.u16());
-        if (!runs.ok() || y >= rows || x + n > cols || runs.remaining() < static_cast<std::size_t>(n) * kCellBytes) {
-            error = "bad layer run";
-            return false;
-        }
-        for (int i = 0; i < n; ++i) {
-            cell_fields(runs, canvas.at(x + i, y));
-        }
-    }
-    return true;
 }
 
 }  // namespace ts::proto

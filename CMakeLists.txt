@@ -24,7 +24,7 @@ set(TS_WARNINGS $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wshadow
 # (with its key codes and effect property slots) and the 3D motion math. The viewer sees nothing
 # else of the backend.
 add_library(ts_core STATIC
-  common/canvas.cpp
+  common/cells.cpp
   common/protocol.cpp
 )
 target_include_directories(ts_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/common)
@@ -68,17 +68,13 @@ std::span<const BuiltinTheme> builtin_themes() {
 add_library(ts_backend STATIC
   server/deck.cpp
   server/font.cpp
-  server/render.cpp
+  server/slide_style.cpp
   server/theme.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/generated/theme_data.cpp
   server/effects.cpp
   server/effect_params.cpp
-  server/terminal.cpp
-  server/telnet.cpp
-  server/input.cpp
   server/deck_source.cpp
   server/presenter.cpp
-  server/session.cpp
   server/gpu_session.cpp
   server/rich.cpp
   server/fonts.cpp
@@ -178,38 +174,41 @@ target_compile_options(protocol_test PRIVATE ${TS_WARNINGS})
 target_link_libraries(protocol_test PRIVATE ts_core)
 add_test(NAME protocol_roundtrip COMMAND protocol_test)
 
-# render_dump: draws one slide, fully built, as character cells (what a terminal would show), for
-# the tests below. Not installed.
+# render_dump: lays out one slide, fully built, as the viewer is sent it, and prints its text and
+# pictures, for the tests below. Not installed.
 add_executable(render_dump tests/render_dump.cpp)
 target_compile_options(render_dump PRIVATE ${TS_WARNINGS})
 target_link_libraries(render_dump PRIVATE ts_backend)
 
+# Debug builds run under LeakSanitizer; fontconfig's caches are not leaks of ours.
+set(TS_TEST_ENV "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan.supp")
+
 add_test(NAME demo_deck_parses
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_deck_renders
-         COMMAND render_dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+         COMMAND render_dump 3 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 add_test(NAME demo_image_renders
-         COMMAND render_dump 9 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
-set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
+         COMMAND render_dump 9 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+set_tests_properties(demo_image_renders PROPERTIES PASS_REGULAR_EXPRESSION "\\[image\\]")
 add_test(NAME demo_scene_renders
-         COMMAND render_dump 10 --at 1.5 --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
-set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "▀▀▀▀")
+         COMMAND render_dump 10 --at 1.5 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+set_tests_properties(demo_scene_renders PROPERTIES PASS_REGULAR_EXPRESSION "\\[scene\\]")
 add_test(NAME effects_deck_parses
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_deck_parses PROPERTIES FAIL_REGULAR_EXPRESSION "warning")
 # Key bindings and effect properties belong to the slide header, never to the slide's text.
 add_test(NAME effects_bindings_stay_in_header
-         COMMAND render_dump 2 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 2 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_bindings_stay_in_header PROPERTIES FAIL_REGULAR_EXPRESSION "bind:|glow\\.")
 # Pulse markup ({pulse} spans, ::: pulse sections, the pulse: setting) never shows as text; the
 # slide quotes some of it as inline code on purpose, so only the live markup is checked.
 add_test(NAME effects_pulse_markup_hidden
-         COMMAND render_dump 11 --size 110x34 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 11 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_pulse_markup_hidden PROPERTIES PASS_REGULAR_EXPRESSION "makes this beat"
-                     FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.md[^│]*:::")
+                     FAIL_REGULAR_EXPRESSION "[{]gold[}]|[{]pulse[}]Pulsing|whole bullet line[{]|pulse: 1\\.1|telnetslides --local effects.md[^\n]*:::")
 # <!-- comments --> vanish (inline, whole lines, across lines); code and <!-- pause --> stay.
 add_test(NAME markdown_comments
-         COMMAND render_dump 1 --size 70x22 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
 set_tests_properties(markdown_comments PROPERTIES PASS_REGULAR_EXPRESSION "Visible text\\..*kept in a fence"
                      FAIL_REGULAR_EXPRESSION "hidden|multi-line|not a heading|in the header")
 # auto-step: a deck default, true (0.5 s), 1 (a second, not true), false, and an out-of-range value warned about.
@@ -220,14 +219,14 @@ set_tests_properties(auto_step_parses PROPERTIES PASS_REGULAR_EXPRESSION
 # A theme file next to the deck (tests/themes/custom.theme: night with gold headings), and an
 # unknown theme, which falls back to the default with a warning.
 add_test(NAME custom_theme_used
-         COMMAND render_dump 1 --ansi --size 40x12 ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
-set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "38;5;220;48;5;235m")
+         COMMAND render_dump 1 --colors ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
+set_tests_properties(custom_theme_used PROPERTIES PASS_REGULAR_EXPRESSION "background #262626.*[{]#ffd700[}]Custom")
 add_test(NAME custom_theme_unknown_warns
          COMMAND telnetslides --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/custom_theme.md)
 set_tests_properties(custom_theme_unknown_warns PROPERTIES PASS_REGULAR_EXPRESSION "slide 2: theme: no theme 'nosuch'")
 # ASCII art and animation frames are drawn exactly as written: \, _ and * are not markup there.
 add_test(NAME art_is_verbatim
-         COMMAND render_dump 1 --size 60x16 ${CMAKE_CURRENT_SOURCE_DIR}/tests/art_verbatim.md)
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/art_verbatim.md)
 set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
                      "/\\\\_/\\\\  \\*a\\* _b_.*\\\\o/ _o_")
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
@@ -243,11 +242,11 @@ set_tests_properties(plain_markdown_slides PROPERTIES PASS_REGULAR_EXPRESSION
                      "5 slide\\(s\\) — Project Report.*1\\. Project Report.*2\\. Goals.*5\\. Quotes and breaks")
 # ... and indented code, ~~~ fences and links as in Markdown.
 add_test(NAME plain_markdown_blocks
-         COMMAND render_dump 4 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
+         COMMAND render_dump 4 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
 set_tests_properties(plain_markdown_blocks PROPERTIES PASS_REGULAR_EXPRESSION
-                     "│ make -j8     │.*─ python ─.*│ A tilde fence works too\\. │")
+                     "make -j8.*PYTHON.*def greet.*A tilde fence works too\\.")
 add_test(NAME plain_markdown_links
-         COMMAND render_dump 3 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
+         COMMAND render_dump 3 ${CMAKE_CURRENT_SOURCE_DIR}/examples/plain.md)
 set_tests_properties(plain_markdown_links PROPERTIES PASS_REGULAR_EXPRESSION "see the manual"
                      FAIL_REGULAR_EXPRESSION "manual\\.md")
 add_test(NAME check_lists_effects
@@ -255,16 +254,19 @@ add_test(NAME check_lists_effects
 set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,shine")
 # --text renders the slide as usual, without its picture.
 add_test(NAME text_mode_skips_images
-         COMMAND render_dump 9 --text --size 100x32 ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
+         COMMAND render_dump 9 --text ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
 set_tests_properties(text_mode_skips_images PROPERTIES PASS_REGULAR_EXPRESSION "Images.*PNG, JPEG, GIF and BMP"
-                     FAIL_REGULAR_EXPRESSION "▀▀▀▀")
+                     FAIL_REGULAR_EXPRESSION "\\[image\\]")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
-         COMMAND render_dump 14 --size 100x30 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 14 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_sections_hidden PROPERTIES PASS_REGULAR_EXPRESSION "this list glows.*this one glitches"
                      FAIL_REGULAR_EXPRESSION "::: effect glow|glitch\\.amount")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.
 add_test(NAME effects_crawl_content_laid_out
-         COMMAND render_dump 12 --size 110x40 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "│ speed=  │"
+         COMMAND render_dump 12 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(effects_crawl_content_laid_out PROPERTIES PASS_REGULAR_EXPRESSION "setting [|] what it does.*speed="
                      FAIL_REGULAR_EXPRESSION "[|] setting|## A NEW|::: crawl speed")
+
+get_property(TS_ALL_TESTS DIRECTORY PROPERTY TESTS)
+set_tests_properties(${TS_ALL_TESTS} PROPERTIES ENVIRONMENT "${TS_TEST_ENV}")

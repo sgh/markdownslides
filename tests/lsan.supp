@@ -1,0 +1,3 @@
+# LeakSanitizer: fontconfig keeps its caches (and expat's parse data) until exit; they are not ours.
+leak:libfontconfig.so
+leak:libexpat.so

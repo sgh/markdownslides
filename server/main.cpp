@@ -3,9 +3,8 @@
 #include "effect_params.hpp"
 #include "effects.hpp"
 #include "log.hpp"
-#include "render.hpp"
+#include "slide_style.hpp"
 #include "server.hpp"
-#include "terminal.hpp"
 
 #include <atomic>
 #include <cerrno>
@@ -43,7 +42,7 @@ struct Options {
     std::vector<std::string> viewer_args;  // after "--", passed to telnetslides-view with --local
     bool check = false;
     bool still = false;        // --still: no motion at all (see ts::make_still)
-    std::string export_dir;    // --export: every slide as a PNG, through a local GPU viewer
+    std::string export_dir;    // --export: every slide as a PNG, through a local viewer
     bool text = false;         // --text: still; only text, tables and colours (ts::make_text)
 };
 
@@ -51,23 +50,21 @@ void print_usage() {
     std::println(
         "usage: telnetslides [options] <deck.md>\n"
         "\n"
-        "Serves an animated text slideshow to telnet clients.\n"
+        "Serves an animated slideshow to telnetslides-view viewers.\n"
         "\n"
         "options:\n"
-        "  -p, --port PORT        telnet port to listen on (default 2323)\n"
-        "  -g, --gpu-port PORT    port for GPU viewers, telnetslides-view (default: the telnet port, shared)\n"
-        "      --no-gpu           do not accept GPU viewers\n"
+        "  -p, --port PORT        port to listen on for viewers (default 2323)\n"
         "  -b, --bind ADDRESS     address to bind (default 0.0.0.0, use :: for IPv6)\n"
         "  -m, --max-clients N    maximum simultaneous viewers (default 64)\n"
         "  -f, --fps N            animation frame rate (default 30)\n"
-        "  -l, --local            preview: serve on this machine only and open the GPU viewer;\n"
+        "  -l, --local            preview: serve on this machine only and open the viewer;\n"
         "                         arguments after -- go to the viewer (e.g. -- --fullscreen)\n"
         "  -c, --check            parse the deck, list slides and warnings, then exit\n"
         "      --still            no motion: slides cut, with no transitions or text animations;\n"
         "                         backgrounds, effects, scenes, marquees and auto-steps stand still,\n"
         "                         crawls are shown flat\n"
         "      --export DIR       save every slide, fully built and still, as DIR/slide-01.png ... with\n"
-        "                         the GPU viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
+        "                         the viewer, then exit; viewer options after -- (e.g. -- --size 1920x1080)\n"
         "      --text             text, tables and colours only: like --still, without pictures, frame\n"
         "                         animations, scenes, backgrounds or effects\n"
         "  -h, --help             show this help\n"
@@ -89,7 +86,6 @@ bool parse_int(std::string_view s, int& out) {
 }
 
 bool parse_args(int argc, char** argv, Options& o) {
-    bool gpu_port_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
         const bool has_value = i + 1 < argc;
@@ -104,12 +100,6 @@ bool parse_args(int argc, char** argv, Options& o) {
             std::exit(0);
         } else if ((a == "-p" || a == "--port") && has_value) {
             o.server.port = argv[++i];
-        } else if ((a == "-g" || a == "--gpu-port") && has_value) {
-            o.server.gpu_port = argv[++i];
-            gpu_port_given = true;
-        } else if (a == "--no-gpu") {
-            o.server.gpu_port.clear();
-            gpu_port_given = true;
         } else if ((a == "-b" || a == "--bind") && has_value) {
             o.server.bind_address = argv[++i];
         } else if ((a == "-m" || a == "--max-clients") && has_value) {
@@ -138,9 +128,6 @@ bool parse_args(int argc, char** argv, Options& o) {
             std::println(stderr, "unknown or incomplete option: {}", a);
             return false;
         }
-    }
-    if (!gpu_port_given) {
-        o.server.gpu_port = o.server.port;  // GPU viewers share the telnet port unless told otherwise
     }
     return !o.file.empty();
 }
@@ -194,15 +181,14 @@ std::string viewer_path() {
     return "telnetslides-view";
 }
 
-// Local preview: the backend serves GPU viewers on loopback only (an ephemeral port), and the
+// Local preview: the backend serves viewers on loopback only (an ephemeral port), and the
 // viewer is started against it. Closing the viewer stops the backend.
 int run_local(ts::DeckSource& source, const Options& options) {
     ts::ServerOptions server = options.server;
     server.bind_address = "127.0.0.1";
-    server.port.clear();  // no telnet
-    server.gpu_port = "0";
+    server.port = "0";
     std::atomic<int> bound_port{0};
-    server.bound_gpu_port = &bound_port;
+    server.bound_port = &bound_port;
     std::jthread backend(ts::run_server, std::ref(source), server, std::cref(g_shutdown));
 
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);

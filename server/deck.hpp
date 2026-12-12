@@ -1,6 +1,6 @@
 #pragma once
 
-#include "canvas.hpp"
+#include "cells.hpp"
 #include "effect_params.hpp"
 #include "image.hpp"
 #include "scene.hpp"

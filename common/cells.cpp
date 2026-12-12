@@ -1,116 +1,9 @@
-#include "canvas.hpp"
+#include "cells.hpp"
 
 #include <algorithm>
 #include <iterator>
 
 namespace ts {
-
-Canvas::Canvas(int width, int height, Style fill)
-    : width_(std::max(0, width)),
-      height_(std::max(0, height)),
-      cells_(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_), Cell{U' ', fill}) {}
-
-int Canvas::put(int x, int y, char32_t ch, Style style) {
-    const int w = char_width(ch);
-    if (w == 0) {
-        return 0;
-    }
-    if (w == 2) {
-        if (contains(x, y) && contains(x + 1, y)) {
-            at(x, y) = Cell{ch, style};
-            at(x + 1, y) = Cell{kWideTail, style};
-        } else if (contains(x, y)) {
-            at(x, y) = Cell{U' ', style};
-        }
-        return 2;
-    }
-    if (contains(x, y)) {
-        at(x, y) = Cell{ch, style};
-    }
-    return 1;
-}
-
-void Canvas::put(int x, int y, const Cell& cell) {
-    if (contains(x, y)) {
-        at(x, y) = cell;
-    }
-}
-
-int Canvas::write(int x, int y, std::u32string_view text, Style style) {
-    int n = 0;
-    for (char32_t ch : text) {
-        n += put(x + n, y, ch, style);
-    }
-    return n;
-}
-
-void Canvas::put_cells(int x, int y, const std::vector<Cell>& cells) {
-    for (std::size_t i = 0; i < cells.size(); ++i) {
-        put(x + static_cast<int>(i), y, cells[i]);
-    }
-}
-
-void Canvas::fill(char32_t ch, Style style) {
-    std::fill(cells_.begin(), cells_.end(), Cell{ch, style});
-}
-
-void Canvas::fill_rect(int x, int y, int w, int h, char32_t ch, Style style) {
-    for (int yy = y; yy < y + h; ++yy) {
-        for (int xx = x; xx < x + w; ++xx) {
-            put(xx, yy, ch, style);
-        }
-    }
-}
-
-void Canvas::normalize_wide() {
-    for (int y = 0; y < height_; ++y) {
-        int x = 0;
-        while (x < width_) {
-            Cell& c = at(x, y);
-            if (c.ch == kWideTail) {
-                c.ch = U' ';  // orphaned right half
-                ++x;
-            } else if (char_width(c.ch) == 2) {
-                if (x + 1 < width_ && at(x + 1, y).ch == kWideTail) {
-                    x += 2;
-                } else {
-                    c.ch = U' ';  // lost its right half
-                    ++x;
-                }
-            } else {
-                ++x;
-            }
-        }
-    }
-}
-
-void Canvas::draw_box(int x, int y, int w, int h, Style style, BoxStyle kind) {
-    if (w < 2 || h < 2) {
-        return;
-    }
-    struct Glyphs {
-        char32_t h, v, tl, tr, bl, br;
-    };
-    static constexpr Glyphs kTable[] = {
-        {U'─', U'│', U'┌', U'┐', U'└', U'┘'},
-        {U'━', U'┃', U'┏', U'┓', U'┗', U'┛'},
-        {U'─', U'│', U'╭', U'╮', U'╰', U'╯'},
-        {U'═', U'║', U'╔', U'╗', U'╚', U'╝'},
-    };
-    const Glyphs& g = kTable[static_cast<int>(kind)];
-    for (int i = 1; i < w - 1; ++i) {
-        put(x + i, y, g.h, style);
-        put(x + i, y + h - 1, g.h, style);
-    }
-    for (int i = 1; i < h - 1; ++i) {
-        put(x, y + i, g.v, style);
-        put(x + w - 1, y + i, g.v, style);
-    }
-    put(x, y, g.tl, style);
-    put(x + w - 1, y, g.tr, style);
-    put(x, y + h - 1, g.bl, style);
-    put(x + w - 1, y + h - 1, g.br, style);
-}
 
 std::u32string utf8_decode(std::string_view in) {
     std::u32string out;
@@ -275,14 +168,6 @@ std::vector<Cell> text_to_cells(std::u32string_view text, Style style) {
         append_char_cells(out, ch, style);
     }
     return out;
-}
-
-int text_width(std::u32string_view text) {
-    int w = 0;
-    for (char32_t ch : text) {
-        w += char_width(ch);
-    }
-    return w;
 }
 
 bool color_to_rgb(Color c, int& r, int& g, int& b) {

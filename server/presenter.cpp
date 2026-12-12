@@ -2,7 +2,6 @@
 
 #include "hash.hpp"
 #include "pause.hpp"
-#include "render.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,11 +11,6 @@ namespace ts {
 
 namespace {
 
-constexpr int kMinWidth = 20;
-constexpr int kMinHeight = 8;
-constexpr int kMaxWidth = 500;
-constexpr int kMaxHeight = 250;
-
 constexpr std::u32string_view kHelp[] = {
     U"→ ␣ n l j Enter        next step / slide",
     U"← h k Bksp             previous step / slide",
@@ -25,7 +19,7 @@ constexpr std::u32string_view kHelp[] = {
     U"g / Home               first slide",
     U"G / End                last slide",
     U"<number> Enter         go to slide",
-    U"o / Tab                overview (GPU viewer):",
+    U"o / Tab                overview:",
     U"                       arrows select, Enter go, Esc back",
     U"r / Ctrl-L             redraw",
     U"?                      toggle this help",
@@ -34,8 +28,7 @@ constexpr std::u32string_view kHelp[] = {
 
 }  // namespace
 
-Presenter::Presenter(DeckSource& source, bool stage_3d)
-    : source_(source), stage_3d_(stage_3d), epoch_(std::chrono::steady_clock::now()) {
+Presenter::Presenter(DeckSource& source) : source_(source), epoch_(std::chrono::steady_clock::now()) {
     deck_ = source_.current(generation_);
 }
 
@@ -60,33 +53,6 @@ void Presenter::start(double delay) {
     dirty_ = true;
 }
 
-void Presenter::slide_size(int index, int& width, int& height) const {
-    width = width_;
-    height = height_;
-    if (!stage_3d_ || index < 0 || index >= slide_count()) {
-        return;
-    }
-    const double scale = deck_->slides[static_cast<std::size_t>(index)].settings.font_size;
-    if (scale != 1.0) {
-        width = std::clamp(static_cast<int>(std::lround(width_ / scale)), 16, kMaxWidth);
-        height = std::clamp(static_cast<int>(std::lround(height_ / scale)), 6, kMaxHeight);
-    }
-}
-
-void Presenter::set_size(int width, int height) {
-    width = std::clamp(width, kMinWidth, kMaxWidth);
-    height = std::clamp(height, kMinHeight, kMaxHeight);
-    if (width == width_ && height == height_) {
-        return;
-    }
-    width_ = width;
-    height_ = height;
-    repaint_ = true;
-    transition_active_ = false;
-    transition_end_ = 0.0;
-    dirty_ = true;
-}
-
 bool Presenter::refresh_deck() {
     source_.poll();
     std::uint64_t gen = 0;
@@ -98,7 +64,6 @@ bool Presenter::refresh_deck() {
     generation_ = gen;
     index_ = std::clamp(index_, 0, std::max(0, slide_count() - 1));
     step_ = slide_count() > 0 ? std::clamp(step_, 0, deck_->slides[static_cast<std::size_t>(index_)].steps) : 0;
-    transition_active_ = false;
     transition_end_ = 0.0;
     animation_active_ = false;
     // An edited auto-step takes effect at once, counting from now.
@@ -138,9 +103,6 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         if (kind == TransitionKind::Random) {
             kind = random_transition(seed_);
         }
-        if (!stage_3d_) {
-            kind = flat_transition(kind);
-        }
         // An explosion or a melt is not undone: going back does it to the slide being left.
         const bool reverse = backward && !is_3d_transition(kind) && !is_one_way_transition(kind);
         if (backward && !reverse) {
@@ -150,19 +112,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         const double duration =
             by.transition_time_set ? by.transition_time : default_transition_time(kind, by.transition_time);
         const bool animate = !instant && !interrupting && kind != TransitionKind::None && duration > 0.0;
-        const bool flat = !is_3d_transition(kind);
-        int target_w = 0;
-        int target_h = 0;
-        slide_size(index, target_w, target_h);
-        transition_active_ = !stage_3d_ && animate && flat && last_frame_.width() == target_w && last_frame_.height() == target_h;
         transition_end_ = animate ? t + duration : 0.0;
-        if (transition_active_) {
-            transition_from_ = last_frame_;
-            transition_kind_ = kind;
-            transition_reverse_ = reverse;
-            transition_start_ = t;
-            transition_duration_ = duration;
-        }
 
         navigation_.from = index_;
         navigation_.to = index;
@@ -477,37 +427,6 @@ void Presenter::handle_key(const KeyEvent& ev) {
     }
 }
 
-bool Presenter::draw_overlays(Canvas& frame) const {
-    if (!overlays_visible()) {
-        return false;
-    }
-    const SlideSettings& settings =
-        slide_count() > 0 ? deck_->slides[static_cast<std::size_t>(index_)].settings : deck_->defaults;
-    const Theme th = theme_for(settings);
-    if (!number_.empty()) {
-        Style s = th.accent;
-        s.attr = static_cast<std::uint8_t>(s.attr | kAttrReverse);
-        frame.write(1, frame.height() - 1, utf8_decode(std::format(" go to slide: {}_ ", number_)), s);
-    }
-    if (help_) {
-        int w = 0;
-        for (std::u32string_view l : kHelp) {
-            w = std::max(w, text_width(l));
-        }
-        const int bw = w + 4;
-        const int bh = static_cast<int>(std::size(kHelp)) + 4;
-        const int x = (frame.width() - bw) / 2;
-        const int y = (frame.height() - bh) / 2;
-        frame.fill_rect(x, y, bw, bh, U' ', th.base);
-        frame.draw_box(x, y, bw, bh, th.box_border, BoxStyle::Rounded);
-        frame.write(x + 2, y, U" Keys ", th.box_title);
-        for (std::size_t i = 0; i < std::size(kHelp); ++i) {
-            frame.write(x + 2, y + 2 + static_cast<int>(i), kHelp[i], th.text);
-        }
-    }
-    return true;
-}
-
 RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     const double t_now = now();
     if (toast_until_ > 0.0 && t_now >= toast_until_) {
@@ -590,78 +509,6 @@ proto::DrawList Presenter::overlays_rich(const RichView& view, FontSet& fonts) c
         prompt = caption_;
     }
     return render_rich_overlay(settings, view, help, prompt, fonts);
-}
-
-Canvas Presenter::compose() {
-    const double t_now = now();
-    if (toast_until_ > 0.0 && t_now >= toast_until_) {
-        toast_until_ = 0.0;
-    }
-    bool busy = false;
-    Canvas frame;
-    if (slide_count() == 0) {
-        frame = render_slide(*deck_, 0, width_, height_, 0, 0.0).frame;
-        graphics_.clear();
-    } else {
-        const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
-        double t = deck_->still ? 0.0 : std::max(0.0, t_now - slide_start_);
-        double pause_since = -1.0;
-        if (paused_ && !deck_->still) {
-            t = pause_slide_t_;
-            pause_since = t_now - pause_time_;
-        }
-        int w = 0;
-        int h = 0;
-        slide_size(index_, w, h);
-        const double scene_t = deck_->still ? 0.0 : scene_time(t_now);
-        RenderOutput cur = render_slide(*deck_, index_, w, h, step_, t, stage_3d_, pause_since, scene_t);
-        busy = cur.live && !deck_->still;
-        frame = std::move(cur.frame);
-        graphics_ = std::move(cur.graphics);
-
-        if (animation_active_) {
-            AnimationKind kind = AnimationKind::None;
-            animation_from_name(slide.settings.animation, kind);
-            const Canvas base = animation_base_step_ < 0
-                                    ? cur.background
-                                    : render_slide(*deck_, index_, w, h, animation_base_step_, t, stage_3d_).frame;
-            Canvas animated;
-            const bool done = apply_animation(kind, frame, base, t_now - animation_start_,
-                                              slide.settings.animation_speed, seed_, animated);
-            if (done) {
-                animation_active_ = false;
-            } else {
-                frame = std::move(animated);
-                busy = true;
-            }
-        }
-        if (transition_active_) {
-            const double p = transition_duration_ > 0.0 ? (t_now - transition_start_) / transition_duration_ : 1.0;
-            if (p >= 1.0 || !transition_from_.same_size(frame)) {
-                transition_active_ = false;
-            } else {
-                // In reverse the left slide's own transition runs backwards: from the new slide
-                // to the old one, its progress going from 1 down to 0.
-                Canvas mixed = transition_reverse_
-                                   ? apply_transition(transition_kind_, frame, transition_from_, 1.0 - p, seed_)
-                                   : apply_transition(transition_kind_, transition_from_, frame, p, seed_);
-                // The footer and progress bar are not part of the slide content: show the target
-                // slide's chrome straight away instead of letting it wipe/slide/dissolve along.
-                for (int y = frame.height() - cur.chrome_rows; y < frame.height(); ++y) {
-                    for (int x = 0; x < frame.width(); ++x) {
-                        mixed.at(x, y) = frame.at(x, y);
-                    }
-                }
-                frame = std::move(mixed);
-                busy = true;
-                graphics_.clear();  // pictures appear once the cells have finished blending
-            }
-        }
-    }
-    busy_ = busy;
-    dirty_ = false;
-    last_frame_ = frame;
-    return frame;
 }
 
 bool Presenter::take_navigation(Navigation& out) {

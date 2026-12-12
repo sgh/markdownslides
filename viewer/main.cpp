@@ -199,13 +199,10 @@ ts::proto::ViewSize current_view(const App& app) {
     int h = 0;
     frame_size(app, w, h);
     ts::proto::ViewSize v;
-    // The zoom travels as the "cell height" (18 = 100 %); the server scales its text by it.
-    v.cell_h = std::max(6, static_cast<int>(app.font_size * app.content_scale + 0.5));
-    v.cell_w = std::max(3, v.cell_h / 2);
+    // The zoom travels as the text size (18 = 100 %); the server scales its text by it.
+    v.text_px = std::max(6, static_cast<int>(app.font_size * app.content_scale + 0.5));
     v.view_w = std::max(1, w);
     v.view_h = std::max(1, h);
-    v.cols = std::max(1, v.view_w / v.cell_w);
-    v.rows = std::max(1, v.view_h / v.cell_h);
     return v;
 }
 
@@ -512,7 +509,6 @@ bool apply_message(App& app, const tsv::Message& m) {
             app.renderer.start_transition(spec, app.now());
             return true;
         }
-        case ts::proto::MsgType::Layer: return true;  // cell layers are for older viewers
         case ts::proto::MsgType::Stage: {
             std::vector<ts::proto::TrackUpdate> updates;
             if (!ts::proto::parse_stage(m.payload, updates)) {
@@ -798,8 +794,7 @@ int run(App& app) {
         if (app.resize_at >= 0.0 && t >= app.resize_at) {
             app.resize_at = -1.0;
             const ts::proto::ViewSize v = current_view(app);
-            if (v.cols != app.sent_view.cols || v.rows != app.sent_view.rows || v.cell_w != app.sent_view.cell_w ||
-                v.cell_h != app.sent_view.cell_h || v.view_w != app.sent_view.view_w ||
+            if (v.text_px != app.sent_view.text_px || v.view_w != app.sent_view.view_w ||
                 v.view_h != app.sent_view.view_h) {
                 app.sent_view = v;
                 app.relayout_pending = true;
