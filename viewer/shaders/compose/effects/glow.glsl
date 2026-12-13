@@ -1,7 +1,7 @@
 // glow: blurred content added as light, gently breathing. Lights the background `col`.
 vec3 glow_effect(vec3 col, vec2 uv, float t, float plane_lod) {
     float I = u_fx_intensity;
-    float lr = log2(u_p[5]) + plane_lod;
+    float lr = log2(u_p[5]) + plane_lod + size_lod();
     // Mostly the wide levels: a halo around text, not a fog in the gaps between letters.
     vec4 near = steady_blurred(uv, 2.5 + lr);
     vec4 wide = steady_blurred(uv, 5.5 + lr);

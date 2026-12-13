@@ -108,14 +108,15 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     const float kHalo = 0.0101;
     float from_text = above > 0.0 ? kHalo + above : kHalo * (1.0 - smoothstep(kThreshold, 0.55, a0));
     // Soft tips and sides; from the text the fire blends in evenly over half the flames' height.
+    float base = clamp(from_text / (0.5 * height), 0.0, 1.0);
     float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.03, 0.14, most) *
-                  smoothstep(kThreshold + 0.02, kThreshold + 0.18, solid) * search_end *
-                  clamp(from_text / (0.5 * height), 0.0, 1.0);
+                  smoothstep(kThreshold + 0.02, kThreshold + 0.18, solid) * search_end * base;
     // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
     float density = fbm(vec2(px * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
     alpha *= mix(0.45, 1.0, smoothstep(0.25, 0.65, density) * (0.6 + 0.4 * burn));
     float bright = u_p[46] * u_fx_intensity * u_pause_fade;
     // Fire is light: mostly added to what is behind it, which it hides only a little.
-    vec3 fire = flame_colour(burn) * alpha * 1.6;
+    // Where it blends in, the fire is a deep orange: its pale yellow, faint, would be a grey veil.
+    vec3 fire = flame_colour(burn * mix(0.35, 1.0, base)) * alpha * 1.6;
     return col * (1.0 - 0.3 * alpha * min(bright, 1.0)) + fire * bright;
 }

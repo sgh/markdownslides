@@ -23,6 +23,11 @@ vec4 bspline_level(vec2 uv, float level) {
            g1.y * (g0.x * textureLod(u_content, vec2(h0.x, h1.y), level) +
                    g1.x * textureLod(u_content, vec2(h1.x, h1.y), level));
 }
+// Blur levels that look the same at any window size: add this to a level chosen for a slide
+// 1200 pixels high (text scales with the window, so a blur of fixed pixels would not).
+float size_lod() {
+    return log2(max(u_size.y / u_res, 1.0) / 1200.0);
+}
 // The content blurred: mip level `lod` (fractional: between two levels), smoothly filtered.
 vec4 blurred(vec2 uv, float lod) {
     float top = u_top_level;
