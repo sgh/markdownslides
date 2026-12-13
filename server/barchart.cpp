@@ -136,6 +136,15 @@ bool apply_barchart_header(std::string_view key, std::string_view value, BarChar
     } else if (key == "labels" || key == "text") {
         valid = parse_scene_color(value, chart.label_color);
         chart.has_label_color = valid;
+    } else if (key == "grow") {
+        bool on = true;
+        if (parse_switch(value, on)) {
+            chart.grow = on ? 0.8 : 0.0;
+        } else {
+            valid = parse_scene_number(value, chart.grow) && chart.grow >= 0.0;
+        }
+    } else if (key == "stagger") {
+        valid = parse_scene_number(value, chart.stagger) && chart.stagger >= 0.0;
     } else if (key == "legend") {
         valid = parse_switch(value, chart.legend);
     } else {
@@ -297,6 +306,14 @@ void build_barchart_scene(const BarChart& chart, Scene& scene, std::vector<std::
             e.y = y - h;
             e.w = bar_w;
             e.h = h;
+            if (chart.grow > 0.0) {
+                // The whole bar grows up from the axis, its parts with it.
+                e.grow = GrowFrom::Up;
+                e.has_pivot = true;
+                e.pivot = Point{x + bar_w / 2.0, base};
+                e.grow_time = chart.grow;
+                e.delay = chart.stagger * static_cast<double>(i);
+            }
             if (b.has_color) {
                 e.has_color = true;
                 e.color = b.color;

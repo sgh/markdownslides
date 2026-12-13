@@ -129,6 +129,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         pause_time_ = t;  // paused: the new slide is at its start already
         pause_slide_t_ = 0.0;
         ++scene_epoch_;
+        scene_entry_time_ = animate ? duration : 0.0;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
         animation_start_ = t + (animate ? duration : 0.0);
         animation_base_step_ = -1;

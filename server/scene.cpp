@@ -157,6 +157,7 @@ constexpr NumberKey kNumberKeys[] = {
     {"phase", &SceneElement::phase, -kAny, kAny},
     {"period duration", &SceneElement::period, kAboveZero, kAny},
     {"delay", &SceneElement::delay, 0.0, kAny},
+    {"grow-time growtime", &SceneElement::grow_time, kAboveZero, kAny},
 };
 
 // Whether `key` is one of the space-separated `names`.
@@ -174,6 +175,9 @@ bool names_contain(std::string_view names, std::string_view key) {
 constexpr Named<MoveMode> kModes[] = {{"loop", MoveMode::Loop},       {"repeat", MoveMode::Loop},
                                       {"bounce", MoveMode::Bounce},   {"pingpong", MoveMode::Bounce},
                                       {"ping-pong", MoveMode::Bounce}, {"once", MoveMode::Once}};
+constexpr Named<GrowFrom> kGrows[] = {{"up", GrowFrom::Up},       {"down", GrowFrom::Down},
+                                       {"left", GrowFrom::Left},   {"right", GrowFrom::Right},
+                                       {"out", GrowFrom::Out},     {"none", GrowFrom::None}};
 constexpr Named<Ease> kEases[] = {
     {"linear", Ease::Linear}, {"smooth", Ease::Smooth},   {"in", Ease::In},         {"out", Ease::Out},
     {"back", Ease::Back},     {"elastic", Ease::Elastic}, {"bounce", Ease::Bounce}, {"spring", Ease::Elastic},
@@ -237,6 +241,8 @@ bool apply_element_key(SceneElement& e, const std::string& key, const std::strin
         valid = lookup(kModes, value, e.mode);
     } else if (key == "path") {
         valid = parse_points(value, e.path, 2);
+    } else if (key == "grow") {
+        valid = lookup(kGrows, value, e.grow);
     } else if (key == "ease" || key == "easing") {
         valid = lookup(kEases, value, e.ease);
     } else if (key == "fade" || key == "blink") {
@@ -486,6 +492,25 @@ ShapeMotion shape_motion(const SceneElement& e) {
     m.fade_min = e.fade_min;
     m.hue = e.hue;
     m.belt_speed = e.kind == ShapeKind::Belt && e.mark > 0.0 ? e.belt_speed : 0.0;
+    if (e.grow != GrowFrom::None) {
+        // From the edge it grows out of (up: the bottom edge), or the pivot.
+        const double cx = (rest.x0 + rest.x1) / 2.0;
+        const double cy = (rest.y0 + rest.y1) / 2.0;
+        switch (e.grow) {
+            case GrowFrom::None:
+            case GrowFrom::Out: m.grow_axes = kGrowBoth; m.grow_x = cx; m.grow_y = cy; break;
+            case GrowFrom::Up: m.grow_axes = kGrowY; m.grow_x = cx; m.grow_y = rest.y1; break;
+            case GrowFrom::Down: m.grow_axes = kGrowY; m.grow_x = cx; m.grow_y = rest.y0; break;
+            case GrowFrom::Left: m.grow_axes = kGrowX; m.grow_x = rest.x1; m.grow_y = cy; break;
+            case GrowFrom::Right: m.grow_axes = kGrowX; m.grow_x = rest.x0; m.grow_y = cy; break;
+        }
+        if (e.has_pivot) {
+            m.grow_x = e.pivot.x;
+            m.grow_y = e.pivot.y;
+        }
+        m.grow_time = e.grow_time;
+        m.grow_delay = e.delay;
+    }
     return m;
 }
 

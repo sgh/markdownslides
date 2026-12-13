@@ -28,6 +28,8 @@ struct Point {
 };
 
 enum class ShapeKind { Rect, Circle, Wheel, Gear, Belt, Line, Poly, Text, Image };
+// grow=: the edge a shape grows from (up: from its bottom edge), or out from its middle.
+enum class GrowFrom { None, Up, Down, Left, Right, Out };
 
 struct SceneElement {
     ShapeKind kind = ShapeKind::Rect;
@@ -90,6 +92,8 @@ struct SceneElement {
     bool fading = false;   // opacity oscillates between fade_min and 1
     double fade_min = 1.0;
     double hue = 0.0;      // colour hue rotation in degrees per second
+    GrowFrom grow = GrowFrom::None;  // grows into view once (from pivot= if given)
+    double grow_time = 0.8;          // seconds
 };
 
 struct Scene {

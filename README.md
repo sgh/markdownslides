@@ -468,6 +468,7 @@ One shape per line; `//` or `#` lines are comments. Colours accept the same name
 | `period=` | seconds per cycle for swing, to/path, bounce, pulse, orbit, wave and fade (default 2) |
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
+| `grow=up\|down\|left\|right\|out` | grows once from nothing to full size, from that edge (or `pivot=x,y`), over `grow-time=0.8` s with `ease=` (default `out`), after the slide's transition; full size in still decks |
 
 See a moment of an animation as a still with `--still` (scenes hold their start).
 
@@ -486,7 +487,9 @@ A bar per line: a label (block font, quoted if it has spaces), then values, stac
 `color=` colours a whole bar. Optional `series NAME color=C` lines name and colour the stacked
 parts and give a legend below the chart. The value scale (axis, gridlines, numbers) is worked out
 from the tallest bar. Header: `max=`, `step=`, `grid=COLOR|off`, `labels=COLOR`, `legend=off`,
-`size=WxH` (default 250x90), and `background=`/`width=`/`height=` as for scenes.
+`size=WxH` (default 250x90), and `background=`/`width=`/`height=` as for scenes. The bars grow up
+from the axis, one after another, once the slide is in: `grow=SECONDS` (default 0.8) or `grow=off`,
+`stagger=SECONDS` (default 0.06) between bars.
 
 ### Inline formatting
 

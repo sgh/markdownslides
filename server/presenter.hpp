@@ -54,6 +54,8 @@ public:
     [[nodiscard]] int slide_count() const;
     [[nodiscard]] int index() const noexcept { return index_; }
     [[nodiscard]] std::uint32_t scene_epoch() const noexcept { return scene_epoch_; }
+    // Seconds from the slide's entry (the scene clock's start) until its transition has ended.
+    [[nodiscard]] double scene_entry_time() const noexcept { return scene_entry_time_; }
 
     // True if the next compose_rich() would differ from the last one (navigation, animation, live
     // content).
@@ -103,6 +105,7 @@ private:
     // Counts slide entries: the viewer starts the slide's scenes over when it changes (it runs
     // their clock, and slows it to a stop on pause).
     std::uint32_t scene_epoch_ = 0;
+    double scene_entry_time_ = 0.0;
     std::uint64_t generation_ = 0;
     std::chrono::steady_clock::time_point epoch_;
 

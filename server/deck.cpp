@@ -1148,7 +1148,7 @@ void BodyParser::parse_barchart(const std::vector<std::u32string>& lines, std::s
             valid = parse_dimension(value, b.height);
         } else if (!apply_barchart_header(key, value, chart, valid)) {
             warn(start, std::format("unknown parameter '{}' for ::: barchart (expected size=, max=, step=, grid=, "
-                                    "labels=, legend=, background=, width=, height=)",
+                                    "labels=, legend=, grow=, stagger=, background=, width=, height=)",
                                     key));
             continue;
         }

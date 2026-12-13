@@ -357,6 +357,11 @@ void motion_fields(IO& io, M& m) {
     io.vf(m.fade_min);
     io.vf(m.hue);
     io.vf(m.belt_speed);
+    io.v8(m.grow_axes);
+    io.vf(m.grow_x);
+    io.vf(m.grow_y);
+    io.vf(m.grow_time);
+    io.vf(m.grow_delay);
 }
 
 template <class IO, class S>

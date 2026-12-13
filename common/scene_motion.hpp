@@ -12,6 +12,8 @@ namespace mds {
 
 enum class MoveMode : std::uint8_t { Loop, Bounce, Once };
 enum class Ease : std::uint8_t { Auto, Linear, Smooth, In, Out, Back, Elastic, Bounce };
+// Which way a shape grows into view (grow=): the axes it is scaled along.
+enum GrowAxes : std::uint8_t { kGrowNone = 0, kGrowX = 1, kGrowY = 2, kGrowBoth = 3 };
 
 struct MotionPoint {
     double x = 0.0;
@@ -51,6 +53,13 @@ struct ShapeMotion {
     double fade_min = 1.0;
     double hue = 0.0;         // hue rotation, degrees per second
     double belt_speed = 0.0;  // belt marks: surface speed (0 for other shapes)
+    // Growing into view once: scaled from 0 to full size about (grow_x, grow_y) along grow_axes,
+    // over grow_time seconds from scene time grow_delay, with `ease` (default: out).
+    std::uint8_t grow_axes = kGrowNone;
+    double grow_x = 0.0;
+    double grow_y = 0.0;
+    double grow_time = 0.0;
+    double grow_delay = 0.0;
 };
 
 // A shape's placement at one moment: rest space is scaled about `anchor`, rotated about `pivot`,

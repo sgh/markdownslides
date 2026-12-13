@@ -158,6 +158,25 @@ MotionPose pose_motion(const ShapeMotion& m, double scene_w, double scene_h, dou
         p.sx *= k;
         p.sy *= k;
     }
+    if (m.grow_axes != kGrowNone && m.grow_time > 0.0) {
+        const double g = (t_scene - m.grow_delay) / m.grow_time;
+        if (g < 1.0) {
+            // Before it starts the shape is not shown; back/elastic eases overshoot a little.
+            double k = apply_ease(m.ease == Ease::Auto ? Ease::Out : m.ease, g);
+            if (g <= 0.0 || k <= 0.0) {
+                k = 1e-4;
+                p.alpha = 0.0;
+            }
+            p.anchor_x = m.grow_x;
+            p.anchor_y = m.grow_y;
+            if ((m.grow_axes & kGrowX) != 0) {
+                p.sx *= k;
+            }
+            if ((m.grow_axes & kGrowY) != 0) {
+                p.sy *= k;
+            }
+        }
+    }
     if (m.orbit != 0.0) {
         p.dx += m.orbit * std::cos(wave_angle);
         p.dy += m.orbit * std::sin(wave_angle);
@@ -170,7 +189,7 @@ MotionPose pose_motion(const ShapeMotion& m, double scene_w, double scene_h, dou
         p.dx += m.shake * (2.0 * hash01(index, tick, 1) - 1.0);
         p.dy += m.shake * (2.0 * hash01(index, tick, 2) - 1.0);
     }
-    if (m.fading) {
+    if (m.fading && p.alpha > 0.0) {
         p.alpha = m.fade_min + (1.0 - m.fade_min) * (0.5 + 0.5 * std::cos(wave_angle));
     }
     p.hue = m.hue * t;
@@ -232,6 +251,9 @@ MotionPose pose_motion(const ShapeMotion& m, double scene_w, double scene_h, dou
 bool motion_is_live(const ShapeMotion& m, double t) {
     if (m.spin != 0.0 || m.swinging || m.vx != 0.0 || m.vy != 0.0 || m.jump > 0.0 || m.pulse > 0.0 ||
         m.orbit != 0.0 || m.wave != 0.0 || m.shake > 0.0 || m.fading || m.hue != 0.0 || m.belt_speed != 0.0) {
+        return true;
+    }
+    if (m.grow_axes != kGrowNone && m.grow_time > 0.0 && t < m.grow_delay + m.grow_time) {
         return true;
     }
     return m.path.size() >= 2 && (m.mode != MoveMode::Once || t + m.phase < m.delay + m.period);

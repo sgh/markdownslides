@@ -606,6 +606,11 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
                 used.push_back(s.bitmap);
             }
             s.motion = shape_motion(e);
+            if (presenter_.deck().still) {
+                s.motion.grow_axes = kGrowNone;  // shown as it ends up
+            } else if (index == presenter_.index()) {
+                s.motion.grow_delay += presenter_.scene_entry_time();  // grows once the slide is in
+            }
             for (const Point& p : e.points) {
                 s.points.push_back(f(p.x));
                 s.points.push_back(f(p.y));
