@@ -437,6 +437,18 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
             face.position = pivot + rotate(face.rotation, kFront * depth);
             displaced_[b] = true;
             emit(static_cast<std::uint16_t>(b), layers_[b], {instant(face, 0.0), instant(slide_b, t)}, now, out);
+            // The camera swings out round the box, past the slides that stand next to A (between
+            // A and B when they are far apart): close up, they would flash by. Only A and B are
+            // shown until the turn is over.
+            for (std::size_t i = 0; i < poses_.size(); ++i) {
+                if (i != a && i != b) {
+                    Pose hidden = poses_[i];
+                    hidden.opacity = 0.0;
+                    displaced_[i] = true;
+                    emit(static_cast<std::uint16_t>(i), layers_[i], {instant(hidden, 0.0), instant(poses_[i], t)}, now,
+                         out);
+                }
+            }
 
             Motion orbit;
             orbit.duration = t;
