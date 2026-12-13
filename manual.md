@@ -479,8 +479,10 @@ auto-step: 2.5         // every 2.5 seconds (0.1–60)
   a step every half second. A step whose text animation takes longer (a long typewriter line)
   finishes first: the next one comes when it is done.
 - The first step waits for the slide's transition to finish.
-- A key press still reveals the next step at once, and the timer starts again from there.
-- Going back a step stops the automatic reveals until you step forward again.
+- A key press forward (Space, `n`, →, …) reveals all the steps still to come at once; the
+  next press moves on to the next slide.
+- Going back a step stops the automatic reveals: the next step forward reveals just one, and
+  they go on from there.
 - When the last step is shown, it stops. Moving on to the next slide is always up to you.
 - In the deck header it applies to every slide with build steps.
 

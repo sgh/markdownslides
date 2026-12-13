@@ -189,8 +189,11 @@ void Presenter::next() {
     if (slide_count() == 0) {
         return;
     }
-    if (step_ < deck_->slides[static_cast<std::size_t>(index_)].steps) {
-        go_to(index_, step_ + 1, false);
+    const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
+    if (step_ < slide.steps) {
+        // On an auto-stepping slide, every step that is still to come shows at once: the
+        // presenter wants to get on, not to wait for the steps.
+        go_to(index_, auto_on_ ? slide.steps : step_ + 1, false);
     } else if (index_ + 1 < slide_count()) {
         go_to(index_ + 1, 0, false);
     }
