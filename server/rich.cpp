@@ -1486,6 +1486,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     crawl_column(final_ops, slide, fonts, th, pal, st, sz, W, H, t, step, animation.base_step, crawl_color);
     const double settled = animate(final_ops, animation, W, H);
     out.animating = animation.kind != AnimationKind::None && animation.elapsed < settled;
+    out.settled = settled;
     if (animation.kind != AnimationKind::None) {
         out.list.anim_time = static_cast<float>(animation.elapsed);
         out.list.anim_serial = animation.serial;

@@ -34,6 +34,7 @@ struct RichOutput {
     std::vector<Graphic> graphics;  // pictures, with areas in layer pixels
     bool live = false;              // time-dependent content (marquees, scenes, frame animations)
     bool animating = false;         // the content animation has not finished
+    double settled = 0.0;           // seconds after its start at which the content animation is done
 };
 
 // Lays out slide `index` showing build steps <= `step`; `t` is the time since the slide appeared.

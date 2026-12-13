@@ -118,6 +118,7 @@ private:
     std::uint32_t seed_ = 0;
 
     bool animation_active_ = false;
+    double animation_end_ = 0.0;  // when the running content animation is done (known once composed)
     double animation_start_ = 0.0;
     int animation_base_step_ = -1;  // -1: animate from the empty slide, else from that build step
 

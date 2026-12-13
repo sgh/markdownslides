@@ -177,7 +177,12 @@ double Presenter::seconds_to_auto_step() const {
     if (step_ >= slide.steps || slide.settings.auto_step <= 0.0) {
         return -1.0;
     }
-    return std::max(0.0, step_shown_at_ + slide.settings.auto_step - now());
+    // The next step waits for the one being shown to finish appearing, so it is never cut short.
+    double at = step_shown_at_ + slide.settings.auto_step;
+    if (animation_active_) {
+        at = std::max(at, animation_end_);
+    }
+    return std::max(0.0, at - now());
 }
 
 void Presenter::next() {
@@ -439,6 +444,9 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
         pause_since = t_now - pause_time_;
     }
     RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since);
+    if (animation_active_) {
+        animation_end_ = animation_start_ + out.settled;
+    }
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
