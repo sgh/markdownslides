@@ -94,6 +94,29 @@ void ring_pose(int i, int per_turn, double side, Pose& p) {
     p.rotation = axis_angle(kUp, th);
 }
 
+// The overview's grid: rows of slides facing the camera, about as many columns as rows (slides
+// are the window's shape, so the grid is too), centred on where the deck's slides are.
+std::vector<Pose> grid_poses(const std::vector<Pose>& poses, const StageGeometry& geo) {
+    const int n = static_cast<int>(poses.size());
+    const int cols = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n)))));
+    const int rows = (n + cols - 1) / cols;
+    Vec3 centre;
+    for (const Pose& p : poses) {
+        centre = centre + p.position;
+    }
+    centre = centre * (1.0 / std::max(1, n));
+    const double dx = geo.slide_w * 1.1;
+    const double dy = geo.slide_h * 1.15;
+    std::vector<Pose> out(poses.size());
+    for (int i = 0; i < n; ++i) {
+        Pose& p = out[static_cast<std::size_t>(i)];
+        p.width = geo.slide_w;
+        p.height = geo.slide_h;
+        p.position = centre + Vec3{((i % cols) - (cols - 1) * 0.5) * dx, ((rows - 1) * 0.5 - (i / cols)) * dy, 0.0};
+    }
+    return out;
+}
+
 }  // namespace
 
 StageGeometry stage_geometry(const proto::ViewSize& view) {
@@ -210,7 +233,13 @@ void StageDirector::reset(const Deck& deck, const proto::ViewSize& view, int cur
     layers_.assign(poses_.size(), Track{});
     displaced_.assign(poses_.size(), false);
     overview_ = false;
-    in_a_row_ = centres_in_a_row(poses_, geo_.slide_h);
+    // The overview keeps the slides where they are only if the deck places every one of them.
+    grid_ = false;
+    for (const Slide& slide : deck.slides) {
+        grid_ = grid_ || !slide.settings.has_position;
+    }
+    overview_poses_ = grid_ ? grid_poses(poses_, geo_) : poses_;
+    in_a_row_ = !grid_ && centres_in_a_row(poses_, geo_.slide_h);
     for (std::size_t i = 0; i < poses_.size(); ++i) {
         emit(static_cast<std::uint16_t>(i), layers_[i], {instant(poses_[i], 0.0)}, now, out);
     }
@@ -261,11 +290,14 @@ void StageDirector::set_overview(bool on, int current, double now, std::vector<p
         to = framing(poses_[static_cast<std::size_t>(std::clamp(current, 0, slide_count() - 1))], geo_);
     }
     emit(proto::kCameraTrack, camera_, {linear(from, to, kOverviewTime, MotionEase::Smooth)}, now, out);
-    if (on) {
+    if (on && grid_) {
+        // Every slide flies to its place in the grid while the camera pulls back.
+        select_slide(current, 0.0, kOverviewTime, now, out);
+    } else if (on) {
         // The selected slide comes forward only when the camera is nearly out: it moves towards
         // where the camera ends up, and while the camera is still close that would look like a
         // zoom in.
-        select(current, kOverviewTime * 0.75, now, out);
+        select_slide(current, kOverviewTime * 0.75, kSelectTime, now, out);
     }
 }
 
@@ -273,13 +305,19 @@ void StageDirector::release_layers(double now, std::vector<proto::TrackUpdate>& 
     for (std::size_t i = 0; i < poses_.size(); ++i) {
         if (displaced_[i]) {
             emit(static_cast<std::uint16_t>(i), layers_[i],
-                 {linear(layers_[i].at(now), poses_[i], kSelectTime, MotionEase::Smooth)}, now, out);
+                 {linear(layers_[i].at(now), poses_[i], grid_ ? kOverviewTime : kSelectTime, MotionEase::Smooth)},
+                 now, out);
             displaced_[i] = false;
         }
     }
 }
 
 void StageDirector::select(int index, double delay, double now, std::vector<proto::TrackUpdate>& out) {
+    select_slide(index, delay, kSelectTime, now, out);
+}
+
+void StageDirector::select_slide(int index, double delay, double move_time, double now,
+                                 std::vector<proto::TrackUpdate>& out) {
     if (!overview_ || poses_.empty()) {
         return;
     }
@@ -291,14 +329,14 @@ void StageDirector::select(int index, double delay, double now, std::vector<prot
         emit(proto::kCameraTrack, camera_, {linear(camera_.at(now), view, kPanTime, MotionEase::Smooth)}, now, out);
     }
     for (std::size_t i = 0; i < poses_.size(); ++i) {
-        Pose target = poses_[i];
+        Pose target = overview_poses_[i];
         if (static_cast<int>(i) == selected_) {
             // Straight towards the overview camera: same place on screen, larger, in front.
             target.position = target.position + (overview_camera_.position - target.position) * kSelectLift;
         } else {
             target.opacity = kUnselectedOpacity;
         }
-        Motion m = linear(layers_[i].at(now), target, kSelectTime, MotionEase::Smooth);
+        Motion m = linear(layers_[i].at(now), target, move_time, MotionEase::Smooth);
         if (static_cast<int>(i) == selected_) {
             m.start = delay;
         }
@@ -308,6 +346,24 @@ void StageDirector::select(int index, double delay, double now, std::vector<prot
 }
 
 Pose StageDirector::overview_view(int selected) const {
+    if (grid_) {
+        // Straight on, the whole grid filling the window.
+        Vec3 lo = overview_poses_.front().position;
+        Vec3 hi = lo;
+        for (const Pose& p : overview_poses_) {
+            lo = Vec3{std::min(lo.x, p.position.x), std::min(lo.y, p.position.y), lo.z};
+            hi = Vec3{std::max(hi.x, p.position.x), std::max(hi.y, p.position.y), hi.z};
+        }
+        const Vec3 centre = lerp(lo, hi, 0.5);
+        const double half_w = (hi.x - lo.x) * 0.5 + geo_.slide_w * 0.5;
+        const double half_h = (hi.y - lo.y) * 0.5 + geo_.slide_h * 0.5;
+        const double aspect = geo_.slide_w / std::max(geo_.slide_h, 1.0);
+        const double tan_half = std::tan(geo_.fov * 0.5);
+        Pose cam;
+        cam.height = geo_.fov;
+        cam.position = centre + kFront * (std::max(half_h / tan_half, half_w / (tan_half * aspect)) * 1.06);
+        return cam;
+    }
     if (!in_a_row_ || slide_count() <= kRowWindow) {
         return overview_framing(poses_, geo_);
     }
@@ -351,7 +407,7 @@ int StageDirector::neighbour(int dx, int dy) const {
     std::vector<double> sx(poses_.size());
     std::vector<double> sy(poses_.size());
     for (std::size_t i = 0; i < poses_.size(); ++i) {
-        const Vec3 v = poses_[i].position - overview_camera_.position;
+        const Vec3 v = overview_poses_[i].position - overview_camera_.position;
         const double depth = std::max(dot(v, forward), 1e-6);
         sx[i] = dot(v, right) / depth;
         sy[i] = dot(v, up) / depth;

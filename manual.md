@@ -840,7 +840,9 @@ forward, the others dim, and its number and title show at the bottom of the wind
 | `Enter` | fly to the selected slide |
 | `Esc`, `o`, `Tab` | fly back to the slide shown before |
 
-When every slide stands in one row (`layout: line`, or `position:` settings along a line) and
+Unless every slide has a `position:`, the slides fly into a grid facing you for the overview
+(about as many columns as rows, in deck order) and back to their places when you leave it. A deck
+that places every slide itself is shown as it stands; then, when the slides are in one row and
 there are more than five, the overview shows the five around the selection and the camera
 follows it along the row, so the slides stay large enough to read.
 

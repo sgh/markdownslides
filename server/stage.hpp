@@ -59,10 +59,16 @@ private:
     [[nodiscard]] Pose overview_view(int selected) const;
     // Leaving the overview: every slide glides back to its place and full opacity.
     void release_layers(double now, std::vector<proto::TrackUpdate>& out);
+    // select(), with the slides taking `move_time` seconds to get to their overview places.
+    void select_slide(int index, double delay, double move_time, double now, std::vector<proto::TrackUpdate>& out);
     void transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out);
 
     StageGeometry geo_;
     std::vector<Pose> poses_;
+    // Where the slides are in the overview: their own places when every slide has a position:,
+    // otherwise a grid facing the camera (grid_).
+    std::vector<Pose> overview_poses_;
+    bool grid_ = false;
     std::vector<Track> layers_;
     std::vector<bool> displaced_;  // layer temporarily away from its world pose
     Track camera_;

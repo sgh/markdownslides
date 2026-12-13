@@ -96,8 +96,8 @@ mdslides-view talk.example.org --fullscreen --font-size 22
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
 deck (the arrow keys move the selection to the neighbouring slide on screen, its number and
-title show at the bottom, `Enter` flies to it and `Esc` back; a deck laid out in one row shows
-the few slides around the selection and follows it), `Ctrl +` / `Ctrl -` /
+title show at the bottom, `Enter` flies to it and `Esc` back; unless every slide has a
+`position:`, the slides fly into a grid for it, and back afterwards), `Ctrl +` / `Ctrl -` /
 `Ctrl 0` zoom the text, and `F11` or `Alt+Enter` toggles full screen. In full screen the mouse cursor hides
 after a second without movement, and comes back when the mouse moves.
 
