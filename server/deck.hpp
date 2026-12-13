@@ -63,6 +63,7 @@ struct Block {
     bool loop = true;
     double speed = 8.0;   // marquee speed in characters per second; crawl: lines per second
     double tilt = 60.0;   // crawl: how far the text plane leans back, in degrees
+    double size = 1.0;    // marquee: text size, relative to the normal marquee size
     // Image blocks: `text` holds the caption.
     std::string src;                     // path as written in the deck
     std::shared_ptr<const Image> image;  // decoded bitmap, null if loading failed

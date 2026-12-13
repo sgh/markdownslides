@@ -886,7 +886,7 @@ void RichLayout::add_marquee(const Block& b) {
     BaseStyle s;
     s.bold = true;
     s.color = b.color != kDefaultColor ? to_rgb(b.color, pal_.accent) : pal_.accent;
-    const double size = sz_.body * 1.15;
+    const double size = sz_.body * 1.15 * b.size;
     const std::vector<TLine> one = wrap(shape_spans(fonts_, parse_inline(b.text), s, size, pal_), 1e9);
     if (one.empty() || one.front().glyphs.empty()) {
         return;

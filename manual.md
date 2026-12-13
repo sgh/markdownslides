@@ -604,6 +604,10 @@ The lines are joined into one line of text that scrolls across the screen. `::: 
 |---|---|---|
 | `speed=` | 8 | characters per second, above 0, up to 500 |
 | `color=` | accent | a colour |
+| `size=` | 1 | text size relative to the normal marquee text, 0.2 to 4 |
+
+Inline formatting works in the text, so `{#38bdf8}https://example.com{/}` gives one part its own
+colour.
 
 ### Vertical fill
 

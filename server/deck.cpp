@@ -983,6 +983,8 @@ void BodyParser::apply_param(Block& block, std::string_view kind, std::u32string
         ok = parse_number_in(value, kAboveZero, 500.0, block.speed);
     } else if (key == "loop") {
         ok = parse_bool_value(value, block.loop);
+    } else if (key == "size" && block.kind == BlockKind::Marquee) {
+        ok = parse_number_in(value, 0.2, 4.0, block.size);
     } else if (key == "tilt" && block.kind == BlockKind::Crawl) {
         ok = parse_number_in(value, 10.0, 80.0, block.tilt);
     } else {
