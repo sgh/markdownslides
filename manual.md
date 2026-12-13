@@ -180,6 +180,18 @@ key press during a transition cuts straight to the target slide.
 the newly revealed content. `animation-speed: 2` plays it twice as fast. The animations move
 individual glyphs.
 
+The animation starts once the slide looks in place, before its transition has quite finished:
+eased moves creep through their last part, and a slide being uncovered is plain to see early.
+
+| Transition | The animation starts after |
+|---|---|
+| `cube`, `flip` | 65 % of the transition time |
+| `fly`, `zoom`, `zoom-in`, `zoom-out` | 75 % |
+| `dissolve`, `fade`, `fall` | 60 % |
+| `explode`, `melt` | 55 % |
+| `matrix` | 70 % |
+| the others (wipes, slides, `blinds`, `iris`) | 80 % |
+
 | Name | What happens |
 |---|---|
 | `none` | content appears at once |
@@ -756,7 +768,7 @@ Any shape, combined freely. Positive rotation is clockwise.
 | `period=` | seconds per cycle for swing, to/path, bounce, pulse, orbit, wave and fade (default 2) |
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
-| `grow=` | grows into view once, from nothing to full size: `up` (from its bottom edge), `down`, `left`, `right` or `out` (from its middle), or from `pivot=x,y`; over `grow-time=` seconds (default 0.4), with `ease=` (default `out`), starting `delay=` seconds after the slide's transition has ended. Still decks (`--still`, `--export`) show it full size |
+| `grow=` | grows into view once, from nothing to full size: `up` (from its bottom edge), `down`, `left`, `right` or `out` (from its middle), or from `pivot=x,y`; over `grow-time=` seconds (default 0.4), with `ease=` (default `out`), starting `delay=` seconds after the slide looks in place (as text animations, see [Text animations](#4-text-animations)). Still decks (`--still`, `--export`) show it full size |
 
 ### Bar charts
 

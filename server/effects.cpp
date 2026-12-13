@@ -56,6 +56,25 @@ double default_transition_time(TransitionKind kind, double fallback) {
     }
 }
 
+double transition_settle(TransitionKind kind) {
+    switch (kind) {
+        case TransitionKind::None: return 1.0;
+        case TransitionKind::Dissolve:
+        case TransitionKind::Fade: return 0.6;  // the new slide is mostly there
+        case TransitionKind::Explode:
+        case TransitionKind::Melt: return 0.55;  // the old slide is falling apart over the new one
+        case TransitionKind::Matrix: return 0.7;
+        case TransitionKind::Cube:
+        case TransitionKind::Flip: return 0.65;  // the turn is eased: it creeps through its last third
+        case TransitionKind::Fall: return 0.6;   // the new slide is behind the falling one all along
+        case TransitionKind::Fly:
+        case TransitionKind::Zoom:
+        case TransitionKind::ZoomIn:
+        case TransitionKind::ZoomOut: return 0.75;
+        default: return 0.8;  // wipes, slides, blinds, iris
+    }
+}
+
 bool transition_from_name(std::string_view name, TransitionKind& kind) {
     for (const NamedTransition& t : kTransitions) {
         if (t.name == name) {

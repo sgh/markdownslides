@@ -54,7 +54,8 @@ public:
     [[nodiscard]] int slide_count() const;
     [[nodiscard]] int index() const noexcept { return index_; }
     [[nodiscard]] std::uint32_t scene_epoch() const noexcept { return scene_epoch_; }
-    // Seconds from the slide's entry (the scene clock's start) until its transition has ended.
+    // Seconds from the slide's entry (the scene clock's start) until it looks in place: its
+    // transition's transition_settle() point.
     [[nodiscard]] double scene_entry_time() const noexcept { return scene_entry_time_; }
 
     // True if the next compose_rich() would differ from the last one (navigation, animation, live

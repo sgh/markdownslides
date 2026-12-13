@@ -161,7 +161,7 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `transition` | `none` `wipe-left` `wipe-right` `wipe-up` `wipe-down` `slide-left` `slide-right` `slide-up` `slide-down` `dissolve` `fade` `blinds` `iris` `matrix` `explode` `melt` `zoom-in` `zoom-out` `random`; 3D: `fly` `zoom` `cube` `flip` `fall` | `none` |
 | `pulse` | `PERIOD [AMOUNT]`: the beat of `{pulse}` spans and `::: pulse` sections, in seconds; amount 1 grows them by 6 % | `1.2 1` |
 | `transition-time` | seconds | `0.6` |
-| `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` | `none` |
+| `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow`; it starts once the transition has the slide in place (cube and flip: 65 % of the way, fly and zoom 75 %, dissolve and fade 60 %, most others 80 %) | `none` |
 | `animation-speed` | multiplier | `1.0` |
 | `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/markdownslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
@@ -471,7 +471,7 @@ One shape per line; `//` or `#` lines are comments. Colours accept the same name
 | `period=` | seconds per cycle for swing, to/path, bounce, pulse, orbit, wave and fade (default 2) |
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
-| `grow=up\|down\|left\|right\|out` | grows once from nothing to full size, from that edge (or `pivot=x,y`), over `grow-time=0.4` s with `ease=` (default `out`), after the slide's transition; full size in still decks |
+| `grow=up\|down\|left\|right\|out` | grows once from nothing to full size, from that edge (or `pivot=x,y`), over `grow-time=0.4` s with `ease=` (default `out`), once the slide's transition has it in place (as text animations); full size in still decks |
 
 See a moment of an animation as a still with `--still` (scenes hold their start).
 

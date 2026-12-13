@@ -61,4 +61,8 @@ bool is_3d_transition(TransitionKind kind);
 bool is_one_way_transition(TransitionKind kind);
 // How long a transition takes when the deck does not say (seconds): some need longer to be seen.
 double default_transition_time(TransitionKind kind, double fallback);
+// How far into a transition (a fraction of its time) the new slide looks in place: its content
+// animation, and its scenes' growing, start then. Eased moves are nearly there well before
+// they end, and a slide being revealed is plain to see before it is uncovered completely.
+double transition_settle(TransitionKind kind);
 }  // namespace mds

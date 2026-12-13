@@ -129,9 +129,11 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         pause_time_ = t;  // paused: the new slide is at its start already
         pause_slide_t_ = 0.0;
         ++scene_epoch_;
-        scene_entry_time_ = animate ? duration : 0.0;
+        // The slide's own animations start once it looks in place, before the transition's end.
+        const double settle = animate ? duration * transition_settle(kind) : 0.0;
+        scene_entry_time_ = settle;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
-        animation_start_ = t + (animate ? duration : 0.0);
+        animation_start_ = t + settle;
         animation_base_step_ = -1;
     } else if (step != step_) {
         animation_active_ = !paused_ && step > step_ && anim != AnimationKind::None;
