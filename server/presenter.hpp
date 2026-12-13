@@ -57,6 +57,11 @@ public:
     // Seconds from the slide's entry (the scene clock's start) until it looks in place: its
     // transition's transition_settle() point.
     [[nodiscard]] double scene_entry_time() const noexcept { return scene_entry_time_; }
+    // A key press forward finished what was still coming into view on this slide (its text
+    // animation, its scenes' shapes growing in): show it as it ends up.
+    [[nodiscard]] bool revealed() const noexcept { return revealed_; }
+    // Something on the slide is still coming into view.
+    [[nodiscard]] bool revealing() const;
 
     // True if the next compose_rich() would differ from the last one (navigation, animation, live
     // content).
@@ -107,6 +112,10 @@ private:
     // their clock, and slows it to a stop on pause).
     std::uint32_t scene_epoch_ = 0;
     double scene_entry_time_ = 0.0;
+    void finish_reveal();
+    double scene_start_ = 0.0;  // when the slide was entered (its scenes' clock started)
+    double grow_end_ = 0.0;     // when its scenes' last shape has grown in (known once composed)
+    bool revealed_ = false;
     std::uint64_t generation_ = 0;
     std::chrono::steady_clock::time_point epoch_;
 

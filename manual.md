@@ -902,7 +902,7 @@ ordinary content. It works with `--local` too, and `--export` uses it.
 
 | Key | Action |
 |---|---|
-| `→` `Space` `n` `l` `j` `Enter` | next build step, then next slide |
+| `→` `Space` `n` `l` `j` `Enter` | finish what is still coming into view (a text animation, a scene's shapes growing in), else the next build step, then the next slide |
 | `←` `h` `k` `Backspace` | previous build step, then previous slide |
 | `p` | pause / play (below) |
 | `PgDn` / `PgUp` | next / previous slide at once: no transition, all steps shown |

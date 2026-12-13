@@ -129,6 +129,9 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         pause_time_ = t;  // paused: the new slide is at its start already
         pause_slide_t_ = 0.0;
         ++scene_epoch_;
+        scene_start_ = t;
+        grow_end_ = 0.0;
+        revealed_ = false;
         // The slide's own animations start once it looks in place, before the transition's end.
         const double settle = animate ? duration * transition_settle(kind) : 0.0;
         scene_entry_time_ = settle;
@@ -190,18 +193,40 @@ void Presenter::next() {
         return;
     }
     const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
+    // On an auto-stepping slide, every step that is still to come shows at once, as it ends up (a
+    // text animation would only play them one after another): the presenter wants to get on, not
+    // to wait for the steps. Likewise anything still coming into view (a typewriter still typing,
+    // bars still growing) is finished first, before going on.
+    if (auto_on_ && step_ < slide.steps) {
+        go_to(index_, slide.steps, false, true);
+        finish_reveal();
+        return;
+    }
+    if (revealing()) {
+        finish_reveal();
+        return;
+    }
     if (step_ < slide.steps) {
-        // On an auto-stepping slide, every step that is still to come shows at once, as it ends
-        // up (a text animation would only play them one after another): the presenter wants to
-        // get on, not to wait for the steps.
-        if (auto_on_) {
-            go_to(index_, slide.steps, false, true);
-        } else {
-            go_to(index_, step_ + 1, false);
-        }
+        go_to(index_, step_ + 1, false);
     } else if (index_ + 1 < slide_count()) {
         go_to(index_ + 1, 0, false);
     }
+}
+
+bool Presenter::revealing() const {
+    if (deck_->still || paused_) {
+        return false;  // nothing comes into view, or it stands still: the key moves on
+    }
+    const double t = now();
+    const bool text = animation_active_ && (animation_end_ <= 0.0 || t < animation_end_);
+    const bool shapes = !revealed_ && t < grow_end_;
+    return text || shapes;
+}
+
+void Presenter::finish_reveal() {
+    animation_active_ = false;
+    revealed_ = true;
+    dirty_ = true;
 }
 
 void Presenter::prev() {
@@ -455,6 +480,19 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     if (animation_active_) {
         animation_end_ = animation_start_ + out.settled;
     }
+    // Scenes' shapes growing in: when the last one is done, on the scene clock.
+    double grow = -1.0;
+    for (const Graphic& g : out.graphics) {
+        if (g.kind != Graphic::Kind::Scene || g.block == nullptr || !g.block->scene) {
+            continue;
+        }
+        for (const SceneElement& e : g.block->scene->elements) {
+            if (e.grow != GrowFrom::None) {
+                grow = std::max(grow, e.delay + e.grow_time);
+            }
+        }
+    }
+    grow_end_ = grow < 0.0 ? 0.0 : scene_start_ + scene_entry_time_ + grow;
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
