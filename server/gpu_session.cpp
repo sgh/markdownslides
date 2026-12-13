@@ -145,8 +145,39 @@ void fit(double w, double h, double area_w, double area_h, double& out_w, double
 
 }  // namespace
 
-GpuSession::GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown)
-    : fd_(fd), shutdown_(shutdown), presenter_(source) {}
+GpuSession::GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown, SharedPosition* shared)
+    : fd_(fd), shutdown_(shutdown), shared_(shared), presenter_(source) {}
+
+void GpuSession::sync_position() {
+    if (shared_ == nullptr || presenter_.slide_count() == 0) {
+        return;
+    }
+    const int index = presenter_.index();
+    const int step = presenter_.step();
+    if (synced_index_ < 0) {
+        // Just started: where the others are (nowhere yet: the first slide, as started).
+        synced_index_ = index;
+        synced_step_ = step;
+    } else if (index != synced_index_ || step != synced_step_) {
+        // This viewer moved (a key, an auto-step): the others follow.
+        shared_->publish(index, step, shared_seen_);
+        synced_index_ = index;
+        synced_step_ = step;
+        return;
+    }
+    int to = 0;
+    int to_step = 0;
+    if (!shared_->fetch(shared_seen_, to, to_step)) {
+        return;
+    }
+    to = std::clamp(to, 0, presenter_.slide_count() - 1);
+    if (to != index || to_step != step) {
+        const bool backward = to < index || (to == index && to_step < step);
+        presenter_.go_to(to, to_step, backward);
+    }
+    synced_index_ = presenter_.index();
+    synced_step_ = presenter_.step();
+}
 
 bool GpuSession::send(std::string_view data) {
     if (closed_) {
@@ -707,6 +738,9 @@ void GpuSession::run(std::stop_token stop) {
         if (auto_wait >= 0.0) {
             timeout = std::min(timeout, static_cast<int>(std::ceil(auto_wait * 1000.0)));
         }
+        if (shared_ != nullptr && ready_) {
+            timeout = std::min(timeout, 40);  // another viewer may move: follow it promptly
+        }
         const int r = ::poll(&pfd, 1, timeout);
         if (r < 0) {
             if (errno == EINTR) {
@@ -748,6 +782,7 @@ void GpuSession::run(std::stop_token stop) {
             break;
         }
         presenter_.tick();
+        sync_position();
         Navigation nav;
         const bool navigated = presenter_.take_navigation(nav);
         if (needs_rebuild_) {

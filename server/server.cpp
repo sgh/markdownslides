@@ -47,9 +47,9 @@ std::string describe_peer(const sockaddr_storage& ss) {
 }
 
 void client_main(std::stop_token stop, int fd, DeckSource* source, const std::atomic<bool>* shutdown,
-                     std::shared_ptr<std::atomic<bool>> finished, std::string peer) {
+                     SharedPosition* shared, std::shared_ptr<std::atomic<bool>> finished, std::string peer) {
     {
-        GpuSession session(*source, fd, shutdown);
+        GpuSession session(*source, fd, shutdown, shared);
         session.run(stop);
     }
     ::shutdown(fd, SHUT_RDWR);
@@ -112,6 +112,7 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
         options.bound_port->store(port);
     }
 
+    SharedPosition shared;  // --shared: outlives the viewers' threads (declared before them)
     std::list<ClientSlot> clients;
     while (!shutdown.load()) {
         pollfd pfd{};
@@ -150,7 +151,7 @@ int run_server(DeckSource& source, const ServerOptions& options, const std::atom
 
         ClientSlot& slot = clients.emplace_back();
         slot.finished = std::make_shared<std::atomic<bool>>(false);
-        slot.thread = std::jthread(client_main, fd, &source, &shutdown, slot.finished, peer);
+        slot.thread = std::jthread(client_main, fd, &source, &shutdown, options.shared ? &shared : nullptr, slot.finished, peer);
         log_message(std::format("{} connected ({} active)", peer, clients.size()));
     }
 

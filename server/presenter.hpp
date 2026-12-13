@@ -53,6 +53,7 @@ public:
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
     [[nodiscard]] int slide_count() const;
     [[nodiscard]] int index() const noexcept { return index_; }
+    [[nodiscard]] int step() const noexcept { return step_; }
     [[nodiscard]] std::uint32_t scene_epoch() const noexcept { return scene_epoch_; }
     // Seconds from the slide's entry (the scene clock's start) until it looks in place: its
     // transition's transition_settle() point.

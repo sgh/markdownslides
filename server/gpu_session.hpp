@@ -2,6 +2,7 @@
 
 #include "deck_source.hpp"
 #include "presenter.hpp"
+#include "shared_position.hpp"
 #include "protocol.hpp"
 #include "stage.hpp"
 
@@ -25,7 +26,8 @@ namespace mds {
 // transitions. The viewer only draws what it is sent (see protocol.hpp).
 class GpuSession {
 public:
-    GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown);
+    // `shared`: every viewer shows the same slide (null: this one goes its own way).
+    GpuSession(DeckSource& source, int fd, const std::atomic<bool>* shutdown, SharedPosition* shared = nullptr);
     void run(std::stop_token stop);
 
 private:
@@ -62,8 +64,14 @@ private:
     bool send(std::string_view data);
     bool flush();
 
+    // --shared: publishes this viewer's moves and follows the others'.
+    void sync_position();
     int fd_;
     const std::atomic<bool>* shutdown_;
+    SharedPosition* shared_ = nullptr;
+    std::uint64_t shared_seen_ = 0;  // the shared position's last version this session acted on
+    int synced_index_ = -1;          // where this session was when it last synced
+    int synced_step_ = -1;
     Presenter presenter_;
     StageDirector stage_;
     proto::MessageReader reader_;

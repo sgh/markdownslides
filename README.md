@@ -74,6 +74,7 @@ mdslides-server --export out talk.md -- --size 1920x1080  # ... at another size
 | `-p, --port` | port for viewers (default 2323) |
 | `-b, --bind` | bind address (default `0.0.0.0`) |
 | `-m, --max-clients` | simultaneous viewers (default 64) |
+| `-s, --shared` | every viewer shows the same slide and build step: a key on any of them moves them all, and a viewer that joins later starts where the others are (default: each viewer goes its own way). Pausing, the overview and effect keys stay per viewer |
 | `-l, --local` | serve on 127.0.0.1 only (a free port) and open `mdslides-view` on it; closing the viewer stops the server. Arguments after `--` go to the viewer |
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
 | `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
