@@ -1397,7 +1397,12 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     double margin_x = 0.0;
     double top = 0.0;
     double area_h = 0.0;
-    for (int attempt = 0; attempt < 4; ++attempt) {
+    // Too tall: shrink until it fits, then search for the largest size that still fits (smaller
+    // text wraps onto fewer lines, so shrinking by the overflow alone goes too far).
+    double fit_lo = 0.0;  // largest scale known to fit
+    double fit_hi = 0.0;  // smallest scale known not to
+    bool last = false;
+    for (int attempt = 0; attempt < 12; ++attempt) {
         sz = make_sizes(H, scale, title);
         margin_x = std::max(W * 0.075, 3.0 * sz.u);
         top = H * 0.07;
@@ -1434,10 +1439,31 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
                 auto_h = std::max(area_h * 0.2, (area_h - total) / layout.auto_pictures());
             }
         }
-        if (total <= area_h * 1.001 || attempt == 3) {
+        const bool fits = total <= area_h * 1.001;
+        if (last || (fits && attempt == 0)) {
             break;
         }
-        scale *= std::max(0.55, area_h / total * 0.98);  // too tall: shrink everything and retry
+        if (fits) {
+            fit_lo = scale;
+        } else {
+            fit_hi = scale;
+        }
+        if (fit_lo <= 0.0) {
+            if (attempt == 3) {
+                break;  // still too tall at the smallest size: let it overflow
+            }
+            scale *= std::max(0.55, area_h / total * 0.98);
+            continue;
+        }
+        if (fit_hi / fit_lo < 1.02 || attempt >= 10) {
+            if (fits) {
+                break;
+            }
+            scale = fit_lo;  // lay out once more at the size that fits
+            last = true;
+            continue;
+        }
+        scale = 0.5 * (fit_lo + fit_hi);
     }
 
     // Stack the pieces, centred vertically unless valign: top. ::: vfill pieces share the spare
