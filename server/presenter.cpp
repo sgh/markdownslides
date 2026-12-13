@@ -136,7 +136,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         animation_start_ = t + settle;
         animation_base_step_ = -1;
     } else if (step != step_) {
-        animation_active_ = !paused_ && step > step_ && anim != AnimationKind::None;
+        animation_active_ = !paused_ && !instant && step > step_ && anim != AnimationKind::None;
         animation_start_ = t;
         animation_base_step_ = step_;
         step_ = step;
@@ -191,9 +191,14 @@ void Presenter::next() {
     }
     const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
     if (step_ < slide.steps) {
-        // On an auto-stepping slide, every step that is still to come shows at once: the
-        // presenter wants to get on, not to wait for the steps.
-        go_to(index_, auto_on_ ? slide.steps : step_ + 1, false);
+        // On an auto-stepping slide, every step that is still to come shows at once, as it ends
+        // up (a text animation would only play them one after another): the presenter wants to
+        // get on, not to wait for the steps.
+        if (auto_on_) {
+            go_to(index_, slide.steps, false, true);
+        } else {
+            go_to(index_, step_ + 1, false);
+        }
     } else if (index_ + 1 < slide_count()) {
         go_to(index_ + 1, 0, false);
     }
