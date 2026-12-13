@@ -44,6 +44,8 @@ Fontconfig. Linux/POSIX. The viewer also needs GLFW 3, OpenGL 3.3 with SPIR-V sh
 (the `glslang` or `shaderc` package). SVG support needs librsvg
 (`librsvg-2.0`); it is optional and detected through pkg-config. Configure with
 `-DMDSLIDES_VIEWER=OFF` to build only the server, for example on a headless machine.
+Optimised builds use link-time optimisation where the compiler supports it; `-DMDSLIDES_LTO=OFF`
+turns it off (debug builds never use it).
 
 ```sh
 cmake --preset release          # or: cmake --preset debug  (ASan + UBSan)

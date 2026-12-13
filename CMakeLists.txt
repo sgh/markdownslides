@@ -11,6 +11,21 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(MDSLIDES_VIEWER "Build the GPU viewer (needs OpenGL, GLFW, FreeType, Fontconfig)" ON)
+option(MDSLIDES_LTO "Link-time optimisation in optimised builds (Release, RelWithDebInfo, MinSizeRel)" ON)
+
+# Link-time optimisation: the compiler sees across files (inlining, dead code) when it links.
+# Debug builds stay without it: they are for stepping through and the sanitizers.
+if(MDSLIDES_LTO)
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT MDS_IPO_OK OUTPUT MDS_IPO_WHY LANGUAGES CXX)
+  if(MDS_IPO_OK)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+  else()
+    message(STATUS "Link-time optimisation not available: ${MDS_IPO_WHY}")
+  endif()
+endif()
 
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
