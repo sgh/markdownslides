@@ -373,6 +373,20 @@ void Renderer::ensure_spare(Layer& layer) {
 
 namespace {
 
+// Which backgrounds share their clocks: the same kind, colours, speed and second speed.
+std::string backdrop_clock_key(const mds::proto::BackdropSpec& spec) {
+    std::string key;
+    key.push_back(static_cast<char>(spec.effect));
+    for (const auto& rgb : spec.rgb) {
+        for (std::uint8_t c : rgb) {
+            key.push_back(static_cast<char>(c));
+        }
+    }
+    const float speeds[2] = {spec.params[mds::backdrop_slot(0)], spec.params[mds::backdrop_slot(4)]};
+    key.append(reinterpret_cast<const char*>(speeds), sizeof(speeds));
+    return key;
+}
+
 // The cycles of the effect clocks that repeat (see the compose shaders): ripple's wave
 // (ripple.glsl: sin(... - u_ripple_t * 3.2)) and shine's sweep (shine.glsl: fract(u_shine_t * 0.22)).
 constexpr double kRipplePeriod = 2.0 * 3.14159265358979 / 3.2;
@@ -428,7 +442,9 @@ void Renderer::set_paused(bool paused, double time) {
     paused_ = paused;
     if (!paused) {
         // Every clock is at the start of a cycle, at 0 or where it stopped: run on from there.
+        // (The shared background clocks start again from the slides' own.)
         resume_time_ = time;
+        backdrop_clocks_.clear();
         for (auto& entry : layers_) {
             entry.second.pause_from.valid = false;
         }
@@ -624,10 +640,29 @@ void Renderer::advance_effects(Layer& layer, double dt) {
         return;  // the clocks were set by settle_paused
     }
     const mds::EffectParams& p = s.params;
-    // After a pause the background gets up to speed again from where it stopped.
+    // After a pause the background gets up to speed again from where it stopped. The clocks are
+    // shared with the other slides that have this background: the first of them this frame
+    // advances them (or, new, starts them from its own).
     const double pickup = mds::resume_speed(last_draw_time_ - resume_time_);
-    layer.bg_t += dt * p[mds::backdrop_slot(0)] * pickup;
-    layer.cloud_t += dt * p[mds::backdrop_slot(4)] * pickup;
+    if (target.effect != 0) {
+        const auto found = backdrop_clocks_.find(backdrop_clock_key(target));
+        BackdropClock* clock = nullptr;
+        if (found != backdrop_clocks_.end()) {
+            clock = &found->second;
+        } else {
+            clock = &backdrop_clocks_[backdrop_clock_key(target)];
+            clock->bg_t = layer.bg_t;
+            clock->cloud_t = layer.cloud_t;
+            clock->frame = frame_ - 1;
+        }
+        if (clock->frame != frame_) {
+            clock->frame = frame_;
+            clock->bg_t += dt * p[mds::backdrop_slot(0)] * pickup;
+            clock->cloud_t += dt * p[mds::backdrop_slot(4)] * pickup;
+        }
+        layer.bg_t = clock->bg_t;
+        layer.cloud_t = clock->cloud_t;
+    }
     advance_clock(layer.fx, dt * s.fx_speed, p);
 }
 
@@ -1305,8 +1340,14 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
     profile_.clear();
     const double dt = last_draw_time_ < 0.0 ? 0.0 : std::clamp(time - last_draw_time_, 0.0, 0.25);
     last_draw_time_ = time;
+    ++frame_;
     for (auto& entry : layers_) {
         advance_effects(entry.second, dt);
+    }
+    // Background clocks that no slide used this frame go (a background that comes back starts
+    // from its slides' own clocks).
+    for (auto it = backdrop_clocks_.begin(); it != backdrop_clocks_.end();) {
+        it = it->second.frame == frame_ ? std::next(it) : backdrop_clocks_.erase(it);
     }
 
     // 1. Layer images. What can be seen (inside the view, the overlay, or the old slide of a

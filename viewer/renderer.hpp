@@ -214,6 +214,16 @@ private:
     float reload_fade_ = 0.3f;
     std::map<std::uint16_t, Layer> layers_;
     std::map<std::uint16_t, Transition> transitions_;  // by target layer
+    // Slides with the same background (kind, colours and speeds) share its clocks, so changing
+    // between them (or seeing them side by side) shows one background running on, not a jump to
+    // another moment of it. Keyed by backdrop_clock_key(); an entry no layer uses is dropped.
+    struct BackdropClock {
+        double bg_t = 0.0;
+        double cloud_t = 0.0;
+        std::uint64_t frame = 0;  // the frame it was last advanced in
+    };
+    std::map<std::string, BackdropClock> backdrop_clocks_;
+    std::uint64_t frame_ = 0;
     double last_draw_time_ = -1.0;
     bool paused_ = false;
     double pause_time_ = 0.0;     // viewer time the pause began
