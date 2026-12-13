@@ -93,7 +93,7 @@ struct SceneElement {
     double fade_min = 1.0;
     double hue = 0.0;      // colour hue rotation in degrees per second
     GrowFrom grow = GrowFrom::None;  // grows into view once (from pivot= if given)
-    double grow_time = 0.8;          // seconds
+    double grow_time = 0.4;          // seconds
 };
 
 struct Scene {

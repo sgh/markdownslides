@@ -31,6 +31,8 @@ struct Bar {
     Rgba color;
 };
 
+inline constexpr double kBarGrowTime = 0.4;  // grow= default (and grow=on)
+
 struct BarChart {
     int width = 250;  // scene units (size=WxH)
     int height = 90;
@@ -44,8 +46,8 @@ struct BarChart {
     bool has_label_color = false;  // numbers and bar labels; default: the theme's text colour
     Rgba label_color;
     bool legend = true;
-    double grow = 0.8;  // seconds each bar takes to grow from 0 as the slide appears; 0 = no growing
-    double stagger = 0.06;  // seconds between one bar starting to grow and the next
+    double grow = kBarGrowTime;  // seconds each bar takes to grow from 0 as the slide appears; 0 = no growing
+    double stagger = 0.025;  // seconds between one bar starting to grow and the next
     std::vector<BarSeries> series;
     std::vector<Bar> bars;
 };

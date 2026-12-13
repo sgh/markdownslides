@@ -749,7 +749,7 @@ Any shape, combined freely. Positive rotation is clockwise.
 | `period=` | seconds per cycle for swing, to/path, bounce, pulse, orbit, wave and fade (default 2) |
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
-| `grow=` | grows into view once, from nothing to full size: `up` (from its bottom edge), `down`, `left`, `right` or `out` (from its middle), or from `pivot=x,y`; over `grow-time=` seconds (default 0.8), with `ease=` (default `out`), starting `delay=` seconds after the slide's transition has ended. Still decks (`--still`, `--export`) show it full size |
+| `grow=` | grows into view once, from nothing to full size: `up` (from its bottom edge), `down`, `left`, `right` or `out` (from its middle), or from `pivot=x,y`; over `grow-time=` seconds (default 0.4), with `ease=` (default `out`), starting `delay=` seconds after the slide's transition has ended. Still decks (`--still`, `--export`) show it full size |
 
 ### Bar charts
 
@@ -782,8 +782,8 @@ the numbers beside them. It is drawn as a scene, so it scales with the slide lik
 | `grid=` | faint grey | gridline colour, or `off` |
 | `labels=` | the theme's text colour | colour of the numbers and bar labels |
 | `legend=` | `on` | `off`: no legend |
-| `grow=` | `0.8` | seconds each bar takes to grow up from the axis once the slide is in; `off` for none |
-| `stagger=` | `0.06` | seconds between one bar starting to grow and the next |
+| `grow=` | `0.4` | seconds each bar takes to grow up from the axis once the slide is in; `off` for none |
+| `stagger=` | `0.025` | seconds between one bar starting to grow and the next |
 | `size=WxH` | `250x90` | the drawing's coordinate space (its aspect ratio) |
 | `background=`, `width=`, `height=`, `width=full` | | as for `::: scene` |
 

@@ -139,7 +139,7 @@ bool apply_barchart_header(std::string_view key, std::string_view value, BarChar
     } else if (key == "grow") {
         bool on = true;
         if (parse_switch(value, on)) {
-            chart.grow = on ? 0.8 : 0.0;
+            chart.grow = on ? kBarGrowTime : 0.0;
         } else {
             valid = parse_scene_number(value, chart.grow) && chart.grow >= 0.0;
         }
