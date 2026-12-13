@@ -1,5 +1,5 @@
-// background: fireworks - rockets rising and bursting into falling, crackling sparks
-// p: centred, 1 = the slide height; q: p times background.scale; t: the background clock.
+// fireworks: rockets rising and bursting into falling, crackling sparks, over any background and
+// behind the content. Properties: density (u_p[40], 1 = five shells at a time), size (u_p[41]).
 
 // Distance from p to the segment a-b.
 float fireworks_segment(vec2 p, vec2 a, vec2 b) {
@@ -13,13 +13,15 @@ vec3 fireworks_hue(float h) {
     return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 }
 
-vec3 background_fireworks(vec2 p, vec2 q, float t) {
+vec3 fireworks_effect(vec3 col, vec2 fc, float t) {
     const float kTau = 6.2831853;
     const float kSparks = 36.0;  // per shell, evenly round with a little jitter
-    vec3 col = u_c0;
+    vec2 p = (fc - 0.5 * u_size) / u_size.y;  // centred, 1 = the slide height, y up
     float aspect = u_size.x / u_size.y;
-    float size = 1.0 / u_scale;  // background.scale: larger = smaller bursts
-    int shells = int(clamp(5.0 * u_p[3], 0.0, 12.0) + 0.5);  // fireworks.density
+    float size = u_p[41];  // fireworks.size
+    float I = u_fx_intensity;
+    int shells = int(clamp(5.0 * u_p[40], 0.0, 12.0) + 0.5);  // fireworks.density
+    vec3 light = vec3(0.0);
     for (int i = 0; i < 12; ++i) {
         if (i >= shells) {
             break;
@@ -34,8 +36,7 @@ vec3 background_fireworks(vec2 p, vec2 q, float t) {
         float launch = 0.8 + 0.4 * hash(seed + 0.4);
         vec2 burst = vec2((hash(seed + 1.1) - 0.5) * aspect * 0.85, 0.02 + 0.36 * hash(seed + 2.3));
         float pick = hash(seed + 3.7);
-        vec3 c = pick < 0.35 ? u_c1 : (pick < 0.7 ? u_c2 : fireworks_hue(hash(seed + 4.9)));
-        c = mix(c / max(max(c.r, max(c.g, c.b)), 0.05), vec3(1.0), 0.15);  // full brightness
+        vec3 c = mix(fireworks_hue(pick), vec3(1.0), 0.15 + 0.2 * step(0.85, pick));
 
         if (s < launch) {
             // The rocket: a spark with a short trail, slowing as it climbs.
@@ -46,8 +47,8 @@ vec3 background_fireworks(vec2 p, vec2 q, float t) {
             vec2 tail = mix(start, burst, max(0.0, e - 0.1 * (1.0 - f)));
             float d = fireworks_segment(p, tail, head);
             vec3 warm = vec3(1.0, 0.8, 0.5);
-            col += warm * smoothstep(0.004 * size, 0.0, d) * 0.5;
-            col += warm * smoothstep(0.007 * size, 0.0, length(p - head));
+            light += warm * smoothstep(0.004 * size, 0.0, d) * 0.5;
+            light += warm * smoothstep(0.007 * size, 0.0, length(p - head));
             continue;
         }
 
@@ -62,7 +63,7 @@ vec3 background_fireworks(vec2 p, vec2 q, float t) {
         vec2 d = p - centre;
         float r = length(d);
         // The flash lights the sky around the burst for a moment.
-        col += c * 0.12 * exp(-a * 7.0) * smoothstep(radius * 2.5, 0.0, r);
+        light += c * 0.12 * exp(-a * 7.0) * smoothstep(radius * 2.5, 0.0, r);
         if (r > radius * 1.1 + 0.02) {
             continue;
         }
@@ -85,9 +86,9 @@ vec3 background_fireworks(vec2 p, vec2 q, float t) {
                 float dh = length(d - head);
                 float glow = smoothstep(0.0035 * size, 0.0, fireworks_segment(d, tail, head)) * 0.6 +
                              smoothstep(0.005 * size, 0.0, dh) + 0.25 * smoothstep(0.016 * size, 0.0, dh);
-                col += mix(c, vec3(1.0), 0.35 * exp(-a * 3.0)) * glow * fade * fade * crackle;
+                light += mix(c, vec3(1.0), 0.35 * exp(-a * 3.0)) * glow * fade * fade * crackle;
             }
         }
     }
-    return col;
+    return col + light * I;
 }

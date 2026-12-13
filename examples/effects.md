@@ -1,9 +1,9 @@
 // Shader effects: run it with mdslides-server --local effects.md.
 //
 //   background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]
-//       gradient aurora plasma waves stars bokeh grid clouds fireworks
+//       gradient aurora plasma waves stars bokeh grid clouds
 //   effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V ...]
-//       glow shadow shine ripple glitch hologram glass outline text-color [COLOUR]
+//       glow shadow shine ripple glitch hologram glass outline text-color [COLOUR] fireworks
 //   bind: LETTER PROPERTY STEP   STEP: +N or *N; the lowercase letter applies it,
 //                                the capital letter undoes it
 //
@@ -215,15 +215,16 @@ A crawl is a `::: crawl` section around ordinary content: headings, paragraphs, 
 It starts when the slide comes into view, and starts over when you come back to it...
 :::
 ---
-background: fireworks #04050c #f5b301 #2dd4bf
-effect: glow
+background: aurora #04050c #10b981 #6366f1 speed=0.5
+effect: fireworks glow
 transition: fade
 bind: a fireworks.density +0.2
+bind: b fireworks.size *1.25
 
 # {pulse}Happy new year{/}
 
-`background: fireworks`: rockets rise and burst in the theme's colours and a few of their own.
-`a` / `A`: more or fewer at a time (fireworks.density)
+`effect: fireworks`: rockets rise and burst in the sky, over any background and behind the text.
+`a` / `A`: more or fewer at a time; `b` / `B`: bigger or smaller bursts
 ---
 background: gradient
 transition: fade

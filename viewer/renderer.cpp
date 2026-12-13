@@ -313,7 +313,8 @@ void Renderer::snapshot(Layer& layer) {
 }
 
 // Content effects whose look changes over time (glass and shadow only follow the background).
-constexpr std::uint16_t kMovingEffects = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7);
+constexpr std::uint16_t kMovingEffects =
+    (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 9);
 
 void Renderer::set_draw(std::uint16_t id, mds::proto::DrawList list, double now) {
     Layer& layer = layers_[id];

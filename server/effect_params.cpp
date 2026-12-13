@@ -18,14 +18,13 @@ constexpr EffectParam kBackdropOwn[kBackdropCount] = {
     {"size", 1.0f, 0.2f, 5.0f},       // bokeh: disc size
     {"horizon", 0.0f, -0.5f, 0.5f},   // grid: horizon height
     {"detail", 1.0f, 0.1f, 5.0f},     // clouds: noise frequency
-    {"density", 1.0f, 0.0f, 2.4f},    // fireworks: how many shells (1 = five at a time)
 };
 
 // A second property of its own (empty: none).
 constexpr EffectParam kBackdropOwn2[kBackdropCount] = {
     {}, {}, {}, {},
     {"clouds", 1.0f, -20.0f, 20.0f},  // stars: how fast the nebulae drift (< 0: backwards)
-    {}, {}, {}, {},
+    {}, {}, {},
 };
 
 constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
@@ -62,6 +61,10 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"green", 0.9f, 0.0f, 1.0f},
      {"blue", 1.0f, 0.0f, 1.0f},
      {"amount", 1.0f, 0.0f, 1.0f}},  // text-color: how much of the content's colour it replaces
+    {{"density", 1.0f, 0.0f, 2.4f},  // how many shells at a time (1 = five)
+     {"size", 1.0f, 0.2f, 4.0f},     // how big the bursts are
+     {},
+     {}},  // fireworks
 };
 
 // crawl.speed: a ::: crawl rises at its speed= times this (0 stops it).

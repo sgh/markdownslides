@@ -15,6 +15,7 @@ void main() {
     if (fx(5)) c = hologram_effect(c, fc, t);
 
     vec3 col = backdrop(fc);
+    if (fx(9)) col = fireworks_effect(col, fc, t);  // in the sky, behind the content
     // On a crawl's plane the text shrinks towards the horizon: its glow and shadow shrink with it
     // (the plane's scale at this height; 1 = as laid out flat, up to 2 near the bottom edge).
     float plane = 1.0;

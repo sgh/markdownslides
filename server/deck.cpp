@@ -275,11 +275,11 @@ bool parse_binding(const std::string& raw, KeyBinding& out) {
     return true;
 }
 
-constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "waves",    "stars",
-                                           "bokeh",    "grid",   "clouds", "fireworks"};
+constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "waves", "stars",
+                                           "bokeh",    "grid",   "clouds"};
 
-constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",    "glitch",
-                                                "hologram", "glass",  "outline", "text-color"};
+constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",     "glitch",
+                                                "hologram", "glass",  "outline", "text-color", "fireworks"};
 
 constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
 

@@ -164,8 +164,8 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `animation-speed` | multiplier | `1.0` |
 | `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/markdownslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
-| `background` | a colour, or an animated background: `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds` `fireworks`. Colours default to the theme's background and heading colours | from theme |
-| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline` `text-color [COLOUR]`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
+| `background` | a colour, or an animated background: `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours | from theme |
+| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline` `text-color [COLOUR]` `fireworks`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
 | `bind` | `LETTER PROPERTY STEP`: a letter that changes an effect property while presenting, e.g. `bind: w glow.radius *1.25`. The lowercase letter raises it by STEP (`+N`, or `*N` with N > 1), the capital lowers it by the same step. Repeat for more letters; in the deck header it applies to every slide | |
 | `font`, `code-font` | deck header only: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
@@ -222,6 +222,7 @@ effect: glass intensity=1.2
 | `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
+| `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
 
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
 of the effects, and they stay still while a flat transition blends the slides behind them.
@@ -231,7 +232,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | | Properties (default) |
 |---|---|
 | every background | `speed` (1), `scale` (1), `intensity` (1) |
-| one more of its own | `gradient.drift` (1), `aurora.height` (0), `plasma.detail` (1), `waves.height` (1), `stars.density` (1) and `stars.clouds` (1: how fast the nebulae drift, < 0 backwards), `bokeh.size` (1), `grid.horizon` (0), `clouds.detail` (1), `fireworks.density` (1: five shells at a time) |
+| one more of its own | `gradient.drift` (1), `aurora.height` (0), `plasma.detail` (1), `waves.height` (1), `stars.density` (1) and `stars.clouds` (1: how fast the nebulae drift, < 0 backwards), `bokeh.size` (1), `grid.horizon` (0), `clouds.detail` (1) |
 | `glow` | `strength` (0.6), `radius` (1), `pulse` (1) |
 | `shadow` | `strength` (1), `softness` (1), `distance` (0.5), `angle` (63°, clockwise from →) |
 | `shine` | `strength` (1), `width` (1), `interval` (1), `tilt` (0.6) |
@@ -241,6 +242,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `glass` | `refraction` (1), `light` (1), `opacity` (1, how much of the content becomes glass), `tint` (0.12, of the content's own colour) |
 | `outline` | `width` (1), `brightness` (1), `fill` (0.55), `flicker` (1) |
 | `text-color` | `red` (0.35), `green` (0.9), `blue` (1): the colour, 0…1 each, usually written after the name; `amount` (1: how much of the content's colour it replaces) |
+| `fireworks` | `density` (1: five shells at a time), `size` (1) |
 | `crawl` | `speed` (1, 0…10): how fast a `::: crawl` rises, times its `speed=`; 0 stops it. For key bindings: `bind: s crawl.speed *1.5` |
 
 Some properties also take negative values, where the sign means something:

@@ -337,7 +337,7 @@ add_test(NAME check_lists_effects
 set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,shine")
 add_test(NAME check_lists_fireworks
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(check_lists_fireworks PROPERTIES PASS_REGULAR_EXPRESSION "background=fireworks effect=glow"
+set_tests_properties(check_lists_fireworks PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,fireworks"
                      FAIL_REGULAR_EXPRESSION "warning")
 # --text renders the slide as usual, without its picture.
 add_test(NAME text_mode_skips_images

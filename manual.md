@@ -289,7 +289,6 @@ background: grid #000010 #ff00aa #00e5ff horizon=0.2
 | `bokeh` | soft out-of-focus discs of light | `size` (1, 0.2…5): disc size |
 | `grid` | a retro perspective grid running to a horizon | `horizon` (0, −0.5…0.5): horizon height |
 | `clouds` | drifting clouds | `detail` (1, 0.1…5): noise frequency |
-| `fireworks` | rockets rising and bursting into falling, crackling sparks, in the second and third colours and a few others | `density` (1, 0…2.4): how many shells at a time (1 = five) |
 
 Every background also has:
 
@@ -336,6 +335,7 @@ effect: none                               // turn off effects from the deck hea
 | `glass` | the content becomes clear, rounded glass that bends the background behind it and catches the light |
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
+| `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -390,6 +390,8 @@ in `background:`. Values outside the range make the setting invalid.
 | | `flicker` | 1 | 0…6 | neon flicker |
 | `text-color` | `red` `green` `blue` | 0.35 0.9 1 | 0…1 | the colour; usually written after the name: `text-color #ffb000` |
 | | `amount` | 1 | 0…1 | how much of the content's own colour it replaces |
+| `fireworks` | `density` | 1 | 0…2.4 | how many shells fly at a time (1 = five) |
+| | `size` | 1 | 0.2…4 | how big the bursts are |
 | `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
@@ -892,8 +894,8 @@ transitions   none cut wipe-left wipe-right wipe-up wipe-down slide-left slide-r
 animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter
-backgrounds   gradient aurora plasma waves stars bokeh grid clouds fireworks
-effects       glow shadow shine ripple glitch hologram glass outline text-color
+backgrounds   gradient aurora plasma waves stars bokeh grid clouds
+effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks
 sections      ::: pulse   ::: effect …   ::: crawl …
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill
 colours       black red green yellow blue magenta cyan white gray orange pink purple
