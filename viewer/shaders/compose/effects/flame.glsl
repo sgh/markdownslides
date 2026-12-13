@@ -14,7 +14,7 @@ vec3 flame_colour(float k) {
 vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float height = 0.075 * u_p[44];
     float flicker = u_p[45];
-    float reach_max = height * 1.5;
+    float reach_max = height * 1.9;  // the tallest tongue (see reach) reaches 1.8 heights
     if (u_p[46] * u_fx_intensity * u_pause_fade <= 0.0) {
         return col;  // burnt out (paused)
     }
@@ -35,17 +35,39 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float sway = (fbm(p * vec2(0.8, 0.5) + vec2(5.2, -rise * 0.45)) - 0.5) * k * 0.9;
     // Distance down to the content (the first point where its softened alpha passes a threshold).
     const float kThreshold = 0.12;
-    const int kSteps = 12;
+    const int kSteps = 14;
     float above = -1.0;
     float prev_a = 0.0;
     float prev_d = 0.0;
-    // The steps start at a random offset per pixel: what is left of their banding becomes grain.
-    float jitter = hash(gl_FragCoord.xy);
+    // The path down: sideways with the sway, and over moving content back to where the content
+    // was when the fire left it.
+    vec2 down = vec2(sway / aspect - drift, -1.0);
     for (int i = 0; i <= kSteps; ++i) {
-        float d = reach_max * max(float(i) - jitter, 0.0) / float(kSteps);
-        float a = blurred(uv + vec2(sway * d / aspect, -d), 3.6).a;
+        float d = reach_max * float(i) / float(kSteps);
+        float a = blurred(uv + down * d, 3.6).a;
         if (a >= kThreshold) {
-            above = i == 0 ? 0.0 : mix(prev_d, d, (kThreshold - prev_a) / max(a - prev_a, 1e-4));
+            if (i == 0) {
+                above = 0.0;
+                break;
+            }
+            // Two halvings between the last miss and the hit, then interpolate: the edge exactly,
+            // so there are no bands from the steps.
+            float lo = prev_d;
+            float hi = d;
+            float a_lo = prev_a;
+            float a_hi = a;
+            for (int j = 0; j < 2; ++j) {
+                float mid = 0.5 * (lo + hi);
+                float am = blurred(uv + down * mid, 3.6).a;
+                if (am >= kThreshold) {
+                    hi = mid;
+                    a_hi = am;
+                } else {
+                    lo = mid;
+                    a_lo = am;
+                }
+            }
+            above = mix(lo, hi, (kThreshold - a_lo) / max(a_hi - a_lo, 1e-4));
             break;
         }
         prev_a = a;
@@ -56,10 +78,10 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     }
     // How much content is down there, widely blurred: little at the ends of a line and in the
     // gaps between words, where the fire thins out.
-    float most = blurred(uv - vec2(0.0, above + height * 0.2), 4.5).a;
+    float most = blurred(uv - vec2(drift * above, above + height * 0.2), 4.5).a;
     // ... and how solid it is just below where the search met it: at the ends of a line the
     // search only grazes it, and the flame fades there instead of stopping at an edge.
-    float solid = blurred(uv + vec2(sway * above / aspect, -above - height * 0.15), 3.6).a;
+    float solid = blurred(uv + down * above - vec2(0.0, height * 0.25), 3.6).a;
     // How high this tongue reaches here: tall, narrow noise rising through the fire.
     // Over moving content the tongues lean back: what is higher left it earlier, further along.
     float px = p.x - drift * above * aspect / max(height, 0.01);
@@ -72,9 +94,11 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     if (burn <= 0.0) {
         return col;
     }
+    // Where the search for the content nearly ran out: fade, rather than stopping at its end.
+    float search_end = 1.0 - smoothstep(0.75, 0.93, above / reach_max);
     // Soft tips and sides; the fire starts just above the content, which stays readable on the
     // dark just around it.
-    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.08, 0.3, most) * smoothstep(kThreshold, kThreshold + 0.25, solid) *
+    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.08, 0.3, most) * smoothstep(kThreshold + 0.05, kThreshold + 0.4, solid) * search_end *
                   smoothstep(0.02 * height, 0.22 * height, above);
     // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
     float density = fbm(vec2(px * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
