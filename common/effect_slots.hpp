@@ -14,7 +14,7 @@
 namespace mds {
 
 inline constexpr int kParamsPerEffect = 4;
-inline constexpr int kBackdropCount = 8;
+inline constexpr int kBackdropCount = 9;
 inline constexpr int kContentEffectCount = 9;
 inline constexpr int kBackdropParamCount = kParamsPerEffect + 1;  // backgrounds have one more
 inline constexpr int kContentSlotsEnd = kParamsPerEffect * (1 + kContentEffectCount);

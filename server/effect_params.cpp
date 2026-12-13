@@ -18,13 +18,14 @@ constexpr EffectParam kBackdropOwn[kBackdropCount] = {
     {"size", 1.0f, 0.2f, 5.0f},       // bokeh: disc size
     {"horizon", 0.0f, -0.5f, 0.5f},   // grid: horizon height
     {"detail", 1.0f, 0.1f, 5.0f},     // clouds: noise frequency
+    {"density", 1.0f, 0.0f, 2.4f},    // fireworks: how many shells (1 = five at a time)
 };
 
 // A second property of its own (empty: none).
 constexpr EffectParam kBackdropOwn2[kBackdropCount] = {
     {}, {}, {}, {},
     {"clouds", 1.0f, -20.0f, 20.0f},  // stars: how fast the nebulae drift (< 0: backwards)
-    {}, {}, {},
+    {}, {}, {}, {},
 };
 
 constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {

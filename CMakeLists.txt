@@ -315,7 +315,7 @@ set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
 add_test(NAME text_mode_skips_effects
          COMMAND mdslides-server --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "15 slide"
+set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "16 slide"
                      FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
 # A plain Markdown file is a slideshow: a slide per # and ## heading (setext ones included),
 # the first # heading as the deck title.
@@ -335,6 +335,10 @@ set_tests_properties(plain_markdown_links PROPERTIES PASS_REGULAR_EXPRESSION "se
 add_test(NAME check_lists_effects
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,shine")
+add_test(NAME check_lists_fireworks
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(check_lists_fireworks PROPERTIES PASS_REGULAR_EXPRESSION "background=fireworks effect=glow"
+                     FAIL_REGULAR_EXPRESSION "warning")
 # --text renders the slide as usual, without its picture.
 add_test(NAME text_mode_skips_images
          COMMAND render_dump 9 --text ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)
@@ -342,7 +346,7 @@ set_tests_properties(text_mode_skips_images PROPERTIES PASS_REGULAR_EXPRESSION "
                      FAIL_REGULAR_EXPRESSION "\\[image\\]")
 # ::: effect sections hold ordinary content; their markup does not show.
 add_test(NAME effects_sections_hidden
-         COMMAND render_dump 15 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+         COMMAND render_dump 16 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effects_sections_hidden PROPERTIES PASS_REGULAR_EXPRESSION "this list glows.*this one glitches"
                      FAIL_REGULAR_EXPRESSION "::: effect glow|glitch\\.amount")
 # A ::: crawl section holds ordinary content: its heading and table are laid out as such.

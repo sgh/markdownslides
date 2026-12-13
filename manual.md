@@ -289,6 +289,7 @@ background: grid #000010 #ff00aa #00e5ff horizon=0.2
 | `bokeh` | soft out-of-focus discs of light | `size` (1, 0.2…5): disc size |
 | `grid` | a retro perspective grid running to a horizon | `horizon` (0, −0.5…0.5): horizon height |
 | `clouds` | drifting clouds | `detail` (1, 0.1…5): noise frequency |
+| `fireworks` | rockets rising and bursting into falling, crackling sparks, in the second and third colours and a few others | `density` (1, 0…2.4): how many shells at a time (1 = five) |
 
 Every background also has:
 
@@ -891,7 +892,7 @@ transitions   none cut wipe-left wipe-right wipe-up wipe-down slide-left slide-r
 animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter
-backgrounds   gradient aurora plasma waves stars bokeh grid clouds
+backgrounds   gradient aurora plasma waves stars bokeh grid clouds fireworks
 effects       glow shadow shine ripple glitch hologram glass outline text-color
 sections      ::: pulse   ::: effect …   ::: crawl …
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill

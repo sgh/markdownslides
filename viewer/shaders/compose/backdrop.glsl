@@ -18,5 +18,6 @@ vec3 backdrop(vec2 fc) {
     else if (u_effect == 6) col = background_bokeh(p, q, t);
     else if (u_effect == 7) col = background_grid(p, q, t);
     else if (u_effect == 8) col = background_clouds(p, q, t);
+    else if (u_effect == 9) col = background_fireworks(p, q, t);
     return u_c0 + (col - u_c0) * u_intensity;
 }
