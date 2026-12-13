@@ -275,4 +275,6 @@ Sections inside an `::: effect` section add their effects to its:
 :::
 :::
 
+Or for a few words: {flame}these burn{/} (`{flame}these burn{/}`)
+
 `a` / `A`: taller or lower flames; `b` / `B`: more or less flicker

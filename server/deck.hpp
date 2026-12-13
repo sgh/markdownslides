@@ -22,6 +22,7 @@ struct Span {
     Color fg = kDefaultColor;  // explicit colour override, or -1 to inherit
     bool code = false;
     std::uint8_t pulse = 0;  // {pulse} span: its number within the text (1, 2, ...), 0 = none
+    std::uint16_t fx = 0;    // {flame} ... spans: content effects of its own (bits as SlideSettings::effects)
 };
 
 enum class BlockKind {
@@ -169,6 +170,7 @@ struct Deck {
     std::vector<std::string> warnings;
     std::vector<std::string> dependencies;  // image and theme files the deck uses (watched for live reload)
     bool still = false;  // made still (make_still): slides are shown at time 0, nothing moves
+    bool text = false;   // made text-only (make_text): no shader effects, inline ones included
 };
 
 // Parses deck text. Image blocks are recorded but not decoded; see load_deck_images.

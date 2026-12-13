@@ -510,6 +510,7 @@ from the axis, one after another, once the slide is in: `grow=SECONDS` (default 
 | `{b}` `{i}` `{u}` `{dim}` `{rev}` | attributes |
 | `{rainbow}text{/}` | per-character rainbow |
 | `{pulse}text{/}` | the text beats: swells a little and brightens, again and again |
+| `{flame}text{/}` | the text burns; any content effect works the same way (`{glow}`, `{glitch}`, …), on top of the effects around it |
 | `\*` | escape a formatting character |
 
 Named colours: `black red green yellow blue magenta cyan white gray orange pink purple lime teal brown gold silver`.

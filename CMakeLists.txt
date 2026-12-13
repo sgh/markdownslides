@@ -344,6 +344,11 @@ add_test(NAME effect_sections_nest
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effect_sections_nest PROPERTIES PASS_REGULAR_EXPRESSION "effect-sections=3 \\(flame; flame; glow,flame\\)"
                      FAIL_REGULAR_EXPRESSION "warning")
+# {flame}...{/} and other inline effects: the words are laid out as usual, without the tags.
+add_test(NAME inline_effects_hidden
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_effects.md)
+set_tests_properties(inline_effects_hidden PROPERTIES PASS_REGULAR_EXPRESSION "The hot topic.*but this burns and this glitches"
+                     FAIL_REGULAR_EXPRESSION "[{]")
 # ... and a marquee inside one is laid out as usual, without the sections' markup.
 add_test(NAME flaming_marquee
          COMMAND render_dump 17 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)

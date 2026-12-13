@@ -133,6 +133,7 @@ struct G {
     double adv = 0.0;
     double x = 0.0;   // pen position within the line
     std::uint8_t pulse = 0;  // {pulse} span number within its text
+    std::uint16_t fx = 0;    // {flame} ... span: its content effects (Span::fx)
 };
 
 struct BaseStyle {
@@ -208,6 +209,7 @@ std::vector<G> shape_spans(FontSet& fonts, const std::vector<Span>& spans, const
             shape_char(fonts, out, ch, font, sz, color, alpha, deco, hl, hl_color);
             if (out.size() > before) {
                 out.back().pulse = span.pulse;
+                out.back().fx = span.fx;
             }
         }
     }
@@ -303,6 +305,7 @@ double lines_width(const std::vector<TLine>& lines) {
 struct POp {
     proto::DrawOp op;
     int step = 0;
+    std::uint16_t fx = 0;  // from a {flame} ... span: content effects of its own (see RichLayout::add)
 };
 
 struct PPic {
@@ -339,7 +342,7 @@ proto::DrawOp rect_op(double x, double y, double w, double h, double radius, std
 
 bool same_run(const G& a, const G& b) {
     return a.font == b.font && a.size == b.size && a.color.r == b.color.r && a.color.g == b.color.g &&
-           a.color.b == b.color.b && a.alpha == b.alpha && a.deco == b.deco && a.pulse == b.pulse;
+           a.color.b == b.color.b && a.alpha == b.alpha && a.deco == b.deco && a.pulse == b.pulse && a.fx == b.fx;
 }
 
 // Emits one line: highlight pills first, then runs of glyphs that share font, size and colour.
@@ -361,6 +364,7 @@ void emit_line(std::vector<POp>& ops, const TLine& line, double x0, double basel
                                   pack(gs[i].hl_color, gs[i].alpha)),
                           step});
         ops.back().op.pulse = gs[i].pulse;
+        ops.back().fx = gs[i].fx;
         i = j;
     }
     for (std::size_t i = 0; i < gs.size();) {
@@ -385,7 +389,7 @@ void emit_line(std::vector<POp>& ops, const TLine& line, double x0, double basel
             visible = visible || gs[k].ch != U' ';
         }
         if (visible) {
-            ops.push_back(POp{std::move(op), step});
+            ops.push_back(POp{std::move(op), step, gs[i].fx});
         }
         i = j;
     }
@@ -474,8 +478,29 @@ public:
     bool crawl_loop = false;
     Color crawl_color = kDefaultColor;  // the crawl's text colour (default: the theme's)
     std::vector<proto::Marquee> marquees;  // the slide's marquees, in order (ops refer to them)
+    // Inline effects ({flame}...{/}): text in such a span is drawn in an effect group of its own,
+    // after the slide's ::: effect sections (section_count of them): the effects of the section it
+    // is in (0: the slide's) plus the span's. One entry per such pair, in order.
+    std::size_t section_count = 0;
+    bool inline_fx = true;  // false: spans' effects are ignored (a text-only deck)
+    std::vector<int> inline_bases;
+    std::vector<std::uint16_t> inline_effects;
 
 private:
+    // The effect group for text of a {flame}... span (`effects`) in section `base`.
+    std::uint8_t inline_group(int base, std::uint16_t effects) {
+        for (std::size_t i = 0; i < inline_bases.size(); ++i) {
+            if (inline_bases[i] == base && inline_effects[i] == effects) {
+                return static_cast<std::uint8_t>(section_count + i + 1);
+            }
+        }
+        if (section_count + inline_bases.size() >= 255) {
+            return static_cast<std::uint8_t>(base);  // no more groups: the section's effects only
+        }
+        inline_bases.push_back(base);
+        inline_effects.push_back(effects);
+        return static_cast<std::uint8_t>(section_count + inline_bases.size());
+    }
     void add_box(const Block& b);
     void add_picture(const Block& b, Graphic::Kind kind, double natural_w, double natural_h, bool enlarge);
     void add_image(const Block& b);
@@ -549,6 +574,9 @@ void RichLayout::add(const Block& b) {
         std::vector<POp>& ops = pieces_[pi].ops;
         for (std::size_t k = pi == first_piece ? first_op : 0; k < ops.size(); ++k) {
             ops[k].op.fx_group = static_cast<std::uint8_t>(b.fx);  // its ::: effect section, if any
+            if (ops[k].fx != 0 && inline_fx) {
+                ops[k].op.fx_group = inline_group(b.fx, ops[k].fx);
+            }
             std::uint32_t& g = ops[k].op.pulse;
             if (b.pulse != 0) {
                 g = (1u << 24) | static_cast<std::uint32_t>(b.pulse);
@@ -1315,6 +1343,7 @@ void crawl_column(std::vector<FinalOp>& out, const Slide& slide, FontSet& fonts,
     const double column = std::min(W * 0.64, 40.0 * sz.body);
     const double left = (W - column) * 0.5;
     RichLayout layout(fonts, th, cp, st, sz, column, column, H, t, 0.0);
+    layout.inline_fx = false;  // (its groups would clash with the slide's: crawls do not have them)
     for (const Block& b : slide.blocks) {
         if (b.crawl) {
             layout.add(b);
@@ -1394,6 +1423,8 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     // The slide's title keeps this size when the rest shrinks to fit.
     const Sizes title_sz = make_sizes(H, scale, title);
     Color crawl_color = kDefaultColor;
+    std::vector<int> inline_bases;  // the {flame}... spans' effect groups (RichLayout::inline_group)
+    std::vector<std::uint16_t> inline_effects;
     std::vector<Piece> pieces;
     std::vector<double> gaps;
     double total = 0.0;
@@ -1421,12 +1452,16 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         for (int pass = 0; pass < 2; ++pass) {
             RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
             layout.set_pause(pause_since);
+            layout.section_count = slide.effect_sections.size();
+            layout.inline_fx = !deck.text;
             for (const Block& b : slide.blocks) {
                 if (!b.crawl) {
                     layout.add(b);  // the crawl's content is laid out on its own below
                 }
             }
             crawl_color = layout.crawl_color;
+            inline_bases = layout.inline_bases;
+            inline_effects = layout.inline_effects;
             pieces = std::move(layout.pieces());
             gaps.clear();
             total = 0.0;
@@ -1545,6 +1580,26 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         g.intensity = static_cast<float>(sec.intensity);
         g.speed = static_cast<float>(sec.speed);
         g.params = sec.params;
+        out.list.fx_groups.push_back(g);
+    }
+    // Then one for each {flame}... span's effects within a section (or the slide): those of the
+    // section plus the span's, so the span keeps what is around it.
+    for (std::size_t i = 0; i < inline_bases.size(); ++i) {
+        proto::FxGroup g;
+        const int base = inline_bases[i];
+        if (base > 0 && static_cast<std::size_t>(base) <= slide.effect_sections.size()) {
+            const EffectSection& sec = slide.effect_sections[static_cast<std::size_t>(base - 1)];
+            g.effects = sec.effects;
+            g.intensity = static_cast<float>(sec.intensity);
+            g.speed = static_cast<float>(sec.speed);
+            g.params = sec.params;
+        } else {
+            g.effects = st.effects;
+            g.intensity = static_cast<float>(st.effect_intensity);
+            g.speed = static_cast<float>(st.effect_speed);
+            g.params = st.fx_params;
+        }
+        g.effects = static_cast<std::uint16_t>(g.effects | inline_effects[i]);
         out.list.fx_groups.push_back(g);
     }
     out.list.pulse_period = static_cast<float>(st.pulse_period);

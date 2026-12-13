@@ -1602,18 +1602,21 @@ struct InlineTag {
     Color fg = kDefaultColor;
     std::uint8_t pulse = 0;  // {pulse}: the span's number
     bool rainbow = false;
+    std::uint16_t fx = 0;  // {flame}, {glow}, ...: a content effect
 };
 
 constexpr Color kRainbow[] = {196, 208, 226, 46, 51, 33, 201};
 
-void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code, std::uint8_t pulse) {
+void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code, std::uint8_t pulse,
+               std::uint16_t fx) {
     if (out.empty() || out.back().attr != attr || out.back().fg != fg || out.back().code != code ||
-        out.back().pulse != pulse) {
+        out.back().pulse != pulse || out.back().fx != fx) {
         Span s;
         s.attr = attr;
         s.fg = fg;
         s.code = code;
         s.pulse = pulse;
+        s.fx = fx;
         out.push_back(s);
     }
     out.back().text.push_back(c);
@@ -1634,6 +1637,8 @@ bool tag_by_name(std::string_view name, InlineTag& tag) {
         tag.attr = kAttrReverse;
     } else if (name == "rainbow") {
         tag.rainbow = true;
+    } else if (content_effect_index(name) != 0) {
+        tag.fx = static_cast<std::uint16_t>(1u << (content_effect_index(name) - 1));
     } else {
         return color_by_name(name, tag.fg);
     }
@@ -1667,8 +1672,10 @@ std::vector<Span> parse_inline(std::u32string_view s) {
         std::uint8_t attr = md_attr;
         Color fg = kDefaultColor;
         std::uint8_t pulse = 0;
+        std::uint16_t fx = 0;
         for (const InlineTag& t : tags) {
             attr = static_cast<std::uint8_t>(attr | t.attr);
+            fx = static_cast<std::uint16_t>(fx | t.fx);
             if (t.pulse != 0) {
                 pulse = t.pulse;  // the innermost {pulse} span
             }
@@ -1686,14 +1693,14 @@ std::vector<Span> parse_inline(std::u32string_view s) {
             if (c == U'`') {
                 code = false;
             } else {
-                push_char(out, c, attr, fg, true, pulse);
+                push_char(out, c, attr, fg, true, pulse, fx);
             }
             continue;
         }
         const char32_t next = i + 1 < s.size() ? s[i + 1] : U'\0';
         const char32_t prev = i > 0 ? s[i - 1] : U' ';
         if (c == U'\\' && i + 1 < s.size()) {
-            push_char(out, next, attr, fg, false, pulse);
+            push_char(out, next, attr, fg, false, pulse, fx);
             ++i;
             continue;
         }
@@ -1724,7 +1731,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
             const std::size_t close = s.find(U'>', i);
             if (close != std::u32string_view::npos && s.substr(i, close - i).find(U' ') == std::u32string_view::npos) {
                 for (std::size_t k = i + 1; k < close; ++k) {
-                    push_char(out, s[k], static_cast<std::uint8_t>(attr | kAttrUnderline), fg, false, pulse);
+                    push_char(out, s[k], static_cast<std::uint8_t>(attr | kAttrUnderline), fg, false, pulse, fx);
                 }
                 i = close;
                 continue;
@@ -1773,7 +1780,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
                 }
             }
         }
-        push_char(out, c, attr, fg, false, pulse);
+        push_char(out, c, attr, fg, false, pulse, fx);
     }
     return out;
 }
@@ -2159,6 +2166,7 @@ void make_still(Deck& deck) {
 
 void make_text(Deck& deck) {
     make_still(deck);
+    deck.text = true;
     // No shader effects at all: no background effect, content effects, effect sections, pulses
     // or keys that change their properties. The theme's colours stay.
     std::vector<SlideSettings*> all;

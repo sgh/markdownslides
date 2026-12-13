@@ -693,6 +693,7 @@ A framed callout with an optional title. `::: note` and `::: callout` are the sa
 | `{dim}` `{rev}` | dim, reverse video (`{reverse}`) |
 | `{rainbow}text{/}` | each character in another colour of the rainbow |
 | `{pulse}text{/}` | the text beats at the slide's `pulse:` rate |
+| `{flame}text{/}` | the text burns: a [shader effect](#7-shader-effects) for just these words. Any content effect works (`{glow}`, `{glitch}`, …); the text keeps the effects around it, and its properties are the slide's (or its `::: effect` section's) |
 | `{/}` | closes the most recent tag; tags nest |
 | `\*` | a literal formatting character |
 
