@@ -20,6 +20,9 @@ vec3 fireworks_effect(vec3 col, vec2 fc, float t) {
     float aspect = u_size.x / u_size.y;
     float size = u_p[41];  // fireworks.size
     float I = u_fx_intensity;
+    // No rockets are launched in this stretch of the clock (a pause): those in the air finish.
+    float quiet_from = u_p[42];
+    float quiet_to = u_p[43];
     int shells = int(clamp(5.0 * u_p[40], 0.0, 12.0) + 0.5);  // fireworks.density
     vec3 light = vec3(0.0);
     for (int i = 0; i < 12; ++i) {
@@ -32,6 +35,10 @@ vec3 fireworks_effect(vec3 col, vec2 fc, float t) {
         float tt = t + period * hash(vec2(fi, 8.7));
         float k = floor(tt / period);
         float s = tt - k * period;
+        float launched = t - s;  // when this shell's rocket went up, on the clock
+        if (launched >= quiet_from && launched < quiet_to) {
+            continue;
+        }
         vec2 seed = vec2(fi * 17.0, k);
         float launch = 0.8 + 0.4 * hash(seed + 0.4);
         vec2 burst = vec2((hash(seed + 1.1) - 0.5) * aspect * 0.85, 0.02 + 0.36 * hash(seed + 2.3));

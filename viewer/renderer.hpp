@@ -25,7 +25,12 @@ struct EffectClock {
     double ripple_t = 0.0;
     double shine_t = 0.0;
     double glitch_t = 0.0;
-    double flame_t = 0.0;  // flames: like fx_t, but paused it slows to a stop instead of rewinding
+    double fire_t = 0.0;  // flames: like fx_t, but paused it slows to a stop instead of rewinding
+    // Fireworks: like fx_t, but paused it runs on (kFireworksTail) with no rockets launched in
+    // [quiet_from, quiet_to) of it, so the ones in the air finish.
+    double fireworks_t = 0.0;
+    double quiet_from = -1.0;
+    double quiet_to = -1.0;
 };
 
 // Draws the 3D stage through a GpuDevice (gpu.hpp), whatever its graphics API.
@@ -170,8 +175,14 @@ private:
     // The clock of pulse beats and marquees (seconds), `time` being the viewer's: paused, it
     // slows down and stops where it is; playing again, it gets up to speed from there.
     [[nodiscard]] double glide_clock(double time) const;
+    // How fast (layer widths per second) the content of pass `group` (-1: all ops, 0: those
+    // outside ::: effect sections, n: section n) scrolls left, when it is all one marquee; 0
+    // otherwise. Flames rise from where the text was when they left it, so they trail behind it.
+    [[nodiscard]] float marquee_velocity(const Layer& layer, std::size_t chrome, int group) const;
     // Paused is no ripple and no glitch: their strength fades out when the pause begins and back
     // in when it ends. `params` as sent; the copy to give the shader.
+    // 1, easing to 0 over a second when paused (and back on play): what dies out on pause.
+    [[nodiscard]] float pause_fade() const;
     [[nodiscard]] mds::EffectParams paused_params(const mds::EffectParams& params) const;
     void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.

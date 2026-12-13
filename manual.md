@@ -348,7 +348,7 @@ effect: none                               // turn off effects from the deck hea
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 | `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
-| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one) |
+| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one; its flames rise in still air and trail behind the moving text) |
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -917,6 +917,8 @@ ordinary content. It works with `--local` too, and `--export` uses it.
   and stop where they are, and pick up speed again on play;
 - ripple and glitch fade out: paused, there is no ripple and no glitch;
 - flames die out: they burn on, slowing, until they are gone, and flare up again on play;
+- fireworks launch no more rockets: those in the air burst and fade as usual, and on play new
+  ones go up;
 - what has no cycle eases back to its start: the other effects' motion, a crawl, frame
   animations that play once.
 

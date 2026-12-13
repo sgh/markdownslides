@@ -15,7 +15,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float height = 0.075 * u_p[44];
     float flicker = u_p[45];
     float reach_max = height * 1.5;
-    if (u_p[46] * u_fx_intensity <= 0.0) {
+    if (u_p[46] * u_fx_intensity * u_pause_fade <= 0.0) {
         return col;  // burnt out (paused)
     }
     // Far from any content (one look at a level about as coarse as the flames are tall): no fire.
@@ -23,8 +23,13 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     if (textureLod(u_content, uv - vec2(0.0, height * 0.6), lod_far).a < 0.002) {
         return col;
     }
+    // Noise in units of the flames' height, scrolling upwards.
     vec2 p = vec2(uv.x * aspect, uv.y) / max(height, 0.01);
     float rise = t * 2.2;
+    // Fire that has left moving content (a marquee) rises where it is, in still air (the noise
+    // does not move with the content): it left the content `age` ago, and the content has moved
+    // on since, so the flames trail behind it. Widths per unit of height risen.
+    float drift = u_flame_drift / (6.0 * max(height, 0.01));  // (the flames rise faster than the noise scrolls)
     float k = min(flicker, 3.0);
     // The flames lean and sway: the higher, the more.
     float sway = (fbm(p * vec2(0.8, 0.5) + vec2(5.2, -rise * 0.45)) - 0.5) * k * 0.9;
@@ -56,8 +61,10 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     // search only grazes it, and the flame fades there instead of stopping at an edge.
     float solid = blurred(uv + vec2(sway * above / aspect, -above - height * 0.15), 3.6).a;
     // How high this tongue reaches here: tall, narrow noise rising through the fire.
-    float tongues = fbm(vec2(p.x * 3.4 + sway, p.y * 0.9 - rise));
-    float fine = noise(vec2(p.x * 8.0, p.y * 2.5 - rise * 2.0));
+    // Over moving content the tongues lean back: what is higher left it earlier, further along.
+    float px = p.x - drift * above * aspect / max(height, 0.01);
+    float tongues = fbm(vec2(px * 3.4 + sway, p.y * 0.9 - rise));
+    float fine = noise(vec2(px * 8.0, p.y * 2.5 - rise * 2.0));
     float shape = smoothstep(0.3, 0.75, tongues);  // separate tongues, not a flat-topped wall
     float reach = height * mix(0.8, 0.15 + 1.35 * shape + 0.3 * fine, min(k, 1.0));
     float h = above / max(reach, 1e-4);  // 0 at the content, 1 at the tip of the flame
@@ -70,9 +77,9 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.08, 0.3, most) * smoothstep(kThreshold, kThreshold + 0.25, solid) *
                   smoothstep(0.02 * height, 0.22 * height, above);
     // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
-    float density = fbm(vec2(p.x * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
+    float density = fbm(vec2(px * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
     alpha *= mix(0.45, 1.0, smoothstep(0.25, 0.65, density) * (0.6 + 0.4 * burn));
-    float bright = u_p[46] * u_fx_intensity;
+    float bright = u_p[46] * u_fx_intensity * u_pause_fade;
     // Fire is light: mostly added to what is behind it, which it hides only a little.
     vec3 fire = flame_colour(burn) * alpha * 1.6;
     return col * (1.0 - 0.3 * alpha * min(bright, 1.0)) + fire * bright;

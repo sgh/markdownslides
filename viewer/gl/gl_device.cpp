@@ -494,7 +494,10 @@ void GlDevice::compose(const ComposePass& pass) {
     block.ripple_t = pass.ripple_t;
     block.shine_t = pass.shine_t;
     block.glitch_t = pass.glitch_t;
-    block.flame_t = pass.flame_t;
+    block.fire_t = pass.fire_t;
+    block.flame_drift = pass.flame_drift;
+    block.pause_fade = pass.pause_fade;
+    block.fireworks_t = pass.fireworks_t;
     block.scale = pass.scale;
     block.intensity = pass.intensity;
     block.fx = pass.effects;

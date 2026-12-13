@@ -313,6 +313,7 @@ void Renderer::snapshot(Layer& layer) {
 }
 
 // Content effects whose look changes over time (glass and shadow only follow the background).
+constexpr std::uint16_t kFireworksBit = 1u << 9;
 constexpr std::uint16_t kMovingEffects =
     (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 9) | (1u << 10);
 
@@ -399,7 +400,8 @@ void advance_clock(EffectClock& c, double fx, const mds::EffectParams& p) {
     c.ripple_t += fx * p[mds::content_effect_slot(4, 2)];
     c.shine_t += fx / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
     c.glitch_t += fx * p[mds::content_effect_slot(5, 1)];
-    c.flame_t += fx;
+    c.fire_t += fx;
+    c.fireworks_t += fx;
 }
 
 // How fast the clocks that repeat (ripple and shine) run, for pausing: in ripple_t and shine_t.
@@ -407,7 +409,7 @@ EffectClock cycle_rates(double speed, const mds::EffectParams& p) {
     EffectClock r;
     r.ripple_t = speed * p[mds::content_effect_slot(4, 2)];
     r.shine_t = speed / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
-    r.flame_t = speed;
+    r.fire_t = speed;
     return r;
 }
 
@@ -416,8 +418,16 @@ EffectClock paused_clocks(const EffectClock& from, const EffectClock& rates, dou
     EffectClock c;
     c.fx_t = mds::paused_clock(from.fx_t, since, 0.0, 0.0, moving);
     c.glitch_t = from.glitch_t;  // held: the glitch fades out instead (paused_params)
-    // Flames do not run backwards: they burn on, slowing, as they die out (paused_params).
-    c.flame_t = mds::paused_glide(from.flame_t, since, rates.flame_t, moving);
+    // Flames do not run backwards: they burn on, slowing, as they die out (u_pause_fade).
+    c.fire_t = mds::paused_glide(from.fire_t, since, rates.fire_t, moving);
+    // Fireworks run on at their speed for a while, launching nothing new.
+    const double tail = std::clamp(since, 0.0, mds::kFireworksTail);
+    if (tail < mds::kFireworksTail && rates.fire_t != 0.0) {
+        moving = true;
+    }
+    c.fireworks_t = from.fireworks_t + tail * rates.fire_t;
+    c.quiet_from = from.fireworks_t;
+    c.quiet_to = 1e30;
     c.ripple_t = mds::paused_clock(from.ripple_t, since, kRipplePeriod, rates.ripple_t, moving);
     c.shine_t = mds::paused_clock(from.shine_t, since, kShinePeriod, rates.shine_t, moving);
     return c;
@@ -450,7 +460,13 @@ void Renderer::set_paused(bool paused, double time) {
         resume_time_ = time;
         backdrop_clocks_.clear();
         for (auto& entry : layers_) {
-            entry.second.pause_from.valid = false;
+            Layer& l = entry.second;
+            l.pause_from.valid = false;
+            // Fireworks launch again from here on.
+            l.fx.quiet_to = l.fx.fireworks_t;
+            for (EffectClock& c : l.fx_clocks) {
+                c.quiet_to = c.fireworks_t;
+            }
         }
         return;
     }
@@ -461,6 +477,13 @@ void Renderer::set_paused(bool paused, double time) {
         take_pause_snapshot(l);
         const Layer::PauseFrom& f = l.pause_from;
         pause_horizon_ = std::max(pause_horizon_, clocks_pause_duration(f.fx, f.fx_rates));
+        bool fireworks = l.shown_valid && (l.shown.effects & kFireworksBit) != 0;
+        for (const mds::proto::FxGroup& g : l.list.fx_groups) {
+            fireworks = fireworks || (g.effects & kFireworksBit) != 0;
+        }
+        if (fireworks) {
+            pause_horizon_ = std::max(pause_horizon_, mds::kFireworksTail);
+        }
         for (std::size_t i = 0; i < f.sections.size() && i < f.section_rates.size(); ++i) {
             pause_horizon_ = std::max(pause_horizon_, clocks_pause_duration(f.sections[i], f.section_rates[i]));
         }
@@ -530,15 +553,21 @@ void Renderer::settle_paused(Layer& layer) {
     }
 }
 
-mds::EffectParams Renderer::paused_params(const mds::EffectParams& params) const {
+float Renderer::pause_fade() const {
+    if (!paused_ && !paused_before_) {
+        return 1.0f;
+    }
     const double since = last_draw_time_ - (paused_ ? pause_time_ : resume_time_);
     const double u = std::clamp(since / mds::kPauseRewindTime, 0.0, 1.0);
     const double eased = u * u * (3.0 - 2.0 * u);
-    const float k = static_cast<float>(paused_ ? 1.0 - eased : eased);
+    return static_cast<float>(paused_ ? 1.0 - eased : eased);
+}
+
+mds::EffectParams Renderer::paused_params(const mds::EffectParams& params) const {
+    const float k = pause_fade();
     mds::EffectParams out = params;
     out[static_cast<std::size_t>(mds::content_effect_slot(4, 0))] *= k;  // ripple.amplitude
     out[static_cast<std::size_t>(mds::content_effect_slot(5, 0))] *= k;  // glitch.amount
-    out[static_cast<std::size_t>(mds::content_effect_slot(11, 2))] *= k;  // flame.heat: dies out
     return out;
 }
 
@@ -1228,10 +1257,34 @@ void Renderer::set_effects(ComposePass& pass, const EffectClock& clock, int effe
     pass.ripple_t = static_cast<float>(clock.ripple_t);
     pass.shine_t = static_cast<float>(clock.shine_t);
     pass.glitch_t = static_cast<float>(clock.glitch_t);
-    pass.flame_t = static_cast<float>(clock.flame_t);
+    pass.fire_t = static_cast<float>(clock.fire_t);
+    pass.pause_fade = pause_fade();
+    pass.fireworks_t = static_cast<float>(clock.fireworks_t);
     pass.effects = effects;
     pass.fx_intensity = intensity;
     pass.params = paused_params(params);
+    // Fireworks: the stretch of their clock with no launches (a pause), in their unused slots.
+    pass.params[static_cast<std::size_t>(mds::content_effect_slot(10, 2))] = static_cast<float>(clock.quiet_from);
+    pass.params[static_cast<std::size_t>(mds::content_effect_slot(10, 3))] = static_cast<float>(clock.quiet_to);
+}
+
+float Renderer::marquee_velocity(const Layer& layer, std::size_t chrome, int group) const {
+    const mds::proto::DrawList& list = layer.list;
+    std::uint8_t marquee = 0;
+    for (std::size_t k = 0; k < chrome && k < list.ops.size(); ++k) {
+        const mds::proto::DrawOp& op = list.ops[k];
+        if (group >= 0 && op.fx_group != group) {
+            continue;
+        }
+        if (op.marquee == 0 || (marquee != 0 && op.marquee != marquee)) {
+            return 0.0f;  // not all one marquee
+        }
+        marquee = op.marquee;
+    }
+    if (marquee == 0 || marquee > list.marquees.size() || list.width <= 0.0f) {
+        return 0.0f;
+    }
+    return list.marquees[marquee - 1u].speed / list.width;
 }
 
 void Renderer::render_layer(Layer& layer, double time, bool overlay) {
@@ -1280,6 +1333,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         pass.intensity = bd.params[2];
         pass.res = render_scale_;
         set_effects(pass, layer.fx, bd.effects, bd.fx_intensity, bd.params);
+        pass.flame_drift = marquee_velocity(layer, chrome, sections ? 0 : -1);
         gpu_->set_target(layer.color_tex, w, h);
         gpu_->compose(pass);
 
@@ -1306,6 +1360,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 // Compose into the spare picture, then make it the picture.
                 set_effects(pass, g < layer.fx_clocks.size() ? layer.fx_clocks[g] : EffectClock{}, fg.effects,
                             fg.intensity, fg.params);
+                pass.flame_drift = marquee_velocity(layer, chrome, static_cast<int>(g + 1));
                 pass.under = layer.color_tex;
                 gpu_->set_target(layer.spare_tex, w, h);
                 gpu_->compose(pass);

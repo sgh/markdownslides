@@ -107,7 +107,7 @@ after a second without movement, and comes back when the mouse moves.
 |---|---|
 | `→` `Space` `n` `l` `j` `Enter` | next build step, then next slide |
 | `←` `h` `k` `Backspace` | previous build step, then previous slide |
-| `p` | pause / play: animations come to rest and hold (repeating ones finish their cycle, the background, marquees, pulse beats and scenes slow to a stop, ripple and glitch fade out, flames die out; see manual.md), slide changes cut, auto-steps wait |
+| `p` | pause / play: animations come to rest and hold (repeating ones finish their cycle, the background, marquees, pulse beats and scenes slow to a stop, ripple and glitch fade out, flames die out, fireworks launch no more rockets; see manual.md), slide changes cut, auto-steps wait |
 | `PgDn` / `PgUp` | jump to the next / previous slide immediately: no transition or animation, all build steps revealed |
 | `g` / `Home`, `G` / `End` | first / last slide |
 | digits then `Enter` | go to slide number |
@@ -224,7 +224,7 @@ effect: glass intensity=1.2
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 | `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
-| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one) |
+| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one; its flames rise in still air and trail behind the moving text) |
 
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
 of the effects, and they stay still while a flat transition blends the slides behind them.

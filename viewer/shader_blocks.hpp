@@ -44,8 +44,11 @@ struct Compose {
     float top_level;
     float res;
     float crawl_horizon;
-    float flame_t;
-    float pad[2];
+    float fire_t;
+    float flame_drift;
+    float pause_fade;
+    float fireworks_t;
+    float pad[3];
     float p[50][4];  // float u_p[50] (mds::kParamSlots): one value per 16 bytes
 };
 
@@ -115,7 +118,7 @@ static_assert(offsetof(Ops, res) == 8);
 static_assert(offsetof(Compose, effect) == 12 && offsetof(Compose, fx_t) == 60);
 static_assert(offsetof(Compose, size) == 64 && offsetof(Compose, glitch_t) == 80);
 static_assert(offsetof(Compose, fx_intensity) == 96 && offsetof(Compose, crawl_horizon) == 112);
-static_assert(offsetof(Compose, p) == 128 && sizeof(Compose) == 928);
+static_assert(offsetof(Compose, p) == 144 && sizeof(Compose) == 944);
 static_assert(offsetof(Quad, px) == 64 && offsetof(Quad, seed) == 84);
 static_assert(offsetof(Sky, up) == 16 && offsetof(Sky, forward) == 32 && offsetof(Sky, tan) == 48);
 static_assert(offsetof(Rect, layer) == 16);

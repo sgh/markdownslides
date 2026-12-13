@@ -30,7 +30,10 @@ layout(std140, binding = 0) uniform ComposeBlock {
     // A crawl on the slide: where its plane's horizon is (fraction of the height from the top),
     // so glows and shadows shrink into the distance with its text; below 0: no crawl.
     float u_crawl_horizon;
-    float u_flame_t;  // flame (paused, it slows to a stop as the flames die out)
+    float u_fire_t;  // flame and fireworks (paused, it slows to a stop as they die out)
+    float u_flame_drift;  // how fast the burning content scrolls left (a marquee), widths per second
+    float u_pause_fade;   // 1, easing to 0 when paused: flames die out
+    float u_fireworks_t;  // fireworks (paused, it runs on a while, launching nothing new)
     // Effect properties (layout: common/effect_slots.hpp): 0..3 the background's (speed, scale,
     // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
     // glitch 20, hologram 24, glass 28, outline 32, text-color 36, fireworks 40, flame 44; the

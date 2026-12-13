@@ -118,7 +118,10 @@ struct ComposePass {
     float ripple_t = 0.0f;
     float shine_t = 0.0f;
     float glitch_t = 0.0f;
-    float flame_t = 0.0f;
+    float fire_t = 0.0f;
+    float fireworks_t = 0.0f;        // the fireworks' clock (EffectClock::fireworks_t)
+    float pause_fade = 1.0f;         // 1, easing to 0 when paused: flames die out
+    float flame_drift = 0.0f;        // how fast the burning content scrolls left (marquee_velocity)
     mds::EffectParams params{};      // every property slot (common/effect_slots.hpp)
     float res = 1.0f;                // target pixels per layer pixel
 };

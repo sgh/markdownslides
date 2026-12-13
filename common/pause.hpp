@@ -3,8 +3,9 @@
 // Pausing (the p key): animations come to rest. One that repeats runs on at its own speed to the
 // end of its cycle (its start); one that does not (a crawl) eases its clock back to zero; a
 // background, marquees, pulse beats and scenes slow down and stop where they are (paused_glide);
-// the viewer fades ripple and glitch out, and lets flames die out. The server applies this to what it animates (frame
-// animations, scenes), the viewer to its own clocks.
+// the viewer fades ripple and glitch out, and lets flames die out; fireworks launch no more
+// rockets, but those in the air burst and fade as usual. The server applies this to what it
+// animates (frame animations, scenes), the viewer to its own clocks.
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +61,8 @@ inline double paused_clock(double at, double since, double period, double rate, 
 
 // How long a background takes to slow down to a stop, or to get up to speed again.
 inline constexpr double kPauseGlideTime = 1.2;
+// Paused, fireworks run on this long (seconds at their speed): the last rockets launched burst and fade.
+inline constexpr double kFireworksTail = 4.0;
 
 // A clock that was running at `rate` when the pause found it at `at`, `since` seconds ago: it
 // slows down evenly and stops. Sets `moving` until it has.
