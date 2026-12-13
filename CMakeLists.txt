@@ -84,6 +84,7 @@ add_library(mds_backend STATIC
   server/log.cpp
   server/image.cpp
   server/scene.cpp
+  server/barchart.cpp
   server/stb_image_impl.cpp
 )
 target_compile_options(mds_backend PRIVATE ${MDS_WARNINGS})
@@ -258,6 +259,19 @@ add_test(NAME vfill_not_shown
          COMMAND render_dump 2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vfill.md)
 set_tests_properties(vfill_not_shown PROPERTIES PASS_REGULAR_EXPRESSION "AT THE BOTTOM"
                      FAIL_REGULAR_EXPRESSION "fill|:::")
+# ::: barchart: drawn as a scene, with a legend paragraph when its series have names.
+add_test(NAME barchart_deck_parses
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart.md)
+set_tests_properties(barchart_deck_parses PROPERTIES PASS_REGULAR_EXPRESSION "^2 slide"
+                     FAIL_REGULAR_EXPRESSION "warning")
+add_test(NAME barchart_legend
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart.md)
+set_tests_properties(barchart_legend PROPERTIES PASS_REGULAR_EXPRESSION "\\[scene\\]\n■ North   ■ South"
+                     FAIL_REGULAR_EXPRESSION ":::|series")
+add_test(NAME barchart_no_legend
+         COMMAND render_dump 2 ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart.md)
+set_tests_properties(barchart_no_legend PROPERTIES PASS_REGULAR_EXPRESSION "\\[scene\\]"
+                     FAIL_REGULAR_EXPRESSION "■|:::")
 add_test(NAME vfill_closed_by_itself
          COMMAND render_dump 3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vfill.md)
 set_tests_properties(vfill_closed_by_itself PROPERTIES PASS_REGULAR_EXPRESSION "In between"

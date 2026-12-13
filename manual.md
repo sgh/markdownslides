@@ -750,6 +750,40 @@ Any shape, combined freely. Positive rotation is clockwise.
 | `phase=` | seconds added to the shape's clock, to stagger identical motions |
 | `delay=` | seconds to wait after the slide appears before moving |
 
+### Bar charts
+
+```text
+::: barchart step=100
+series Product A color=#f5b301
+series Product B color=#2dd4bf
+Jan 65 16
+Feb 97 27
+Mar 113 38 color=white
+:::
+```
+
+A `::: barchart` block draws bars from numbers, with a value scale: an axis, faint gridlines and
+the numbers beside them. It is drawn as a scene, so it scales with the slide like one.
+
+- `series NAME color=C` lines name the bars' parts, bottom first. They are optional; without
+  `color=` a series takes the next colour of a built-in palette, or the theme's text colour when
+  there is only one.
+- Every other line is a bar: a label (in the block font; quote it if it has spaces:
+  `"Q1 2026" 40`), then its values, bottom first. Several values stack. `color=` on a bar draws
+  all of it in that colour.
+- With named series, a legend follows the chart as an ordinary paragraph (`legend=off` leaves it
+  out).
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `max=` | the tallest bar | the top of the scale |
+| `step=` | 1, 2, 2.5 or 5 × 10ⁿ, up to five steps | between the scale's numbers |
+| `grid=` | faint grey | gridline colour, or `off` |
+| `labels=` | the theme's text colour | colour of the numbers and bar labels |
+| `legend=` | `on` | `off`: no legend |
+| `size=WxH` | `250x90` | the drawing's coordinate space (its aspect ratio) |
+| `background=`, `width=`, `height=`, `width=full` | | as for `::: scene` |
+
 ---
 
 ## 15. The 3D stage
@@ -857,7 +891,7 @@ layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
 effects       glow shadow shine ripple glitch hologram glass outline text-color
 sections      ::: pulse   ::: effect …   ::: crawl …
-blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: vfill
+blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill
 colours       black red green yellow blue magenta cyan white gray orange pink purple
               lime teal brown gold silver   #rrggbb   #N (0–255)
 ```

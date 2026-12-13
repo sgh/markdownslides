@@ -1,5 +1,7 @@
 #include "deck.hpp"
 
+#include "barchart.hpp"
+
 #include "effects.hpp"
 #include "parse.hpp"
 #include "slide_style.hpp"
@@ -830,6 +832,8 @@ private:
     bool try_image(std::u32string_view t, std::size_t line_index);
     void parse_scene(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
                      std::u32string_view header);
+    void parse_barchart(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
+                        std::u32string_view header);
     void apply_image_attr(Block& block, std::u32string_view token, std::size_t line_index);
 
     Slide& slide_;
@@ -1123,6 +1127,61 @@ void BodyParser::parse_scene(const std::vector<std::u32string>& lines, std::size
     }
 }
 
+void BodyParser::parse_barchart(const std::vector<std::u32string>& lines, std::size_t start, std::size_t end,
+                                std::u32string_view header) {
+    Block& b = add(BlockKind::Scene);
+    b.source_line = line_base_ + static_cast<int>(start);
+    b.scene = std::make_shared<Scene>();
+    BarChart chart;
+
+    for (const std::u32string& token : scene_tokens(header)) {
+        const std::size_t eq = token.find(U'=');
+        const std::string key = narrow_lower(std::u32string_view(token).substr(0, eq));
+        const std::string value =
+            eq == std::u32string::npos ? std::string{} : narrow_lower(std::u32string_view(token).substr(eq + 1));
+        bool valid = true;
+        if ((key == "width" || key == "w") && value == "full") {
+            b.full_width = true;
+        } else if (key == "width" || key == "w") {
+            valid = parse_dimension(value, b.width);
+        } else if (key == "height" || key == "h") {
+            valid = parse_dimension(value, b.height);
+        } else if (!apply_barchart_header(key, value, chart, valid)) {
+            warn(start, std::format("unknown parameter '{}' for ::: barchart (expected size=, max=, step=, grid=, "
+                                    "labels=, legend=, background=, width=, height=)",
+                                    key));
+            continue;
+        }
+        if (!valid) {
+            warn(start, std::format("invalid value '{}' for '{}'", value, key));
+        }
+    }
+
+    for (std::size_t i = start + 1; i < end && i < lines.size(); ++i) {
+        const std::u32string_view t = trim(lines[i]);
+        if (t.empty() || t.front() == U'#' || t.starts_with(U"//")) {
+            continue;
+        }
+        std::vector<std::string> problems;
+        parse_barchart_line(t, chart, problems);
+        for (const std::string& problem : problems) {
+            warn(i, problem);
+        }
+    }
+    if (chart.bars.empty()) {
+        warn(start, "::: barchart has no bars (expected lines of LABEL VALUE...)");
+    }
+    std::vector<std::string> problems;
+    build_barchart_scene(chart, *b.scene, problems);
+    for (const std::string& problem : problems) {
+        warn(start, problem);
+    }
+    const std::u32string legend = barchart_legend(chart);
+    if (!legend.empty()) {
+        add(BlockKind::Paragraph).text = legend;
+    }
+}
+
 std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, std::size_t start) {
     const std::u32string_view header = trim(trim(lines[start]).substr(3));
     const std::size_t sp = header.find(U' ');
@@ -1143,6 +1202,10 @@ std::size_t BodyParser::parse_fenced(const std::vector<std::u32string>& lines, s
 
     if (kind == "scene") {
         parse_scene(lines, start, j, rest);
+        return j;
+    }
+    if (kind == "barchart" || kind == "bars") {
+        parse_barchart(lines, start, j, rest);
         return j;
     }
     if (kind == "box" || kind == "note" || kind == "callout") {

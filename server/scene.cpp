@@ -503,4 +503,16 @@ Rgba element_color2(const SceneElement& e, Rgba ink) {
     }
 }
 
+std::vector<std::u32string> scene_tokens(std::u32string_view line) {
+    return tokenize(line);
+}
+
+bool parse_scene_number(std::string_view s, double& out) {
+    return parse_coord(s, out);
+}
+
+bool parse_scene_color(std::string_view s, Rgba& out) {
+    return parse_rgba(lower(std::string(s)), out);
+}
+
 }  // namespace mds

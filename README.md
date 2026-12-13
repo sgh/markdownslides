@@ -331,6 +331,7 @@ tune two of the effect's properties, and `v`/`V` the background's speed. Content
 | line ending in `\` | hard line break |
 | `![caption](path.png)` | image (see below) |
 | `::: scene` … `:::` | animated vector drawing (see below) |
+| `::: barchart` … `:::` | bar chart with a value scale and legend (see below) |
 | `::: pulse` … `:::` | ordinary blocks inside (text, lists, quotes, code) pulse together as one section |
 | `::: effect NAME…` … `:::` | the content inside gets shader effects of its own (see Shader effects) |
 | `::: crawl` … `:::` | an opening crawl: ordinary content (headings, paragraphs, lists, tables, code) rises from the bottom edge into the distance on a tilted plane (see below) |
@@ -469,6 +470,23 @@ One shape per line; `//` or `#` lines are comments. Colours accept the same name
 | `delay=` | seconds to wait after the slide appears before moving |
 
 See a moment of an animation as a still with `--still` (scenes hold their start).
+
+### Bar charts
+
+```text
+::: barchart
+series Product A color=#f5b301
+series Product B color=#2dd4bf
+Jan 65 16
+Feb 97 27
+:::
+```
+
+A bar per line: a label (block font, quoted if it has spaces), then values, stacked bottom first;
+`color=` colours a whole bar. Optional `series NAME color=C` lines name and colour the stacked
+parts and give a legend below the chart. The value scale (axis, gridlines, numbers) is worked out
+from the tallest bar. Header: `max=`, `step=`, `grid=COLOR|off`, `labels=COLOR`, `legend=off`,
+`size=WxH` (default 250x90), and `background=`/`width=`/`height=` as for scenes.
 
 ### Inline formatting
 

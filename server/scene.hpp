@@ -118,4 +118,11 @@ Rgba element_color2(const SceneElement& e, Rgba ink);
 
 std::string scene_shape_names();
 
+// The scene syntax's pieces, for blocks that build scenes (barchart.hpp): a line split on spaces
+// with "double quoted" parts kept together, a number (within the scene's coordinate range) and
+// a colour (a name or #hex, opaque).
+std::vector<std::u32string> scene_tokens(std::u32string_view line);
+bool parse_scene_number(std::string_view s, double& out);
+bool parse_scene_color(std::string_view s, Rgba& out);
+
 }  // namespace mds
