@@ -1,47 +1,76 @@
 // flame: fire rising from the content, behind it. Properties: height (u_p[44], 1 = about twice
 // the height of body text), flicker (u_p[45]: how much the tongues sway and break up), heat
 // (u_p[46]: how bright they burn). In a ::: effect section only that section's content burns.
-vec3 flame_colour(float h) {
-    vec3 c = vec3(0.7, 0.06, 0.01) * smoothstep(0.0, 0.25, h);
-    c = mix(c, vec3(1.0, 0.36, 0.03), smoothstep(0.2, 0.55, h));
-    return mix(c, vec3(1.0, 0.7, 0.18), smoothstep(0.6, 1.0, h));
+//
+// Each point finds how far above the content it is (searching downwards, interpolated between
+// samples, so there are no bands), and burns by that height: yellow at the base, orange, red at
+// the tips. Rising noise sets how high each tongue reaches, so the fire breaks into flames.
+vec3 flame_colour(float k) {
+    vec3 c = mix(vec3(0.45, 0.02, 0.0), vec3(0.95, 0.18, 0.02), smoothstep(0.0, 0.35, k));
+    c = mix(c, vec3(1.0, 0.5, 0.05), smoothstep(0.3, 0.65, k));
+    return mix(c, vec3(1.0, 0.85, 0.35), smoothstep(0.65, 1.0, k));
 }
 
 vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
-    float height = 0.1 * u_p[44];
+    float height = 0.075 * u_p[44];
     float flicker = u_p[45];
-    // Far from any content (one look at a level as coarse as the flames are tall): no fire.
-    float lod_far = clamp(log2(height * u_size.y / u_res) + 1.0 + log2(u_res), 0.0, u_top_level);
-    if (textureLod(u_content, uv - vec2(0.0, height * 0.5), lod_far).a < 0.002) {
+    float reach_max = height * 1.5;
+    // Far from any content (one look at a level about as coarse as the flames are tall): no fire.
+    float lod_far = clamp(log2(height * u_size.y) + 1.0, 0.0, u_top_level);
+    if (textureLod(u_content, uv - vec2(0.0, height * 0.6), lod_far).a < 0.002) {
         return col;
     }
-    // Noise in units of the flames' height, scrolling upwards.
     vec2 p = vec2(uv.x * aspect, uv.y) / max(height, 0.01);
-    float rise = t * 2.4;
-    float sway = (fbm(p * vec2(0.9, 0.6) + vec2(5.2, -rise * 0.5)) - 0.5) * flicker;
-    // Fuel: the content below this point, blurred (the flames follow the words, not each
-    // stroke), nearer counting more; the sway bends the flames more the higher they are.
-    float fuel = 0.0;
-    float total = 0.0;
+    float rise = t * 2.2;
+    float k = min(flicker, 3.0);
+    // The flames lean and sway: the higher, the more.
+    float sway = (fbm(p * vec2(0.8, 0.5) + vec2(5.2, -rise * 0.45)) - 0.5) * k * 0.9;
+    // Distance down to the content (the first point where its softened alpha passes a threshold).
+    const float kThreshold = 0.12;
     const int kSteps = 12;
-    for (int i = 0; i < kSteps; ++i) {
-        float f = (float(i) + 0.5) / float(kSteps);
-        vec2 at = uv + vec2(sway * f * height * 1.2 / aspect, -f * height);
-        float w = (1.0 - f) * (1.0 - f);
-        fuel += textureLod(u_content, at, clamp(3.5 + 1.5 * f + log2(u_res), 0.0, u_top_level)).a * w;
-        total += w;
+    float above = -1.0;
+    float prev_a = 0.0;
+    float prev_d = 0.0;
+    // The steps start at a random offset per pixel: what is left of their banding becomes grain.
+    float jitter = hash(gl_FragCoord.xy);
+    for (int i = 0; i <= kSteps; ++i) {
+        float d = reach_max * max(float(i) - jitter, 0.0) / float(kSteps);
+        float a = blurred(uv + vec2(sway * d / aspect, -d), 3.6).a;
+        if (a >= kThreshold) {
+            above = i == 0 ? 0.0 : mix(prev_d, d, (kThreshold - prev_a) / max(a - prev_a, 1e-4));
+            break;
+        }
+        prev_a = a;
+        prev_d = d;
     }
-    fuel = clamp(fuel / total * 3.0, 0.0, 1.0);
-    if (fuel <= 0.004) {
+    if (above < 0.0) {
         return col;
     }
-    // Tongues of fire: narrow, tall noise rising through the fuel and eating into it.
-    float tongues = fbm(vec2(p.x * 3.2 + sway * 2.0, p.y * 1.3 - rise));
-    float fine = noise(vec2(p.x * 9.0, p.y * 4.0 - rise * 2.3));
-    float k = min(flicker, 2.0);
-    float heat = fuel * (1.0 - k * 0.5 + k * (tongues * 1.15 + fine * 0.25));
-    float shape = smoothstep(0.18, 0.6, heat);
+    // How much content is down there, widely blurred: little at the ends of a line and in the
+    // gaps between words, where the fire thins out.
+    float most = blurred(uv - vec2(0.0, above + height * 0.2), 4.5).a;
+    // ... and how solid it is just below where the search met it: at the ends of a line the
+    // search only grazes it, and the flame fades there instead of stopping at an edge.
+    float solid = blurred(uv + vec2(sway * above / aspect, -above - height * 0.15), 3.6).a;
+    // How high this tongue reaches here: tall, narrow noise rising through the fire.
+    float tongues = fbm(vec2(p.x * 3.4 + sway, p.y * 0.9 - rise));
+    float fine = noise(vec2(p.x * 8.0, p.y * 2.5 - rise * 2.0));
+    float shape = smoothstep(0.3, 0.75, tongues);  // separate tongues, not a flat-topped wall
+    float reach = height * mix(0.8, 0.15 + 1.35 * shape + 0.3 * fine, min(k, 1.0));
+    float h = above / max(reach, 1e-4);  // 0 at the content, 1 at the tip of the flame
+    float burn = 1.0 - h;
+    if (burn <= 0.0) {
+        return col;
+    }
+    // Soft tips and sides; the fire starts just above the content, which stays readable on the
+    // dark just around it.
+    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.08, 0.3, most) * smoothstep(kThreshold, kThreshold + 0.25, solid) *
+                  smoothstep(0.02 * height, 0.22 * height, above);
+    // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
+    float density = fbm(vec2(p.x * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
+    alpha *= mix(0.45, 1.0, smoothstep(0.25, 0.65, density) * (0.6 + 0.4 * burn));
     float bright = u_p[46] * u_fx_intensity;
-    vec3 fire = flame_colour(heat) * shape;
-    return col * (1.0 - 0.5 * shape * min(bright, 1.0)) + fire * 0.95 * bright;
+    // Fire is light: mostly added to what is behind it, which it hides only a little.
+    vec3 fire = flame_colour(burn) * alpha * 1.6;
+    return col * (1.0 - 0.3 * alpha * min(bright, 1.0)) + fire * bright;
 }
