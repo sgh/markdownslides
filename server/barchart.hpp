@@ -29,6 +29,10 @@ struct Bar {
     std::vector<double> values;  // one per series, bottom first
     bool has_color = false;      // color=: the whole bar in one colour
     Rgba color;
+    // Content effects ({flame}LABEL{/}: the whole bar; {flame}VALUE{/}: that part of it), bits as
+    // SlideSettings::effects.
+    std::uint16_t fx = 0;
+    std::vector<std::uint16_t> value_fx;  // one per value
 };
 
 inline constexpr double kBarGrowTime = 0.4;  // grow= default (and grow=on)

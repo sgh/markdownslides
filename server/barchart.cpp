@@ -1,6 +1,7 @@
 #include "barchart.hpp"
 
 #include "cells.hpp"
+#include "deck.hpp"
 #include "font.hpp"
 
 #include <algorithm>
@@ -153,8 +154,30 @@ bool apply_barchart_header(std::string_view key, std::string_view value, BarChar
     return true;
 }
 
+namespace {
+
+// {name}TEXT{/} around a bar's label or value, name a content effect: TEXT, and the effect's bit.
+std::u32string strip_effect(const std::u32string& token, std::uint16_t& fx, std::vector<std::string>& problems) {
+    const std::u32string close = U"{/}";
+    const std::size_t end = token.find(U'}');
+    if (token.size() < 2 || token.front() != U'{' || end == std::u32string::npos ||
+        token.size() < end + 1 + close.size() || token.substr(token.size() - close.size()) != close) {
+        return token;
+    }
+    const std::string name = utf8_encode(std::u32string_view(token).substr(1, end - 1));
+    const int index = content_effect_index(name);
+    if (index == 0) {
+        problems.push_back(std::format("'{}' is not a content effect (as in {{flame}}169{{/}})", name));
+    } else {
+        fx = static_cast<std::uint16_t>(fx | (1u << (index - 1)));
+    }
+    return token.substr(end + 1, token.size() - close.size() - end - 1);
+}
+
+}  // namespace
+
 bool parse_barchart_line(std::u32string_view line, BarChart& chart, std::vector<std::string>& problems) {
-    const std::vector<std::u32string> tokens = scene_tokens(line);
+    std::vector<std::u32string> tokens = scene_tokens(line);
     if (tokens.empty()) {
         return false;
     }
@@ -163,6 +186,11 @@ bool parse_barchart_line(std::u32string_view line, BarChart& chart, std::vector<
     Rgba color;
     std::u32string name;
     std::vector<double> values;
+    std::vector<std::uint16_t> value_fx;
+    std::uint16_t bar_fx = 0;
+    if (!is_series) {
+        tokens.front() = strip_effect(tokens.front(), bar_fx, problems);
+    }
     for (std::size_t i = 1; i < tokens.size(); ++i) {
         const std::u32string& t = tokens[i];
         const std::size_t eq = t.find(U'=');
@@ -185,12 +213,15 @@ bool parse_barchart_line(std::u32string_view line, BarChart& chart, std::vector<
             name += t;
             continue;
         }
+        std::uint16_t fx = 0;
+        const std::u32string number = strip_effect(t, fx, problems);
         double v = 0.0;
-        if (!parse_scene_number(utf8_encode(t), v) || v < 0.0) {
+        if (!parse_scene_number(utf8_encode(number), v) || v < 0.0) {
             problems.push_back(std::format("'{}' is not a bar value (a number, 0 or more)", utf8_encode(t)));
             continue;
         }
         values.push_back(v);
+        value_fx.push_back(fx);
     }
     if (is_series) {
         BarSeries& s = chart.series.emplace_back();
@@ -206,6 +237,8 @@ bool parse_barchart_line(std::u32string_view line, BarChart& chart, std::vector<
     Bar& b = chart.bars.emplace_back();
     b.label = tokens.front();
     b.values = std::move(values);
+    b.value_fx = std::move(value_fx);
+    b.fx = bar_fx;
     b.has_color = has_color;
     b.color = color;
     return true;
@@ -302,6 +335,7 @@ void build_barchart_scene(const BarChart& chart, Scene& scene, std::vector<std::
             }
             SceneElement e;
             e.kind = ShapeKind::Rect;
+            e.fx = static_cast<std::uint16_t>(b.fx | (s < b.value_fx.size() ? b.value_fx[s] : 0));
             e.x = x;
             e.y = y - h;
             e.w = bar_w;

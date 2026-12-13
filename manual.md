@@ -813,6 +813,10 @@ the numbers beside them. It is drawn as a scene, so it scales with the slide lik
 - Every other line is a bar: a label (in the block font; quote it if it has spaces:
   `"Q1 2026" 40`), then its values, bottom first. Several values stack. `color=` on a bar draws
   all of it in that colour.
+- A content effect's name around a bar's label sets the whole bar on fire (or glowing, …):
+  `{flame}Sep{/} 88 96 48 86`; around one value, just that part: `Aug 42 45 52 {flame}169{/}`.
+  It comes on top of the slide's effects, with the slide's (or its `::: effect` section's)
+  properties.
 - With named series, a legend follows the chart as an ordinary paragraph (`legend=off` leaves it
   out).
 

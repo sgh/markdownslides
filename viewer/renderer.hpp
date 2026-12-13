@@ -183,6 +183,8 @@ private:
     // in when it ends. `params` as sent; the copy to give the shader.
     // 1, easing to 0 over a second when paused (and back on play): what dies out on pause.
     [[nodiscard]] float pause_fade() const;
+    // The effect pass a scene's shape is drawn in: its own group, or its picture's (0: the slide's).
+    static int shape_group(const mds::proto::GraphicItem& g, const mds::proto::ShapeInstance& s, const Layer& layer);
     [[nodiscard]] mds::EffectParams paused_params(const mds::EffectParams& params) const;
     void ensure_targets(Layer& layer, int w, int h, bool mipmaps);
     // Draws the display list into the bound framebuffer. Returns false if the text atlas filled up.

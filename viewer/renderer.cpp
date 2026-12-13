@@ -1349,6 +1349,9 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 }
                 for (const mds::proto::GraphicItem& item : layer.graphics) {
                     used = used || item.fx_group == g + 1;
+                    for (const mds::proto::ShapeInstance& s : item.shapes) {
+                        used = used || s.fx_group == g + 1;
+                    }
                 }
                 if (!used) {
                     continue;
@@ -1722,12 +1725,25 @@ bool Renderer::scenes_moving(const Layer& layer) {
     return false;
 }
 
+int Renderer::shape_group(const mds::proto::GraphicItem& g, const mds::proto::ShapeInstance& s, const Layer& layer) {
+    const std::size_t n = layer.list.fx_groups.size();
+    if (s.fx_group != 0 && s.fx_group <= n) {
+        return s.fx_group;
+    }
+    return g.fx_group <= n ? g.fx_group : 0;
+}
+
 void Renderer::draw_graphics(const Layer& layer, float width, float height) {
     for (const mds::proto::GraphicItem& g : layer.graphics) {
         // In ::: effect passes, only the pictures of the section being drawn (one the list does
         // not have counts as the slide's own).
         const int group = g.fx_group <= layer.list.fx_groups.size() ? g.fx_group : 0;
-        if (draw_group_ >= 0 && group != draw_group_) {
+        // Shapes with effects of their own are drawn in their group's pass instead.
+        bool any_here = group == draw_group_ || draw_group_ < 0;
+        for (const mds::proto::ShapeInstance& s : g.shapes) {
+            any_here = any_here || shape_group(g, s, layer) == draw_group_;
+        }
+        if (!any_here) {
             continue;
         }
         // The area in layer pixels, and the picture fitted into it with its own proportions.
@@ -1769,7 +1785,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             gpu_->draw_picture(picture);
             continue;
         }
-        if ((g.background >> 24) != 0) {
+        if ((g.background >> 24) != 0 && (draw_group_ < 0 || group == draw_group_)) {
             picture.solid = true;
             unpack(g.background | 0xFF000000u, picture.fill);
             gpu_->draw_picture(picture);
@@ -1793,6 +1809,9 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
         pass.map[2] = k;
         for (std::size_t si = 0; si < g.shapes.size(); ++si) {
             const mds::proto::ShapeInstance& s = g.shapes[si];
+            if (draw_group_ >= 0 && shape_group(g, s, layer) != draw_group_) {
+                continue;  // drawn in another effect pass
+            }
             // Where the shape is now, on the layer's scene clock.
             const mds::MotionPose pose =
                 mds::pose_motion(s.motion, g.scene_w, g.scene_h, layer.scene_t, static_cast<std::uint32_t>(si));

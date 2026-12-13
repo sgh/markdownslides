@@ -68,6 +68,9 @@ struct Graphic {
     double w = 0.0;
     double h = 0.0;
     Color ink = kDefaultColor;  // theme text colour (scene shapes without a colour)
+    // A scene: the effect group of each element (by index) that has effects of its own, 0 for the
+    // others (drawn with the picture). Empty if none has.
+    std::vector<std::uint8_t> element_groups;
 };
 
 }  // namespace mds

@@ -382,6 +382,7 @@ void shape_fields(IO& io, S& s) {
     io.vf(s.mark);
     io.vf(s.scale);
     io.v32(s.bitmap);
+    io.v8(s.fx_group);
     motion_fields(io, s.motion);
     std::uint32_t pairs = static_cast<std::uint32_t>(std::min<std::size_t>(s.points.size() / 2, 0xFFFF));
     io.v16(pairs);

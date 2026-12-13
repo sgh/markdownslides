@@ -491,7 +491,8 @@ Feb 97 27
 ```
 
 A bar per line: a label (block font, quoted if it has spaces), then values, stacked bottom first;
-`color=` colours a whole bar. Optional `series NAME color=C` lines name and colour the stacked
+`color=` colours a whole bar. `{flame}Sep{/} 88 96` sets a bar on fire (any content effect; around
+one value, `Aug 42 {flame}169{/}`, just that part). Optional `series NAME color=C` lines name and colour the stacked
 parts and give a legend below the chart. The value scale (axis, gridlines, numbers) is worked out
 from the tallest bar. Header: `max=`, `step=`, `grid=COLOR|off`, `labels=COLOR`, `legend=off`,
 `size=WxH` (default 250x90), and `background=`/`width=`/`height=` as for scenes. The bars grow up

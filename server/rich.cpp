@@ -1032,6 +1032,15 @@ void RichLayout::add_picture(const Block& b, Graphic::Kind kind, double natural_
         g.w = w;
         g.h = h;
         g.ink = th_.text.fg;
+        if (kind == Graphic::Kind::Scene && b.scene && inline_fx) {
+            for (std::size_t i = 0; i < b.scene->elements.size(); ++i) {
+                const std::uint16_t fx = b.scene->elements[i].fx;
+                if (fx != 0) {
+                    g.element_groups.resize(b.scene->elements.size(), 0);
+                    g.element_groups[i] = inline_group(b.fx, fx);
+                }
+            }
+        }
         p.pics.push_back(PPic{g, b.step});
     }
     p.w = w;

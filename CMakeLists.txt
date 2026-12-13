@@ -344,6 +344,11 @@ add_test(NAME effect_sections_nest
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(effect_sections_nest PROPERTIES PASS_REGULAR_EXPRESSION "effect-sections=3 \\(flame; flame; glow,flame\\)"
                      FAIL_REGULAR_EXPRESSION "warning")
+# ... and on bar chart labels and values: they are read as usual, only an unknown name is warned of.
+add_test(NAME barchart_effects
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart_effects.md)
+set_tests_properties(barchart_effects PROPERTIES PASS_REGULAR_EXPRESSION "'blaze' is not a content effect"
+                     FAIL_REGULAR_EXPRESSION "not a bar value|bar label")
 # {flame}...{/} and other inline effects: the words are laid out as usual, without the tags.
 add_test(NAME inline_effects_hidden
          COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_effects.md)

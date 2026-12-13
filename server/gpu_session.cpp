@@ -576,12 +576,14 @@ void GpuSession::send_graphics(int index, const std::vector<Graphic>& graphics) 
             item.scene_epoch = presenter_.scene_epoch();
         }
         item.scene_speed = presenter_.deck().still ? 0.0f : 1.0f;
-        for (const SceneElement& e : scene.elements) {
+        for (std::size_t ei = 0; ei < scene.elements.size(); ++ei) {
+            const SceneElement& e = scene.elements[ei];
             if (e.kind == ShapeKind::Image && !e.image) {
                 continue;
             }
             proto::ShapeInstance s;
             s.kind = static_cast<std::uint8_t>(e.kind);
+            s.fx_group = ei < g.element_groups.size() ? g.element_groups[ei] : 0;
             s.color = pack(element_color(e, ink));
             s.color2 = pack(element_color2(e, ink));
             s.x = f(e.x);

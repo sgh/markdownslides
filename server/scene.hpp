@@ -34,6 +34,8 @@ enum class GrowFrom { None, Up, Down, Left, Right, Out };
 struct SceneElement {
     ShapeKind kind = ShapeKind::Rect;
     int source_line = 0;
+    // Content effects of its own ({flame}169{/} in a bar chart): bits as SlideSettings::effects.
+    std::uint16_t fx = 0;
 
     // Geometry. (x, y) is the anchor: top-left for rect/text/image, centre for round shapes,
     // first end point for belt/line, first vertex for poly.

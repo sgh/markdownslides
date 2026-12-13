@@ -56,7 +56,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 19;
+inline constexpr std::uint16_t kVersion = 20;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -208,6 +208,9 @@ struct ShapeInstance {
     float scale = 1;          // text
     std::uint32_t bitmap = 0; // image / text mask
     std::vector<float> points;  // poly: x0 y0 x1 y1 ...
+    // Drawn in this effect group's pass (DrawList::fx_groups, 1-based; a bar on fire), 0: with
+    // the rest of its scene (GraphicItem::fx_group).
+    std::uint8_t fx_group = 0;
     // How it moves: the viewer poses it on every frame (mds::pose_motion).
     ShapeMotion motion;
 };
