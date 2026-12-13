@@ -25,6 +25,7 @@ struct EffectClock {
     double ripple_t = 0.0;
     double shine_t = 0.0;
     double glitch_t = 0.0;
+    double flame_t = 0.0;  // flames: like fx_t, but paused it slows to a stop instead of rewinding
 };
 
 // Draws the 3D stage through a GpuDevice (gpu.hpp), whatever its graphics API.

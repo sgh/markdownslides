@@ -399,6 +399,7 @@ void advance_clock(EffectClock& c, double fx, const mds::EffectParams& p) {
     c.ripple_t += fx * p[mds::content_effect_slot(4, 2)];
     c.shine_t += fx / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
     c.glitch_t += fx * p[mds::content_effect_slot(5, 1)];
+    c.flame_t += fx;
 }
 
 // How fast the clocks that repeat (ripple and shine) run, for pausing: in ripple_t and shine_t.
@@ -406,6 +407,7 @@ EffectClock cycle_rates(double speed, const mds::EffectParams& p) {
     EffectClock r;
     r.ripple_t = speed * p[mds::content_effect_slot(4, 2)];
     r.shine_t = speed / std::max(0.01f, p[mds::content_effect_slot(3, 2)]);
+    r.flame_t = speed;
     return r;
 }
 
@@ -414,6 +416,8 @@ EffectClock paused_clocks(const EffectClock& from, const EffectClock& rates, dou
     EffectClock c;
     c.fx_t = mds::paused_clock(from.fx_t, since, 0.0, 0.0, moving);
     c.glitch_t = from.glitch_t;  // held: the glitch fades out instead (paused_params)
+    // Flames do not run backwards: they burn on, slowing, as they die out (paused_params).
+    c.flame_t = mds::paused_glide(from.flame_t, since, rates.flame_t, moving);
     c.ripple_t = mds::paused_clock(from.ripple_t, since, kRipplePeriod, rates.ripple_t, moving);
     c.shine_t = mds::paused_clock(from.shine_t, since, kShinePeriod, rates.shine_t, moving);
     return c;
@@ -534,6 +538,7 @@ mds::EffectParams Renderer::paused_params(const mds::EffectParams& params) const
     mds::EffectParams out = params;
     out[static_cast<std::size_t>(mds::content_effect_slot(4, 0))] *= k;  // ripple.amplitude
     out[static_cast<std::size_t>(mds::content_effect_slot(5, 0))] *= k;  // glitch.amount
+    out[static_cast<std::size_t>(mds::content_effect_slot(11, 2))] *= k;  // flame.heat: dies out
     return out;
 }
 
@@ -1223,6 +1228,7 @@ void Renderer::set_effects(ComposePass& pass, const EffectClock& clock, int effe
     pass.ripple_t = static_cast<float>(clock.ripple_t);
     pass.shine_t = static_cast<float>(clock.shine_t);
     pass.glitch_t = static_cast<float>(clock.glitch_t);
+    pass.flame_t = static_cast<float>(clock.flame_t);
     pass.effects = effects;
     pass.fx_intensity = intensity;
     pass.params = paused_params(params);

@@ -44,7 +44,8 @@ struct Compose {
     float top_level;
     float res;
     float crawl_horizon;
-    float pad[3];
+    float flame_t;
+    float pad[2];
     float p[50][4];  // float u_p[50] (mds::kParamSlots): one value per 16 bytes
 };
 

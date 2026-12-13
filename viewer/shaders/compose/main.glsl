@@ -25,7 +25,7 @@ void main() {
     float plane_lod = log2(plane);
     if (fx(1)) col = shadow_effect(col, uv, aspect, plane, plane_lod);
     if (fx(0)) col = glow_effect(col, uv, t, plane_lod);
-    if (fx(10)) col = flame_effect(col, uv, t, aspect);  // behind the content, rising from it
+    if (fx(10)) col = flame_effect(col, uv, u_flame_t, aspect);  // behind the content, rising from it
     if (fx(6)) c = glass_effect(c, uv, fc, px);
     if (fx(7)) outline_effect(c, col, uv, px, t);
     col = c.rgb + col * (1.0 - c.a);

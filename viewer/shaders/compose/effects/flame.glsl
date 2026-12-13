@@ -15,6 +15,9 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float height = 0.075 * u_p[44];
     float flicker = u_p[45];
     float reach_max = height * 1.5;
+    if (u_p[46] * u_fx_intensity <= 0.0) {
+        return col;  // burnt out (paused)
+    }
     // Far from any content (one look at a level about as coarse as the flames are tall): no fire.
     float lod_far = clamp(log2(height * u_size.y) + 1.0, 0.0, u_top_level);
     if (textureLod(u_content, uv - vec2(0.0, height * 0.6), lod_far).a < 0.002) {

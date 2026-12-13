@@ -916,6 +916,7 @@ ordinary content. It works with `--local` too, and `--export` uses it.
 - the background, marquees, pulse beats and scenes (spinning wheels, moving shapes) slow down
   and stop where they are, and pick up speed again on play;
 - ripple and glitch fade out: paused, there is no ripple and no glitch;
+- flames die out: they burn on, slowing, until they are gone, and flare up again on play;
 - what has no cycle eases back to its start: the other effects' motion, a crawl, frame
   animations that play once.
 

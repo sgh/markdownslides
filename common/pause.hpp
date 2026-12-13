@@ -3,7 +3,7 @@
 // Pausing (the p key): animations come to rest. One that repeats runs on at its own speed to the
 // end of its cycle (its start); one that does not (a crawl) eases its clock back to zero; a
 // background, marquees, pulse beats and scenes slow down and stop where they are (paused_glide);
-// the viewer fades ripple and glitch out. The server applies this to what it animates (frame
+// the viewer fades ripple and glitch out, and lets flames die out. The server applies this to what it animates (frame
 // animations, scenes), the viewer to its own clocks.
 
 #include <algorithm>

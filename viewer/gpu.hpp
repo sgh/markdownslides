@@ -118,6 +118,7 @@ struct ComposePass {
     float ripple_t = 0.0f;
     float shine_t = 0.0f;
     float glitch_t = 0.0f;
+    float flame_t = 0.0f;
     mds::EffectParams params{};      // every property slot (common/effect_slots.hpp)
     float res = 1.0f;                // target pixels per layer pixel
 };
