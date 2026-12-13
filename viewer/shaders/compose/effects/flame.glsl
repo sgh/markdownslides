@@ -36,6 +36,11 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     // Distance down to the content (the first point where its softened alpha passes a threshold).
     const float kThreshold = 0.06;
     const int kSteps = 14;
+    // Blur widths as a part of the slide's height, so the flames look the same at any window
+    // size (blurred() takes levels at the layer's full scale): about 1 % and 1.9 %.
+    float layer_h = u_size.y / u_res;
+    float lod_fuel = log2(layer_h * 0.0101);
+    float lod_wide = log2(layer_h * 0.0189);
     float above = -1.0;
     float prev_a = 0.0;
     float prev_d = 0.0;
@@ -44,7 +49,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     vec2 down = vec2(sway / aspect - drift, -1.0);
     for (int i = 0; i <= kSteps; ++i) {
         float d = reach_max * float(i) / float(kSteps);
-        float a = blurred(uv + down * d, 3.6).a;
+        float a = blurred(uv + down * d, lod_fuel).a;
         if (a >= kThreshold) {
             if (i == 0) {
                 above = 0.0;
@@ -58,7 +63,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
             float a_hi = a;
             for (int j = 0; j < 2; ++j) {
                 float mid = 0.5 * (lo + hi);
-                float am = blurred(uv + down * mid, 3.6).a;
+                float am = blurred(uv + down * mid, lod_fuel).a;
                 if (am >= kThreshold) {
                     hi = mid;
                     a_hi = am;
@@ -78,10 +83,10 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     }
     // How much content is down there, widely blurred: little at the ends of a line and in the
     // gaps between words, where the fire thins out.
-    float most = blurred(uv - vec2(drift * above, above + height * 0.2), 4.5).a;
+    float most = blurred(uv - vec2(drift * above, above + height * 0.2), lod_wide).a;
     // ... and how solid it is just below where the search met it: at the ends of a line the
     // search only grazes it, and the flame fades there instead of stopping at an edge.
-    float solid = blurred(uv + down * above - vec2(0.0, height * 0.25), 3.6).a;
+    float solid = blurred(uv + down * above - vec2(0.0, height * 0.25), lod_fuel).a;
     // How high this tongue reaches here: tall, narrow noise rising through the fire.
     // Over moving content the tongues lean back: what is higher left it earlier, further along.
     float px = p.x - drift * above * aspect / max(height, 0.01);
