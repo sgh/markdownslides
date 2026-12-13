@@ -174,7 +174,7 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `footer` | `true`/`false` — progress bar and page counter | `true` |
 | `build` | `true`/`false` — reveal top-level list items one per key press | `false` |
 | `auto-step` | `true` (0.5 s), seconds (0.1–60; `0` is off) or `false`: build steps reveal themselves, each that long after the previous one started to appear (the first once the slide's transition is over); an animation still running then jumps to its end. A key press still reveals the next one at once; going back stops it until the next step forward | `false` |
-| `font-size` | text size on this slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` |
+| `font-size` | text size on this slide, `2`, `0.75` or `150%` (0.5–4). Content that would overflow is shrunk to fit anyway; the title keeps its size | `1` |
 | `layout` | deck header only: how slides are arranged in 3D — `line` `grid` `circle` `helix` `stack` `scatter` | `line` |
 | `position` | slide header only: `x, y, z` in slide widths/heights, overrides the layout | |
 | `rotation` | slide header only: `x, y, z` in degrees | `0, 0, 0` |

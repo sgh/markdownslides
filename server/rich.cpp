@@ -92,6 +92,7 @@ Palette palette_for(const Theme& th) {
 
 struct Sizes {
     double u = 8.0;  // 1 % of the slide height, times the zoom and the slide's font-size
+    double title_u = 8.0;  // u for the slide's title (# and ##), which keeps its size on a slide shrunk to fit
     double body = 32.0;
     double h1 = 60.0;
     double h2 = 44.0;
@@ -105,6 +106,7 @@ struct Sizes {
 Sizes make_sizes(double height, double scale, bool title_slide) {
     Sizes s;
     s.u = height / 100.0 * scale;
+    s.title_u = s.u;
     s.body = 4.0 * s.u;
     s.h1 = (title_slide ? 10.0 : 7.4) * s.u;
     s.h2 = 5.6 * s.u;
@@ -570,10 +572,10 @@ void RichLayout::add_heading(const Block& b) {
     p.w = w;
     if (b.level <= 2) {
         // A short accent bar under the heading.
-        const double bar_w = std::min(w, (b.level == 1 ? 9.0 : 6.0) * sz_.u);
-        const double bar_h = (b.level == 1 ? 0.55 : 0.4) * sz_.u;
+        const double bar_w = std::min(w, (b.level == 1 ? 9.0 : 6.0) * sz_.title_u);
+        const double bar_h = (b.level == 1 ? 0.55 : 0.4) * sz_.title_u;
         const double x = st_.align == Align::Left ? 0.0 : (w - bar_w) * 0.5;
-        p.h += 0.9 * sz_.u;
+        p.h += 0.9 * sz_.title_u;
         p.ops.push_back(POp{rect_op(x, p.h, bar_w, bar_h, bar_h * 0.5, pack(b.level == 1 ? pal_.accent : pal_.rule)),
                             b.step});
         p.h += bar_h;
@@ -1389,6 +1391,8 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     const bool title = is_title_slide(slide);
 
     double scale = view.text_scale * st.font_size;
+    // The slide's title keeps this size when the rest shrinks to fit.
+    const Sizes title_sz = make_sizes(H, scale, title);
     Color crawl_color = kDefaultColor;
     std::vector<Piece> pieces;
     std::vector<double> gaps;
@@ -1404,6 +1408,9 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
     bool last = false;
     for (int attempt = 0; attempt < 12; ++attempt) {
         sz = make_sizes(H, scale, title);
+        sz.h1 = title_sz.h1;
+        sz.h2 = title_sz.h2;
+        sz.title_u = title_sz.u;
         margin_x = std::max(W * 0.075, 3.0 * sz.u);
         top = H * 0.07;
         const double bottom = footer ? H - std::max(H * 0.08, 6.0 * sz.u) : H - H * 0.06;

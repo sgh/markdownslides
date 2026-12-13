@@ -112,7 +112,7 @@ header only. Values are case-insensitive.
 | `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
 | `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
 | `auto-step` | `true` (0.5 s apart), seconds (0.1–60; `0` is off), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
-| `font-size` (`text-size`) | text size on the slide, `2`, `0.75` or `150%` (0.5–4). Slides that would overflow are shrunk to fit anyway | `1` | both |
+| `font-size` (`text-size`) | text size on the slide, `2`, `0.75` or `150%` (0.5–4). Content that would overflow is shrunk to fit anyway; the title keeps its size | `1` | both |
 | `font` | font family for text (a Fontconfig name) | `sans-serif` | deck |
 | `code-font` | font family for code, tables of figures and ASCII art | `monospace` | deck |
 | `layout` | how slides are placed in 3D: `line` `grid` `circle` `helix` `stack` `scatter` | `line` | deck |
