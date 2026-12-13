@@ -315,7 +315,7 @@ set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
 add_test(NAME text_mode_skips_effects
          COMMAND mdslides-server --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "16 slide"
+set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "17 slide"
                      FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
 # A plain Markdown file is a slideshow: a slide per # and ## heading (setext ones included),
 # the first # heading as the deck title.
@@ -339,6 +339,16 @@ add_test(NAME check_lists_fireworks
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(check_lists_fireworks PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,fireworks"
                      FAIL_REGULAR_EXPRESSION "warning")
+# ::: effect sections inside one add their effects to its.
+add_test(NAME effect_sections_nest
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(effect_sections_nest PROPERTIES PASS_REGULAR_EXPRESSION "effect-sections=3 \\(flame; flame; glow,flame\\)"
+                     FAIL_REGULAR_EXPRESSION "warning")
+# ... and a marquee inside one is laid out as usual, without the sections' markup.
+add_test(NAME flaming_marquee
+         COMMAND render_dump 17 ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(flaming_marquee PROPERTIES PASS_REGULAR_EXPRESSION "a flaming marquee.*this burns and glows"
+                     FAIL_REGULAR_EXPRESSION "::: effect glow|flame\\.height=")
 # --text renders the slide as usual, without its picture.
 add_test(NAME text_mode_skips_images
          COMMAND render_dump 9 --text ${CMAKE_CURRENT_SOURCE_DIR}/examples/demo.md)

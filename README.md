@@ -166,7 +166,7 @@ fences are read as in Markdown, and the first `#` heading is the deck title
 | `theme` | `default` `matrix` `amber` `ocean` `paper` `night` `sunset` `mono`, or your own: `themes/NAME.theme` next to the deck or in `~/.config/markdownslides/themes/` (see [manual.md](manual.md#custom-themes); the built-in ones are in `themes/`) | `default` |
 | `foreground`, `accent` | colour (see below) or `default` | from theme |
 | `background` | a colour, or an animated background: `EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]` with EFFECT one of `gradient` `aurora` `plasma` `waves` `stars` `bokeh` `grid` `clouds`. Colours default to the theme's background and heading colours | from theme |
-| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline` `text-color [COLOUR]` `fireworks`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
+| `effect` | shader effects over the slide's content, any of `glow` `shadow` `shine` `ripple` `glitch` `hologram` `glass` `outline` `text-color [COLOUR]` `fireworks` `flame`, plus `intensity=I` `speed=S` and properties such as `glow.radius=1.5`; `none` turns them off | none |
 | `bind` | `LETTER PROPERTY STEP`: a letter that changes an effect property while presenting, e.g. `bind: w glow.radius *1.25`. The lowercase letter raises it by STEP (`+N`, or `*N` with N > 1), the capital lowers it by the same step. Repeat for more letters; in the deck header it applies to every slide | |
 | `font`, `code-font` | deck header only: font families (Fontconfig names) for text and for code, tables of figures and ASCII art | `sans-serif`, `monospace` |
 | `align` | `block` (centred group, left-aligned text), `center`, `left` | `block` |
@@ -224,6 +224,7 @@ effect: glass intensity=1.2
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 | `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
+| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one) |
 
 Effects never touch the footer: the progress bar, title and page counter are drawn on top
 of the effects, and they stay still while a flat transition blends the slides behind them.
@@ -244,6 +245,7 @@ of the effects, and they stay still while a flat transition blends the slides be
 | `outline` | `width` (1), `brightness` (1), `fill` (0.55), `flicker` (1) |
 | `text-color` | `red` (0.35), `green` (0.9), `blue` (1): the colour, 0…1 each, usually written after the name; `amount` (1: how much of the content's colour it replaces) |
 | `fireworks` | `density` (1: five shells at a time), `size` (1) |
+| `flame` | `height` (1: about twice the height of body text), `flicker` (1), `heat` (1) |
 | `crawl` | `speed` (1, 0…10): how fast a `::: crawl` rises, times its `speed=`; 0 stops it. For key bindings: `bind: s crawl.speed *1.5` |
 
 Some properties also take negative values, where the sign means something:
@@ -282,7 +284,9 @@ then on. The new value is shown briefly at the bottom of the screen.
 
 Effects can also apply to part of a slide: wrap any content (lists, paragraphs, code, tables) in
 an `::: effect` section, which takes the same words as `effect:`. Each section gets its own
-effects; content outside sections keeps the slide's.
+effects; content outside sections keeps the slide's. Sections nested in one add their effects to
+its, and anything inside gets them, a marquee too: `::: effect flame` around a `::: marquee`
+makes a flaming marquee.
 
 ```
 ::: effect glow glow.strength=2

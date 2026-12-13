@@ -503,7 +503,7 @@ void GlDevice::compose(const ComposePass& pass) {
     block.top_level = std::floor(std::log2(static_cast<float>(std::max(target_w_, target_h_))));
     block.res = pass.res;
     block.crawl_horizon = pass.crawl_horizon;
-    static_assert(std::tuple_size_v<mds::EffectParams> <= 46);
+    static_assert(std::tuple_size_v<mds::EffectParams> <= 50);
     for (std::size_t i = 0; i < pass.params.size(); ++i) {
         block.p[i][0] = pass.params[i];
     }

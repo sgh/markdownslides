@@ -3,7 +3,7 @@
 //   background: EFFECT [colour colour colour] [speed=S] [scale=S] [intensity=I]
 //       gradient aurora plasma waves stars bokeh grid clouds
 //   effect: NAME [NAME...] [intensity=I] [speed=S] [NAME.PROPERTY=V ...]
-//       glow shadow shine ripple glitch hologram glass outline text-color [COLOUR] fireworks
+//       glow shadow shine ripple glitch hologram glass outline text-color [COLOUR] fireworks flame
 //   bind: LETTER PROPERTY STEP   STEP: +N or *N; the lowercase letter applies it,
 //                                the capital letter undoes it
 //
@@ -253,3 +253,26 @@ Text outside a section keeps the slide's own effects (none here).
 - this one glitches
 - `::: effect NAME...` around any content
 :::
+---
+background: gradient #120806 #1c0d08 #0d0d12
+transition: fade
+bind: a flame.height *1.25
+bind: b flame.flicker +0.25
+
+## Effects nest
+
+::: effect flame
+::: marquee
+🔥 `::: effect flame` around a `::: marquee`: a flaming marquee 🔥
+:::
+:::
+
+Sections inside an `::: effect` section add their effects to its:
+
+::: effect flame flame.height=1.4
+::: effect glow
+**this burns and glows**
+:::
+:::
+
+`a` / `A`: taller or lower flames; `b` / `B`: more or less flicker

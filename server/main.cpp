@@ -123,6 +123,17 @@ bool parse_args(int argc, char** argv, Options& o) {
     return !o.file.empty();
 }
 
+// The names of the content effects in `effects` (a bit per effect), comma separated.
+std::string effect_names(std::uint16_t effects) {
+    std::string names;
+    for (int e = 1; e <= 16; ++e) {
+        if ((effects & (1u << (e - 1))) != 0 && !mds::content_effect_name(e).empty()) {
+            names += (names.empty() ? "" : ",") + std::string(mds::content_effect_name(e));
+        }
+    }
+    return names;
+}
+
 int run_check(const mds::Deck& deck) {
     std::println("{} slide(s){}{}  (layout: {})", deck.slides.size(), deck.title.empty() ? "" : " — ",
                  mds::utf8_encode(deck.title), deck.layout);
@@ -137,17 +148,17 @@ int run_check(const mds::Deck& deck) {
         if (!s.settings.backdrop.empty()) {
             fx += " background=" + s.settings.backdrop;
         }
-        std::string names;
-        for (int e = 1; e <= 16; ++e) {
-            if ((s.settings.effects & (1u << (e - 1))) != 0 && !mds::content_effect_name(e).empty()) {
-                names += (names.empty() ? "" : ",") + std::string(mds::content_effect_name(e));
-            }
-        }
+        const std::string names = effect_names(s.settings.effects);
         if (!names.empty()) {
             fx += " effect=" + names;
         }
         if (!s.effect_sections.empty()) {
-            fx += std::format(" effect-sections={}", s.effect_sections.size());
+            fx += std::format(" effect-sections={} (", s.effect_sections.size());
+            for (std::size_t k = 0; k < s.effect_sections.size(); ++k) {
+                const std::string section = effect_names(s.effect_sections[k].effects);
+                fx += (k == 0 ? "" : "; ") + (section.empty() ? std::string("none") : section);
+            }
+            fx += ")";
         }
         if (!fx.empty()) {
             std::println("       {:<40}{}", "", fx);

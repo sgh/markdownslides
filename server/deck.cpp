@@ -279,7 +279,8 @@ constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "wave
                                            "bokeh",    "grid",   "clouds"};
 
 constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",     "glitch",
-                                                "hologram", "glass",  "outline", "text-color", "fireworks"};
+                                                "hologram", "glass",  "outline", "text-color", "fireworks",
+                                                "flame"};
 
 constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
 
@@ -896,6 +897,23 @@ bool BodyParser::add_effect_section(const std::string& value, int& number) {
         sec.intensity = probe.effect_intensity;
         sec.speed = probe.effect_speed;
         sec.params = probe.fx_params;
+        // Inside another ::: effect section: its effects too (with their properties), so a
+        // ::: effect flame around a ::: effect glow burns and glows.
+        const int outer = fx_stack_.empty() ? 0 : fx_stack_.back();
+        if (outer > 0) {
+            const EffectSection& o = slide_.effect_sections[static_cast<std::size_t>(outer - 1)];
+            for (int e = 1; e <= kContentEffectCount; ++e) {
+                const std::uint16_t bit = static_cast<std::uint16_t>(1u << (e - 1));
+                if ((o.effects & bit) == 0 || (sec.effects & bit) != 0) {
+                    continue;
+                }
+                sec.effects = static_cast<std::uint16_t>(sec.effects | bit);
+                for (int k = 0; k < kParamsPerEffect; ++k) {
+                    const std::size_t slot = static_cast<std::size_t>(content_effect_slot(e, k));
+                    sec.params[slot] = o.params[slot];
+                }
+            }
+        }
         slide_.effect_sections.push_back(sec);
     }
     number = ok ? static_cast<int>(slide_.effect_sections.size()) : 0;  // 0: the slide's own effects

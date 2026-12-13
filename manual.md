@@ -348,6 +348,7 @@ effect: none                               // turn off effects from the deck hea
 | `outline` | neon tubes: a crisp, even outline around every glyph and shape in its own colour, a softly dimmed fill, flicker |
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 | `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
+| `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one) |
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -404,6 +405,9 @@ in `background:`. Values outside the range make the setting invalid.
 | | `amount` | 1 | 0…1 | how much of the content's own colour it replaces |
 | `fireworks` | `density` | 1 | 0…2.4 | how many shells fly at a time (1 = five) |
 | | `size` | 1 | 0.2…4 | how big the bursts are |
+| `flame` | `height` | 1 | 0.1…5 | how high the flames reach (1: about twice the height of body text) |
+| | `flicker` | 1 | 0…4 | how much the tongues of fire sway and break up |
+| | `heat` | 1 | 0…4 | how bright they burn |
 | `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
@@ -517,6 +521,23 @@ as `effect:`.
 
 Content outside any section keeps the slide's own `effect:`. A section's effects see the slide
 behind it: its shadow falls on it and its glass refracts it.
+
+Sections inside an `::: effect` section add their effects to the outer one's, and anything
+inside burns, glows, … with it, a marquee included:
+
+```text
+::: effect flame
+::: marquee
+🔥 a flaming marquee 🔥
+:::
+:::
+
+::: effect flame flame.height=1.6
+::: effect glow
+**this burns and glows**
+:::
+:::
+```
 
 An `effect:` line of its own **in the body** changes the effects part-way down the slide: the
 content below it, up to the next such line or the end of the slide, has those effects instead of
@@ -914,7 +935,7 @@ animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
-effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks
+effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks flame
 sections      ::: pulse   ::: effect …   ::: crawl …
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill
 colours       black red green yellow blue magenta cyan white gray orange pink purple
