@@ -40,7 +40,7 @@ public:
     void set_overview(bool on, int current, double now, std::vector<proto::TrackUpdate>& out);
     [[nodiscard]] bool overview() const noexcept { return overview_; }
     // Overview: selects slide `index` (clamped). The selected slide starts coming forward after
-    // `delay` seconds.
+    // `delay` seconds; it comes forward faster than the one losing the selection sinks back.
     void select(int index, double delay, double now, std::vector<proto::TrackUpdate>& out);
     [[nodiscard]] int selected() const noexcept { return selected_; }
     // Overview: the slide nearest the selected one in screen direction (dx, dy) (right, up), as

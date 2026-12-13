@@ -12,6 +12,8 @@ namespace {
 constexpr double kFieldOfView = 40.0 * kPi / 180.0;
 constexpr double kOverviewTime = 1.1;
 constexpr double kSelectTime = 0.3;       // overview: moving the selection
+constexpr double kFocusTime = 0.15;       // ... the newly selected slide comes forward quickly
+constexpr double kUnfocusTime = 0.45;     // ... and the one it leaves sinks back slowly
 constexpr double kSelectLift = 0.15;      // the selected slide comes this part of the way to the camera
 constexpr double kUnselectedOpacity = 0.45;
 constexpr int kRowWindow = 5;             // slides in a row: how many the overview shows at once
@@ -336,7 +338,11 @@ void StageDirector::select_slide(int index, double delay, double move_time, doub
         } else {
             target.opacity = kUnselectedOpacity;
         }
-        Motion m = linear(layers_[i].at(now), target, move_time, MotionEase::Smooth);
+        double time = move_time;
+        if (move_time == kSelectTime) {  // a change of selection (not the overview opening)
+            time = static_cast<int>(i) == selected_ ? kFocusTime : kUnfocusTime;
+        }
+        Motion m = linear(layers_[i].at(now), target, time, MotionEase::Smooth);
         if (static_cast<int>(i) == selected_) {
             m.start = delay;
         }
