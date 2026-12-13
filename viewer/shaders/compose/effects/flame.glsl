@@ -34,7 +34,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     // The flames lean and sway: the higher, the more.
     float sway = (fbm(p * vec2(0.8, 0.5) + vec2(5.2, -rise * 0.45)) - 0.5) * k * 0.9;
     // Distance down to the content (the first point where its softened alpha passes a threshold).
-    const float kThreshold = 0.12;
+    const float kThreshold = 0.06;
     const int kSteps = 14;
     float above = -1.0;
     float prev_a = 0.0;
@@ -98,7 +98,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float search_end = 1.0 - smoothstep(0.75, 0.93, above / reach_max);
     // Soft tips and sides; the fire starts just above the content, which stays readable on the
     // dark just around it.
-    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.08, 0.3, most) * smoothstep(kThreshold + 0.05, kThreshold + 0.4, solid) * search_end *
+    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.03, 0.14, most) * smoothstep(kThreshold + 0.02, kThreshold + 0.18, solid) * search_end *
                   smoothstep(0.02 * height, 0.22 * height, above);
     // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
     float density = fbm(vec2(px * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
