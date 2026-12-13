@@ -1147,10 +1147,11 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
                 break;
             case AnimationKind::Glow: {
                 // A bright front sweeps through the text in reading order; text ahead of it is faint.
+                // It starts at once: the first glyph lights up as the slide's transition ends.
                 const double k = 1.4 / 1.3;
-                m.delay = static_cast<float>((i / n + 0.12) * k);
+                m.delay = static_cast<float>((i / n) * k);
                 m.alpha_from = 0.12f;
-                m.flash_at = static_cast<float>((i / n + 0.15) * k);
+                m.flash_at = static_cast<float>((i / n + 0.03) * k);
                 m.flash_w = static_cast<float>(0.06 * k);
                 break;
             }
