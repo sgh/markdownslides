@@ -194,15 +194,14 @@ void GpuSession::handle_key(const KeyEvent& ev) {
     presenter_.handle_key(ev);
 }
 
-// The overview: the arrow keys (and h j k l) move the selection to the slide next to it on
-// screen, Space / n / PageDown and PageUp / Backspace in deck order, g / Home and G / End to the
-// first / last.
+// The overview: Right / l, Space / n / PageDown and Left / h, PageUp / Backspace move the
+// selection in deck order; Up / k and Down / j to the slide above or below it on screen; g / Home
+// and G / End to the first / last.
 // Enter flies into the selected slide; Esc (or o / Tab) back to the one shown before.
 void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
     std::vector<proto::TrackUpdate> tracks;
     const int count = stage_.slide_count();
     const int sel = stage_.selected();
-    int dx = 0;
     int dy = 0;
     int to = -1;
     switch (ev.code) {
@@ -219,8 +218,10 @@ void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
             stage_.set_overview(false, presenter_.index(), now, tracks);
             send_stage(tracks);
             return;
-        case KeyCode::Right: dx = 1; break;
-        case KeyCode::Left: dx = -1; break;
+        // Right and left go through the deck in order, wherever the slides stand; up and down go
+        // to the slide above or below on screen.
+        case KeyCode::Right: to = sel + 1; break;
+        case KeyCode::Left: to = sel - 1; break;
         case KeyCode::Up: dy = 1; break;
         case KeyCode::Down: dy = -1; break;
         case KeyCode::PageDown: to = sel + 1; break;
@@ -230,9 +231,9 @@ void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
         case KeyCode::End: to = count - 1; break;
         case KeyCode::Char:
             if (ev.ch == U'l') {
-                dx = 1;
+                to = sel + 1;
             } else if (ev.ch == U'h') {
-                dx = -1;
+                to = sel - 1;
             } else if (ev.ch == U'k') {
                 dy = 1;
             } else if (ev.ch == U'j') {
@@ -250,8 +251,8 @@ void GpuSession::handle_overview_key(const KeyEvent& ev, double now) {
             break;
         default: presenter_.handle_key(ev); return;
     }
-    if (dx != 0 || dy != 0) {
-        to = stage_.neighbour(dx, dy);
+    if (dy != 0) {
+        to = stage_.neighbour(0, dy);
     }
     if (to < 0 || to >= count || to == sel) {
         return;

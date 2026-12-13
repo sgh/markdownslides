@@ -834,7 +834,8 @@ forward, the others dim, and its number and title show at the bottom of the wind
 
 | Overview key | |
 |---|---|
-| arrows, `h` `j` `k` `l` | select the neighbouring slide in that direction on screen |
+| `→` `l` / `←` `h` | the next / previous slide in deck order, wherever it stands |
+| `↑` `k` / `↓` `j` | the slide above / below on screen |
 | `Space` `n` `PgDn` / `PgUp` `Backspace` | the next / previous slide in deck order |
 | `g` `Home` / `G` `End` | the first / last slide |
 | `Enter` | fly to the selected slide |

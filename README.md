@@ -95,7 +95,7 @@ mdslides-view talk.example.org --fullscreen --font-size 22
 | `--timing` | at vsync, print a line for every frame that is not smooth: drawn unevenly, or (on Wayland, from the compositor's presentation feedback) shown a refresh late or dropped; and a summary every 5 seconds |
 
 Viewer keys, in addition to the ones below: `o` / `Tab` toggles the 3D overview of the whole
-deck (the arrow keys move the selection to the neighbouring slide on screen, its number and
+deck (→ and ← select the next and previous slide, ↑ and ↓ the one above or below on screen, its number and
 title show at the bottom, `Enter` flies to it and `Esc` back; unless every slide has a
 `position:`, the slides fly into a grid for it, and back afterwards), `Ctrl +` / `Ctrl -` /
 `Ctrl 0` zoom the text, and `F11` or `Alt+Enter` toggles full screen. In full screen the mouse cursor hides
