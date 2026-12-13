@@ -63,7 +63,8 @@ mdslides-server --local talk.md -- --fullscreen # ...with options for the viewer
 mdslides-server --check talk.md                 # list slides + warnings
 mdslides-server --text talk.md                  # text, tables and colours only
 mdslides-server --still talk.md                 # serve with no motion at all
-mdslides-server --export out talk.md -- --size 1920x1080  # every slide as out/slide-NN.png
+mdslides-server --export out talk.md                      # every slide as out/slide-NN.png, 1920x1200
+mdslides-server --export out talk.md -- --size 1920x1080  # ... at another size
 ```
 
 | Option | Meaning |
@@ -75,7 +76,7 @@ mdslides-server --export out talk.md -- --size 1920x1080  # every slide as out/s
 | `-c, --check` | validate the deck (exit code 2 if there are warnings) |
 | `--text` | text, tables and colours only: slides render as usual and still (as with `--still`), without pictures, frame animations, scenes, background effects or shader effects (effect sections and pulses included); the theme's colours stay. Works with `--local` and `--export` |
 | `--still` | no motion: slides cut without transitions or text animations; backgrounds, effects, pulses, scenes, frame animations, marquees and auto-steps stand still; a crawl's content is shown flat |
-| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the server with `--still` and the viewer locally, which draws off screen (no window appears), saves each slide and exits: a second or two for 30 slides. Viewer options after `--`, e.g. `-- --size 1920x1080` for the image size (any size, also larger than the screen; text at 100 %) |
+| `--export DIR` | save every slide, fully built and still, as `DIR/slide-01.png` …: starts the server with `--still` and the viewer locally, which draws off screen (no window appears), saves each slide and exits: a second or two for 30 slides. The images are 1920x1200; viewer options after `--` change that, e.g. `-- --size 1920x1080` (any size, also larger than the screen; text at 100 %) |
 
 ### The viewer
 

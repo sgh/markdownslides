@@ -32,6 +32,10 @@
 
 namespace {
 
+// --export without --size: the images' size.
+constexpr int kExportWidth = 1920;
+constexpr int kExportHeight = 1200;
+
 struct Options {
     std::string host = "localhost";
     std::string port = "2323";
@@ -39,6 +43,7 @@ struct Options {
     bool fullscreen = false;
     int width = 1280;
     int height = 800;
+    bool size_given = false;  // --size: else an export is kExportWidth x kExportHeight
     // Testing aids: send these keys once the first slide is shown, then save a screenshot.
     std::string keys;
     std::string screenshot;
@@ -120,7 +125,7 @@ void print_usage() {
         "\n"
         "options:\n"
         "      --font-size N      text zoom, 18 = 100 % (default 18)\n"
-        "      --size WxH         window size (default 1280x800)\n"
+        "      --size WxH         window size (default 1280x800; for --export 1920x1200)\n"
         "  -F, --fullscreen       start full screen (toggle with F11)\n"
         "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
         "      --keys-delay S     wait S seconds before sending --keys (default 0.5; testing)\n"
@@ -129,8 +134,8 @@ void print_usage() {
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
         "      --export DIR       save every slide, fully built, as DIR/slide-01.png ..., then exit\n"
-        "                         drawn off screen at --size (no window), with a server started\n"
-        "                         with --still so nothing moves\n"
+        "                         drawn off screen at --size, default 1920x1200 (no window), with a\n"
+        "                         server started with --still so nothing moves\n"
         "      --stats            print frames per second and frame times (vsync off)\n"
         "      --timing           at vsync, report every frame that is not smooth (and why)\n"
         "  -h, --help             show this help\n"
@@ -155,6 +160,7 @@ bool parse_args(int argc, char** argv, Options& o) {
             if (!mds::parse_size(argv[++i], 200, 150, o.width, o.height)) {
                 return false;
             }
+            o.size_given = true;
         } else if (a == "-F" || a == "--fullscreen") {
             o.fullscreen = true;
         } else if (a == "--stats") {
@@ -188,6 +194,10 @@ bool parse_args(int argc, char** argv, Options& o) {
             std::println(stderr, "unknown or incomplete option: {}", a);
             return false;
         }
+    }
+    if (!o.export_dir.empty() && !o.size_given) {
+        o.width = kExportWidth;
+        o.height = kExportHeight;
     }
     return true;
 }
