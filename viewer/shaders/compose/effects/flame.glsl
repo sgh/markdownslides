@@ -42,6 +42,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     float lod_fuel = log2(layer_h * 0.0101);
     float lod_wide = log2(layer_h * 0.0189);
     float above = -1.0;
+    float a0 = 0.0;  // the softened content right here (inside its halo: how near the strokes)
     float prev_a = 0.0;
     float prev_d = 0.0;
     // The path down: sideways with the sway, and over moving content back to where the content
@@ -53,6 +54,7 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
         if (a >= kThreshold) {
             if (i == 0) {
                 above = 0.0;
+                a0 = a;
                 break;
             }
             // Two halvings between the last miss and the hit, then interpolate: the edge exactly,
@@ -101,10 +103,14 @@ vec3 flame_effect(vec3 col, vec2 uv, float t, float aspect) {
     }
     // Where the search for the content nearly ran out: fade, rather than stopping at its end.
     float search_end = 1.0 - smoothstep(0.75, 0.93, above / reach_max);
-    // Soft tips and sides; the fire starts just above the content, which stays readable on the
-    // dark just around it.
-    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.03, 0.14, most) * smoothstep(kThreshold + 0.02, kThreshold + 0.18, solid) * search_end *
-                  smoothstep(0.02 * height, 0.22 * height, above);
+    // How far above the strokes themselves: the search stops at the edge of their softened halo
+    // (about the blur width, 1 % of the height, above them); inside it, by how strong it is.
+    const float kHalo = 0.0101;
+    float from_text = above > 0.0 ? kHalo + above : kHalo * (1.0 - smoothstep(kThreshold, 0.55, a0));
+    // Soft tips and sides; from the text the fire blends in evenly over half the flames' height.
+    float alpha = smoothstep(0.0, 0.35, burn) * smoothstep(0.03, 0.14, most) *
+                  smoothstep(kThreshold + 0.02, kThreshold + 0.18, solid) * search_end *
+                  clamp(from_text / (0.5 * height), 0.0, 1.0);
     // Flames are translucent: dense at the core, thin wisps elsewhere, the slide showing through.
     float density = fbm(vec2(px * 1.8 - sway * 0.5, p.y * 1.4 - rise * 1.3) + vec2(11.0, 3.0));
     alpha *= mix(0.45, 1.0, smoothstep(0.25, 0.65, density) * (0.6 + 0.4 * burn));
