@@ -515,6 +515,7 @@ from the axis, one after another, once the slide is in: `grow=SECONDS` (default 
 | `{b}` `{i}` `{u}` `{dim}` `{rev}` | attributes |
 | `{rainbow}text{/}` | per-character rainbow |
 | `{pulse}text{/}` | the text beats: swells a little and brightens, again and again |
+| `{count}2 133{/}` | the numbers in it count up from 0 as they appear, keeping their grouping, decimals and width |
 | `{flame}text{/}` | the text burns; any content effect works the same way (`{glow}`, `{glitch}`, …), on top of the effects around it |
 | `\*` | escape a formatting character |
 

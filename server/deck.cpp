@@ -1603,20 +1603,22 @@ struct InlineTag {
     std::uint8_t pulse = 0;  // {pulse}: the span's number
     bool rainbow = false;
     std::uint16_t fx = 0;  // {flame}, {glow}, ...: a content effect
+    std::uint8_t count = 0;  // {count}: the span's number
 };
 
 constexpr Color kRainbow[] = {196, 208, 226, 46, 51, 33, 201};
 
 void push_char(std::vector<Span>& out, char32_t c, std::uint8_t attr, Color fg, bool code, std::uint8_t pulse,
-               std::uint16_t fx) {
+               std::uint16_t fx, std::uint8_t count) {
     if (out.empty() || out.back().attr != attr || out.back().fg != fg || out.back().code != code ||
-        out.back().pulse != pulse || out.back().fx != fx) {
+        out.back().pulse != pulse || out.back().fx != fx || out.back().count != count) {
         Span s;
         s.attr = attr;
         s.fg = fg;
         s.code = code;
         s.pulse = pulse;
         s.fx = fx;
+        s.count = count;
         out.push_back(s);
     }
     out.back().text.push_back(c);
@@ -1664,6 +1666,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
     bool code = false;
     std::size_t rainbow_index = 0;
     int pulses = 0;
+    int counts = 0;
     // An open [link](url): where its text ends and its ")" is; the URL itself is not shown.
     std::size_t link_text_end = std::u32string_view::npos;
     std::size_t link_end = 0;
@@ -1673,9 +1676,13 @@ std::vector<Span> parse_inline(std::u32string_view s) {
         Color fg = kDefaultColor;
         std::uint8_t pulse = 0;
         std::uint16_t fx = 0;
+        std::uint8_t count = 0;
         for (const InlineTag& t : tags) {
             attr = static_cast<std::uint8_t>(attr | t.attr);
             fx = static_cast<std::uint16_t>(fx | t.fx);
+            if (t.count != 0) {
+                count = t.count;  // the innermost {count} span
+            }
             if (t.pulse != 0) {
                 pulse = t.pulse;  // the innermost {pulse} span
             }
@@ -1693,14 +1700,14 @@ std::vector<Span> parse_inline(std::u32string_view s) {
             if (c == U'`') {
                 code = false;
             } else {
-                push_char(out, c, attr, fg, true, pulse, fx);
+                push_char(out, c, attr, fg, true, pulse, fx, count);
             }
             continue;
         }
         const char32_t next = i + 1 < s.size() ? s[i + 1] : U'\0';
         const char32_t prev = i > 0 ? s[i - 1] : U' ';
         if (c == U'\\' && i + 1 < s.size()) {
-            push_char(out, next, attr, fg, false, pulse, fx);
+            push_char(out, next, attr, fg, false, pulse, fx, count);
             ++i;
             continue;
         }
@@ -1731,7 +1738,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
             const std::size_t close = s.find(U'>', i);
             if (close != std::u32string_view::npos && s.substr(i, close - i).find(U' ') == std::u32string_view::npos) {
                 for (std::size_t k = i + 1; k < close; ++k) {
-                    push_char(out, s[k], static_cast<std::uint8_t>(attr | kAttrUnderline), fg, false, pulse, fx);
+                    push_char(out, s[k], static_cast<std::uint8_t>(attr | kAttrUnderline), fg, false, pulse, fx, count);
                 }
                 i = close;
                 continue;
@@ -1767,6 +1774,12 @@ std::vector<Span> parse_inline(std::u32string_view s) {
                     i = close;
                     continue;
                 }
+                if (name == "count" && counts < 255) {
+                    tag.count = static_cast<std::uint8_t>(++counts);
+                    tags.push_back(tag);
+                    i = close;
+                    continue;
+                }
                 if (name == "pulse" && pulses < 255) {
                     tag.pulse = static_cast<std::uint8_t>(++pulses);
                     tags.push_back(tag);
@@ -1780,7 +1793,7 @@ std::vector<Span> parse_inline(std::u32string_view s) {
                 }
             }
         }
-        push_char(out, c, attr, fg, false, pulse, fx);
+        push_char(out, c, attr, fg, false, pulse, fx, count);
     }
     return out;
 }

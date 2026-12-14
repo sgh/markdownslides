@@ -23,6 +23,7 @@ struct Span {
     bool code = false;
     std::uint8_t pulse = 0;  // {pulse} span: its number within the text (1, 2, ...), 0 = none
     std::uint16_t fx = 0;    // {flame} ... spans: content effects of its own (bits as SlideSettings::effects)
+    std::uint8_t count = 0;  // {count} span: its number within the text (1, 2, ...); its numbers count up
 };
 
 enum class BlockKind {

@@ -52,6 +52,8 @@ void Presenter::start(double delay) {
         if (deck_->text) {
             step_ = deck_->slides.front().steps;  // --text: every slide shown whole
         }
+        count_from_step_ = 0;
+        count_start_ = slide_start_ + delay;
     }
     dirty_ = true;
 }
@@ -72,6 +74,7 @@ bool Presenter::refresh_deck() {
     }
     transition_end_ = 0.0;
     animation_active_ = false;
+    count_from_step_ = 1 << 30;  // a reloaded slide shows its numbers
     // An edited auto-step takes effect at once, counting from now.
     auto_on_ = slide_count() > 0 && deck_->slides[static_cast<std::size_t>(index_)].settings.auto_step > 0.0;
     step_shown_at_ = now();
@@ -143,11 +146,17 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         revealed_ = false;
         // The slide's own animations start once it looks in place, before the transition's end.
         const double settle = animate ? duration * transition_settle(kind) : 0.0;
+        // Its numbers count up then too (all of them: it appears whole).
+        count_from_step_ = backward || instant ? 1 << 30 : 0;
+        count_start_ = t + settle;
         scene_entry_time_ = settle;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
         animation_start_ = t + settle;
         animation_base_step_ = -1;
     } else if (step != step_) {
+        // The steps that just appeared count up; going back, nothing does.
+        count_from_step_ = step > step_ && !instant ? step_ + 1 : 1 << 30;
+        count_start_ = t;
         animation_active_ = !paused_ && !instant && step > step_ && anim != AnimationKind::None;
         animation_start_ = t;
         animation_base_step_ = step_;
@@ -233,7 +242,7 @@ bool Presenter::revealing() const {
     const double t = now();
     const bool text = animation_active_ && (animation_end_ <= 0.0 || t < animation_end_);
     const bool shapes = !revealed_ && t < grow_end_;
-    return text || shapes;
+    return text || shapes || (counting_ && !revealed_);
 }
 
 void Presenter::finish_reveal() {
@@ -493,7 +502,12 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
         slide_t = pause_slide_t_;
         pause_since = t_now - pause_time_;
     }
-    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since);
+    // {count} spans: done once finished by a key, paused, or in a still deck.
+    RichCount count;
+    count.from_step = count_from_step_;
+    count.elapsed = revealed_ || paused_ || deck_->still ? 1e9 : t_now - count_start_;
+    RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since, count);
+    counting_ = out.counting;
     if (animation_active_) {
         animation_end_ = animation_start_ + out.settled;
     }
@@ -513,7 +527,7 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
-    busy_ = (out.live && !deck_->still) || animation_active_;
+    busy_ = (out.live && !deck_->still) || animation_active_ || out.counting;
     dirty_ = false;
     return out;
 }

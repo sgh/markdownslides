@@ -725,6 +725,7 @@ A framed callout with an optional title. `::: note` and `::: callout` are the sa
 | `{dim}` `{rev}` | dim, reverse video (`{reverse}`) |
 | `{rainbow}text{/}` | each character in another colour of the rainbow |
 | `{pulse}text{/}` | the text beats at the slide's `pulse:` rate |
+| `{count}2 133{/}` | the numbers count up from 0 as they appear (1.6 s, slowing towards the end), keeping their grouping (`2 133`, `2,133`), decimals and width. With build steps they count when their step appears; a key press forward shows them at once |
 | `{flame}text{/}` | the text burns: a [shader effect](#7-shader-effects) for just these words. Any content effect works (`{glow}`, `{glitch}`, …); the text keeps the effects around it, and its properties are the slide's (or its `::: effect` section's) |
 | `{/}` | closes the most recent tag; tags nest |
 | `\*` | a literal formatting character |

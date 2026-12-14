@@ -364,6 +364,11 @@ add_test(NAME barchart_effects
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart_effects.md)
 set_tests_properties(barchart_effects PROPERTIES PASS_REGULAR_EXPRESSION "'blaze' is not a content effect"
                      FAIL_REGULAR_EXPRESSION "not a bar value|bar label")
+# {count}2 133{/}: laid out with the number it ends at (render_dump shows it done), no tags left.
+add_test(NAME count_up_numbers
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/count_up.md)
+set_tests_properties(count_up_numbers PROPERTIES PASS_REGULAR_EXPRESSION "2 133.*2\\.36 → 2\\.47.*\\+208 k / −149 k.*made 598 tickets"
+                     FAIL_REGULAR_EXPRESSION "[{]")
 # include: on a slide of its own takes in a file's (or a directory's) slides, inside a slide its
 # text; warnings name the file and line they come from; a file including itself is left out.
 add_test(NAME include_slides

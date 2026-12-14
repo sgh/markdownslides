@@ -415,6 +415,88 @@ int resolve_dimension(const Dimension& d, double whole, double unit) {
 }
 
 // ---------------------------------------------------------------------------------------------
+bool is_digit(char32_t c) {
+    return c >= U'0' && c <= U'9';
+}
+
+// A separator between groups of three digits: "2 133", "2,133".
+bool is_digit_group_separator(char32_t c) {
+    return c == U' ' || c == U',' || c == U'\u00A0' || c == U'\u202F' || c == U'\u2009';
+}
+
+// The numbers in `text` at `p` (0 to 1) of their value, written as they are: grouped the same,
+// with as many decimals, and as wide (leading digits that are not there yet are figure spaces,
+// so the text does not shift while it counts).
+std::u32string counted_text(std::u32string_view text, double p) {
+    std::u32string out;
+    const std::size_t n = text.size();
+    std::size_t i = 0;
+    while (i < n) {
+        if (!is_digit(text[i])) {
+            out.push_back(text[i]);
+            ++i;
+            continue;
+        }
+        // The whole part: digits, and separators followed by exactly three digits.
+        std::size_t j = i;
+        while (j < n) {
+            if (is_digit(text[j])) {
+                ++j;
+                continue;
+            }
+            if (is_digit_group_separator(text[j]) && j + 3 < n + 0 && is_digit(text[j + 1]) && is_digit(text[j + 2]) &&
+                is_digit(text[j + 3]) && (j + 4 >= n || !is_digit(text[j + 4]))) {
+                ++j;
+                continue;
+            }
+            break;
+        }
+        std::size_t end = j;
+        int decimals = 0;
+        if (j + 1 < n && text[j] == U'.' && is_digit(text[j + 1])) {
+            end = j + 1;
+            while (end < n && is_digit(text[end])) {
+                ++end;
+                ++decimals;
+            }
+        }
+        double value = 0.0;
+        double scale = 1.0;
+        for (std::size_t k = i; k < end; ++k) {
+            if (k < j && is_digit(text[k])) {
+                value = value * 10.0 + static_cast<double>(text[k] - U'0');
+            } else if (k > j) {
+                scale /= 10.0;
+                value += static_cast<double>(text[k] - U'0') * scale;
+            }
+        }
+        const std::string shown = std::format("{:.{}f}", value * p, decimals);
+        const std::size_t dot = shown.find('.');
+        const std::string whole = shown.substr(0, dot);
+        // The whole part, from its last digit back: the count's digits, then figure spaces.
+        std::u32string part;
+        std::size_t left = whole.size();
+        for (std::size_t k = j; k > i; --k) {
+            const char32_t c = text[k - 1];
+            if (is_digit(c)) {
+                part.push_back(left > 0 ? static_cast<char32_t>(whole[--left]) : U'\u2007');
+            } else {
+                part.push_back(left > 0 ? c : (c == U',' ? U'\u2008' : c));
+            }
+        }
+        std::reverse(part.begin(), part.end());
+        out += part;
+        if (decimals > 0) {
+            out.push_back(U'.');
+            for (std::size_t k = dot + 1; k < shown.size(); ++k) {
+                out.push_back(static_cast<char32_t>(shown[k]));
+            }
+        }
+        i = end;
+    }
+    return out;
+}
+
 // The layout of one slide's blocks.
 
 class RichLayout {
@@ -431,6 +513,9 @@ public:
     [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
     [[nodiscard]] int auto_pictures() const { return auto_pics_; }
     [[nodiscard]] double gap_before(std::size_t i) const { return gaps_[i]; }
+    void set_count(const RichCount& count) { count_ = count; }
+    // A {count} span has not reached its number yet.
+    [[nodiscard]] bool counting() const { return counting_; }
 
 private:
     Piece& new_piece(const Block& b, double gap) {
@@ -438,6 +523,7 @@ private:
         const bool after_fill = !pieces_.empty() && pieces_.back().fill > 0.0;
         pieces_.push_back(Piece{});
         pieces_.back().step = b.step;
+        block_step_ = b.step;
         gaps_.push_back(pieces_.size() == 1 || after_fill || b.kind == BlockKind::Fill ? 0.0 : gap);
         return pieces_.back();
     }
@@ -448,7 +534,26 @@ private:
         return s;
     }
     std::vector<TLine> text_lines(std::u32string_view text, const BaseStyle& style, double size, double width) {
-        return wrap(shape_spans(fonts_, parse_inline(text), style, size, pal_), width);
+        std::vector<Span> spans = parse_inline(text);
+        count_spans(spans);
+        return wrap(shape_spans(fonts_, spans, style, size, pal_), width);
+    }
+    // {count} spans of a block that just appeared: their numbers as far as the count has got.
+    void count_spans(std::vector<Span>& spans) {
+        if (block_step_ < count_.from_step) {
+            return;
+        }
+        const double x = std::clamp(count_.elapsed / kCountTime, 0.0, 1.0);
+        const double p = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x);  // fast, then settling on the number
+        if (p >= 1.0) {
+            return;
+        }
+        for (Span& s : spans) {
+            if (s.count != 0) {
+                s.text = counted_text(s.text, p);
+                counting_ = true;
+            }
+        }
     }
     // Lays out text lines into a piece: centred lines take the full width.
     void put_lines(Piece& p, const std::vector<TLine>& lines, double x, int step) {
@@ -529,6 +634,9 @@ private:
         return v;
     }
     double auto_pic_h_;  // height for automatically sized pictures; 0 while measuring
+    RichCount count_;
+    int block_step_ = 0;     // build step of the block being laid out
+    bool counting_ = false;
     std::vector<Piece> pieces_;
     std::vector<double> gaps_;
     bool live_ = false;
@@ -1400,7 +1508,7 @@ bool is_title_slide(const Slide& slide) {
 }  // namespace
 
 RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
-                       const RichAnimation& animation, FontSet& fonts, double pause_since) {
+                       const RichAnimation& animation, FontSet& fonts, double pause_since, const RichCount& count) {
     RichOutput out;
     const double W = std::max(64.0, view.width);
     const double H = std::max(48.0, view.height);
@@ -1461,6 +1569,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
         for (int pass = 0; pass < 2; ++pass) {
             RichLayout layout(fonts, th, pal, st, sz, cw, W, area_h, t, auto_h);
             layout.set_pause(pause_since);
+            layout.set_count(count);
             layout.section_count = slide.effect_sections.size();
             layout.inline_fx = !deck.text;
             for (const Block& b : slide.blocks) {
@@ -1479,6 +1588,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
                 total += gaps.back() + pieces[i].h;
             }
             out.live = layout.live();
+            out.counting = layout.counting();
             out.list.crawl_speed = static_cast<float>(layout.crawl_speed);
             out.list.crawl_tilt = static_cast<float>(layout.crawl_tilt);
             out.list.crawl_loop = layout.crawl_loop;

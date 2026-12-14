@@ -29,20 +29,30 @@ struct RichAnimation {
     std::uint32_t serial = 0;  // differs for every start of an animation
 };
 
+// {count} spans: their numbers count up from 0 as their build step appears.
+struct RichCount {
+    int from_step = 1 << 30;  // content of this build step and later counts up (it just appeared)
+    double elapsed = 0.0;     // seconds since it appeared (negative: not yet in place)
+};
+inline constexpr double kCountTime = 1.6;  // seconds a count takes
+
 struct RichOutput {
     proto::DrawList list;
     std::vector<Graphic> graphics;  // pictures, with areas in layer pixels
     bool live = false;              // time-dependent content (marquees, scenes, frame animations)
     bool animating = false;         // the content animation has not finished
     double settled = 0.0;           // seconds after its start at which the content animation is done
+    bool counting = false;          // a {count} span has not reached its number yet
 };
 
 // Lays out slide `index` showing build steps <= `step`; `t` is the time since the slide appeared.
 // `pause_since` >= 0: paused that many seconds ago, when the slide's time was `t`; frame
 // animations then come back to their start (common/pause.hpp), and `live` says whether anything
 // is still on the way. Scenes are not timed here: the viewer runs their clock.
+// `count`: where {count} spans are in their count (by default: done, showing their numbers).
 RichOutput render_rich(const Deck& deck, int index, const RichView& view, int step, double t,
-                       const RichAnimation& animation, FontSet& fonts, double pause_since = -1.0);
+                       const RichAnimation& animation, FontSet& fonts, double pause_since = -1.0,
+                       const RichCount& count = RichCount{});
 
 // The overlay layer (transparent): the help box and the go-to prompt; either may be empty.
 proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichView& view,

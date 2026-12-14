@@ -117,6 +117,10 @@ private:
     double scene_start_ = 0.0;  // when the slide was entered (its scenes' clock started)
     double grow_end_ = 0.0;     // when its scenes' last shape has grown in (known once composed)
     bool revealed_ = false;
+    // {count} spans: content of this build step and later counts up, from count_start_ on.
+    int count_from_step_ = 1 << 30;
+    double count_start_ = 0.0;
+    bool counting_ = false;  // the last composed frame was still counting
     std::uint64_t generation_ = 0;
     std::chrono::steady_clock::time_point epoch_;
 
