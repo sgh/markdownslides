@@ -32,18 +32,18 @@ vec4 transition_explode(vec2 uv, vec4 a, vec4 c, float p, float aspect) {
     float t = clamp(u_p, 0.0, 1.0);
     // Blown apart at once, fast at first; the shards slow down but never stop (a pause
     // in the motion reads as a stall), and they keep falling.
-    float e = 0.6 * (1.0 - pow(1.0 - t, 2.2)) + 0.4 * t;
+    float e = 0.75 * (1.0 - pow(1.0 - t, 3.0)) + 0.25 * t;
     vec2 P = uv * vec2(aspect, 1.0);
     vec2 C = vec2(aspect * 0.5, 0.5) + (vec2(hash(vec2(u_seed, 1.0)), hash(vec2(u_seed, 2.0))) - 0.5) * 0.12;
     float size = 0.13;
-    float fade = 1.0 - smoothstep(0.45, 0.95, t);
+    float fade = 1.0 - smoothstep(0.35, 0.9, t);
     vec4 hit = vec4(0.0);
     for (int i = 5; i >= 0 && hit.a == 0.0; --i) {
         float fi = float(i);
-        float s = 1.0 + e * (0.25 + 0.35 * fi);
+        float s = 1.0 + e * (0.35 + 0.5 * fi);
         float ang = (hash(vec2(fi, u_seed + 4.0)) - 0.5) * 1.4 * e;
         float dir = 6.2832 * (fi + hash(vec2(fi, u_seed))) / 6.0;
-        vec2 T = vec2(cos(dir), sin(dir)) * e * (0.12 + 0.05 * fi) - vec2(0.0, 0.45 * t * t);
+        vec2 T = vec2(cos(dir), sin(dir)) * e * (0.3 + 0.12 * fi) - vec2(0.0, 0.5 * t * t);
         vec2 Q = P - T - C;
         Q = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * Q / s + C;
         if (Q.x < 0.0 || Q.y < 0.0 || Q.x > aspect || Q.y > 1.0) continue;

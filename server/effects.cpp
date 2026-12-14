@@ -50,7 +50,7 @@ bool is_one_way_transition(TransitionKind kind) {
 
 double default_transition_time(TransitionKind kind, double fallback) {
     switch (kind) {
-        case TransitionKind::Explode: return 2.0;
+        case TransitionKind::Explode: return 1.3;
         case TransitionKind::Melt: return 1.6;
         case TransitionKind::Zoom: return 2.0;  // out and back in again: a long way to go
         case TransitionKind::Spin: return 1.6;  // a whole turn

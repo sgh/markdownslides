@@ -131,7 +131,7 @@ header only. Values are case-insensitive.
 | `accent` | a [colour](#colours) or `default` | from theme | both |
 | `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
 | `transition` | a [transition](#3-transitions) name | `none` | both |
-| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2, spin 1.6, morph 1.2) | both |
+| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 1.3, melt 1.6, zoom 2, spin 1.6, morph 1.2) | both |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
 | `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
 | `effect` (`effects`) | [shader effects](#7-shader-effects), or `none` | none | both |
@@ -173,7 +173,7 @@ These blend the old slide into the new one, as shaders.
 | `blinds` | horizontal slats turn to show the new slide |
 | `iris` | a circle opens from the centre |
 | `matrix` | digital rain: falling columns of glyphs uncover the new slide |
-| `explode` (`explosion`) | the old slide cracks into shards that are blown apart, spinning and fading, over the new one. Takes 2 s by default |
+| `explode` (`explosion`) | the old slide cracks into shards that are blown apart, spinning and fading, over the new one. Takes 1.3 s by default |
 | `melt` | the old slide slides down in columns that start one after another, so its edge ripples like running paint. Takes 1.6 s by default |
 | `zoom-in` | the old slide rushes towards you, blurred, uncovering the new one |
 | `zoom-out` | the new slide comes in from larger and settles into place |
@@ -181,7 +181,7 @@ These blend the old slide into the new one, as shaders.
 | `random` | a different flat transition each time |
 
 `explode` and `melt` are **one-way**: going back blows up or melts the slide you are leaving,
-instead of playing backwards. Their own default durations (2 s and 1.6 s) apply unless the
+instead of playing backwards. Their own default durations (1.3 s and 1.6 s) apply unless the
 **slide itself** sets `transition-time`; a `transition-time` in the deck header is for the other
 transitions.
 
