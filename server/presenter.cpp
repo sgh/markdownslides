@@ -146,9 +146,10 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         revealed_ = false;
         // The slide's own animations start once it looks in place, before the transition's end.
         const double settle = animate ? duration * transition_settle(kind) : 0.0;
-        // Its numbers count up then too (all of them: it appears whole).
+        // Its numbers count up once the transition is over (all of them: it appears whole): while
+        // the slide still moves in, the count would be half over before anyone can read it.
         count_from_step_ = backward || instant ? 1 << 30 : 0;
-        count_start_ = t + settle;
+        count_start_ = animate ? t + duration : t;
         scene_entry_time_ = settle;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
         animation_start_ = t + settle;
