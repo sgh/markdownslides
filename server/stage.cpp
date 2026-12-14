@@ -88,6 +88,34 @@ Motion flight(const Pose& from, const Pose& to, double duration, double lift, do
     return m;
 }
 
+// The camera from A's framing to B's in one eased sweep: its distance from the slides goes
+// exponentially up to `reach` times the usual and back (the view shrinks and grows at an even
+// rate), while it rolls `roll` radians about its line of sight. Sent as short straight steps that
+// join up: the viewer has no such path.
+std::vector<Motion> sweep(const Pose& slide_a, const Pose& slide_b, const Pose& cam_from, const Pose& cam_to, double t,
+                          double reach, double roll, double distance) {
+    const double k = std::log(reach);
+    const int n = 60;
+    std::vector<Motion> out;
+    Pose prev = cam_from;
+    for (int i = 1; i <= n; ++i) {
+        const double u = apply_ease(MotionEase::Smooth, static_cast<double>(i) / n);
+        Pose p = cam_from;
+        const Quat facing = slerp(slide_a.rotation, slide_b.rotation, u);
+        const double d = distance * std::exp(k * std::sin(kPi * u));
+        p.position = lerp(slide_a.position, slide_b.position, u) + rotate(facing, kFront * d);
+        p.rotation = quat_normalized(facing * axis_angle(kFront, roll * u));
+        if (i == n) {
+            p = cam_to;
+        }
+        Motion m = linear(prev, p, t / n, MotionEase::Linear);
+        m.start = t * (i - 1) / n;
+        out.push_back(m);
+        prev = p;
+    }
+    return out;
+}
+
 void ring_pose(int i, int per_turn, double side, Pose& p) {
     const double step = 2.0 * kPi / per_turn;
     const double radius = side / (2.0 * std::tan(kPi / per_turn));  // polygon apothem
@@ -566,30 +594,21 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
         }
         case TransitionKind::Zoom: {
             // Back, far enough to see both slides and what lies around them, and down into B, in
-            // one sweep: the view shrinks and grows at an even rate (the camera's distance goes
-            // exponentially), slowing to a standstill only at A and B, and only turning at the top.
-            // Sent as short straight steps that join up (the viewer has no such path).
+            // one sweep: the view shrinks and grows at an even rate, slowing to a standstill only
+            // at A and B.
             const double separation = length(slide_b.position - slide_a.position);
             const double reach = std::max(2.4, 1.4 * (separation + geo_.slide_w) / geo_.slide_w);
-            const double k = std::log(reach);
-            const int n = 60;
-            std::vector<Motion> sweep;
-            Pose prev = cam_from;
-            for (int i = 1; i <= n; ++i) {
-                const double u = apply_ease(MotionEase::Smooth, static_cast<double>(i) / n);
-                Pose p = cam_from;
-                p.rotation = slerp(slide_a.rotation, slide_b.rotation, u);
-                const double d = geo_.distance * std::exp(k * std::sin(kPi * u));
-                p.position = lerp(slide_a.position, slide_b.position, u) + rotate(p.rotation, kFront * d);
-                if (i == n) {
-                    p = cam_to;
-                }
-                Motion m = linear(prev, p, t / n, MotionEase::Linear);
-                m.start = t * (i - 1) / n;
-                sweep.push_back(m);
-                prev = p;
-            }
-            emit(proto::kCameraTrack, camera_, sweep, now, out);
+            emit(proto::kCameraTrack, camera_, sweep(slide_a, slide_b, cam_from, cam_to, t, reach, 0.0, geo_.distance), now, out);
+            return;
+        }
+        case TransitionKind::Spin: {
+            // A corkscrew: one whole roll about the line of sight on the way from A to B, the
+            // camera backing off a little so the turning slide stays in view. Back: the other way.
+            const double separation = length(slide_b.position - slide_a.position);
+            const double reach = std::max(1.7, 0.9 * (separation + geo_.slide_w) / geo_.slide_w);
+            emit(proto::kCameraTrack, camera_, sweep(slide_a, slide_b, cam_from, cam_to, t, reach, 2.0 * kPi * sign,
+                       geo_.distance),
+                 now, out);
             return;
         }
         case TransitionKind::Cube:

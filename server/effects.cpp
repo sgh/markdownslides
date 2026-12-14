@@ -27,7 +27,7 @@ constexpr NamedTransition kTransitions[] = {
     {"random", TransitionKind::Random},
     {"fly", TransitionKind::Fly},             {"zoom", TransitionKind::Zoom},
     {"cube", TransitionKind::Cube},           {"flip", TransitionKind::Flip},
-    {"fall", TransitionKind::Fall},
+    {"fall", TransitionKind::Fall},           {"spin", TransitionKind::Spin},
 };
 
 struct NamedAnimation {
@@ -53,6 +53,7 @@ double default_transition_time(TransitionKind kind, double fallback) {
         case TransitionKind::Explode: return 2.0;
         case TransitionKind::Melt: return 1.6;
         case TransitionKind::Zoom: return 2.0;  // out and back in again: a long way to go
+        case TransitionKind::Spin: return 1.6;  // a whole turn
         default: return fallback;
     }
 }
@@ -70,6 +71,7 @@ double transition_settle(TransitionKind kind) {
         case TransitionKind::Fall: return 0.6;   // the new slide is behind the falling one all along
         case TransitionKind::Fly:
         case TransitionKind::Zoom:
+        case TransitionKind::Spin:
         case TransitionKind::ZoomIn:
         case TransitionKind::ZoomOut: return 0.75;
         default: return 0.8;  // wipes, slides, blinds, iris
@@ -154,7 +156,8 @@ bool is_3d_transition(TransitionKind kind) {
         case TransitionKind::Zoom:
         case TransitionKind::Cube:
         case TransitionKind::Flip:
-        case TransitionKind::Fall: return true;
+        case TransitionKind::Fall:
+        case TransitionKind::Spin: return true;
         default: return false;
     }
 }

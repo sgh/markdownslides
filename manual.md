@@ -131,7 +131,7 @@ header only. Values are case-insensitive.
 | `accent` | a [colour](#colours) or `default` | from theme | both |
 | `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
 | `transition` | a [transition](#3-transitions) name | `none` | both |
-| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2) | both |
+| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2, spin 1.6) | both |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
 | `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
 | `effect` (`effects`) | [shader effects](#7-shader-effects), or `none` | none | both |
@@ -196,6 +196,7 @@ camera between them. Going back flies the same way in reverse.
 | `cube` | the next slide sits on a cube face, and the camera orbits 90° to it |
 | `flip` | the next slide is on the back of this one, and the camera orbits 180° |
 | `fall` | the old slide tips towards the viewer about its bottom edge and fades |
+| `spin` | a corkscrew: the camera makes one whole roll on its way to the new slide, backing off a little as it turns. Takes 1.6 s by default |
 
 With a flat transition (or `none`), the camera cuts to the next slide and the shader blends the two.
 
@@ -217,7 +218,7 @@ eased moves creep through their last part, and a slide being uncovered is plain 
 | Transition | The animation starts after |
 |---|---|
 | `cube`, `flip` | 65 % of the transition time |
-| `fly`, `zoom`, `zoom-in`, `zoom-out` | 75 % |
+| `fly`, `zoom`, `spin`, `zoom-in`, `zoom-out` | 75 % |
 | `dissolve`, `fade`, `fall` | 60 % |
 | `explode`, `melt` | 55 % |
 | `matrix` | 70 % |
@@ -978,7 +979,7 @@ everything runs on from where it rests.
 transitions   none cut wipe-left wipe-right wipe-up wipe-down slide-left slide-right
               slide-up slide-down dissolve fade blinds iris matrix explode explosion melt
               zoom-in zoom-out random
-              3D: fly zoom cube flip fall
+              3D: fly zoom cube flip fall spin
 animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter

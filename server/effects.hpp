@@ -32,6 +32,7 @@ enum class TransitionKind {
     Cube,
     Flip,
     Fall,
+    Spin,
 };
 
 enum class AnimationKind {
