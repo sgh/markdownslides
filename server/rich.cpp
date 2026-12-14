@@ -550,11 +550,35 @@ private:
         if (p >= 1.0) {
             return;
         }
-        for (Span& s : spans) {
-            if (s.count != 0) {
-                s.text = counted_text(s.text, p);
-                counting_ = true;
+        // One {count} may be several spans ({rainbow} gives every character a colour of its own):
+        // its numbers are counted whole, then shared out again character by character.
+        std::size_t i = 0;
+        while (i < spans.size()) {
+            if (spans[i].count == 0) {
+                ++i;
+                continue;
             }
+            std::size_t end = i;
+            std::u32string whole;
+            while (end < spans.size() && spans[end].count == spans[i].count) {
+                whole += spans[end].text;
+                ++end;
+            }
+            const std::u32string counted = counted_text(whole, p);
+            if (counted.size() == whole.size()) {
+                std::size_t at = 0;
+                for (std::size_t k = i; k < end; ++k) {
+                    spans[k].text = counted.substr(at, spans[k].text.size());
+                    at += spans[k].text.size();
+                }
+            } else {
+                spans[i].text = counted;  // not as long: the first span's style for all of it
+                for (std::size_t k = i + 1; k < end; ++k) {
+                    spans[k].text.clear();
+                }
+            }
+            counting_ = true;
+            i = end;
         }
     }
     // Lays out text lines into a piece: centred lines take the full width.

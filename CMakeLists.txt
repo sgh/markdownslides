@@ -369,6 +369,11 @@ add_test(NAME count_up_numbers
          COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/count_up.md)
 set_tests_properties(count_up_numbers PROPERTIES PASS_REGULAR_EXPRESSION "2 133.*2\\.36 → ?2\\.47.*\\+208 k / −149 k.*made 598 tickets"
                      FAIL_REGULAR_EXPRESSION "[{]")
+# Half-way through the count: a number counts as a whole, also when {rainbow} colours every digit
+# on its own.
+add_test(NAME count_up_whole_numbers
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/count_up.md --count 0.8)
+set_tests_properties(count_up_whole_numbers PROPERTIES PASS_REGULAR_EXPRESSION "made 523 tickets.*In colour: 523 tickets")
 # include: on a slide of its own takes in a file's (or a directory's) slides, inside a slide its
 # text; warnings name the file and line they come from; a file including itself is left out.
 add_test(NAME include_slides

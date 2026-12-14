@@ -11,3 +11,5 @@ transition: none
 | Lines | {count}+208 k / −149 k{/} |
 
 We made {count}598{/} tickets.
+
+In colour: {rainbow}{count}598{/}{/} tickets.

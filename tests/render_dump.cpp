@@ -1,7 +1,7 @@
 // render_dump: lays out one slide of a deck, fully built, as the viewer is sent it, and prints its
 // text line by line, its pictures as [image] and [scene], for the tests. Not installed.
 //
-//   render_dump N DECK [--size WxH] [--at SECONDS] [--still] [--text] [--colors]
+//   render_dump N DECK [--size WxH] [--at SECONDS] [--count SECONDS] [--still] [--text] [--colors]
 //
 // --at picks a moment of the slide's scenes and marquees; --still and --text load the deck as the
 // server's options of those names do; --colors puts each text run's colour before it, as {#rrggbb},
@@ -23,7 +23,7 @@
 namespace {
 
 int usage() {
-    std::println(stderr, "usage: render_dump N DECK [--size WxH] [--at SECONDS] [--still] [--text] [--colors]");
+    std::println(stderr, "usage: render_dump N DECK [--size WxH] [--at SECONDS] [--count SECONDS] [--still] [--text] [--colors]");
     return 64;
 }
 
@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
     int width = 1280;
     int height = 800;
     double at = 0.0;
+    double count_at = -1.0;  // --count: {count} spans this long after they appeared (default: done)
     bool still = false;
     bool text = false;
     bool colors = false;
@@ -65,6 +66,10 @@ int main(int argc, char** argv) {
             }
         } else if (a == "--at" && has_value) {
             if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, at)) {
+                return usage();
+            }
+        } else if (a == "--count" && has_value) {
+            if (!mds::parse_number_in(argv[++i], 0.0, 3600.0, count_at)) {
                 return usage();
             }
         } else if (a == "--still") {
@@ -107,11 +112,16 @@ int main(int argc, char** argv) {
         std::println(stderr, "error: {}", error);
         return 1;
     }
+    mds::RichCount count;
+    if (count_at >= 0.0) {
+        count.from_step = 0;
+        count.elapsed = count_at;
+    }
     mds::RichView view;
     view.width = width;
     view.height = height;
     const mds::RichOutput out = mds::render_rich(deck, index, view, deck.slides[static_cast<std::size_t>(index)].steps,
-                                               at, mds::RichAnimation{}, fonts);
+                                               at, mds::RichAnimation{}, fonts, -1.0, count);
 
     std::vector<Item> items;
     for (const mds::proto::DrawOp& op : out.list.ops) {
