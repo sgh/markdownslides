@@ -741,6 +741,10 @@ void GpuSession::run(std::stop_token stop) {
         if (auto_wait >= 0.0) {
             timeout = std::min(timeout, static_cast<int>(std::ceil(auto_wait * 1000.0)));
         }
+        if (ready_ && !left_slides_.empty()) {
+            const double left_wait = std::max(0.0, left_redraw_at_ - presenter_.now());
+            timeout = std::min(timeout, static_cast<int>(std::ceil(left_wait * 1000.0)));
+        }
         const double wake = ready_ ? presenter_.seconds_to_wake() : -1.0;
         if (wake >= 0.0) {
             timeout = std::min(timeout, static_cast<int>(std::ceil(wake * 1000.0)));
@@ -800,6 +804,10 @@ void GpuSession::run(std::stop_token stop) {
             const bool in_overview = stage_.overview();
             stage_.navigate(nav, presenter_.now(), tracks);
             send_stage(tracks);
+            if (nav.from != nav.to && nav.from >= 0 && nav.from < presenter_.slide_count()) {
+                left_slides_.push_back(nav.from);
+                left_redraw_at_ = presenter_.now() + nav.duration + 0.05;
+            }
             proto::TransitionSpec spec;
             if (!nav.cut && !in_overview && nav.duration > 0.0 && flat_kind(nav.kind, spec.kind) && nav.from >= 0 &&
                 nav.from < presenter_.slide_count()) {
@@ -850,6 +858,23 @@ void GpuSession::run(std::stop_token stop) {
                 send_draw(0, out.list);
             }
             send_overlays();
+        }
+        if (!left_slides_.empty() && presenter_.now() >= left_redraw_at_) {
+            const Deck& deck = presenter_.deck();
+            for (std::size_t k = 0; k < left_slides_.size(); ++k) {
+                const int i = left_slides_[k];
+                bool seen = false;  // left more than once: once is enough
+                for (std::size_t m = 0; m < k; ++m) {
+                    seen = seen || left_slides_[m] == i;
+                }
+                if (seen || i == presenter_.index() || i == morph_layer_ || i >= presenter_.slide_count()) {
+                    continue;
+                }
+                sync_fonts();
+                send_slide(i, render_rich(deck, i, rich_view(), deck.slides[static_cast<std::size_t>(i)].steps, 0.0,
+                                          RichAnimation{}, *fonts_));
+            }
+            left_slides_.clear();
         }
         int tuned = -1;
         if (presenter_.take_params_changed(tuned)) {

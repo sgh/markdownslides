@@ -79,7 +79,12 @@ private:
     bool ready_ = false;  // Hello received
     bool needs_rebuild_ = true;
     std::vector<bool> layer_sent_;
-    int morph_layer_ = -1;  // a slide showing the current slide's morph content (see the frame loop)
+    int morph_layer_ = -1;
+    // Slides just left, to be drawn fully built again (as the overview and the stage show slides
+    // the viewer is not on) once the transition away from them is over: going back hides a slide's
+    // build steps one by one before it is left.
+    std::vector<int> left_slides_;
+    double left_redraw_at_ = 0.0;  // a slide showing the current slide's morph content (see the frame loop)
     std::unique_ptr<FontSet> fonts_;
     std::string font_families_;  // "sans|mono" the fonts were loaded for
     int fonts_sent_ = 0;
