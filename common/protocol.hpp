@@ -56,7 +56,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 21;
+inline constexpr std::uint16_t kVersion = 22;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -368,6 +368,8 @@ struct TransitionSpec {
     // Play backwards: show the transition from `to` into `from` with its progress running from 1
     // down to 0 (going back undoes the transition that brought `from` on screen).
     bool reverse = false;
+    // How much of it has already run (0..1): a transition turned round half-way starts there.
+    float at = 0.0f;
 };
 std::string transition(const TransitionSpec& spec);
 bool parse_transition(std::string_view payload, TransitionSpec& spec);

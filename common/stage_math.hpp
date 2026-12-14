@@ -216,6 +216,7 @@ public:
         }
         return active != nullptr ? evaluate_motion(*active, now) : rest_;
     }
+    [[nodiscard]] const std::vector<Motion>& motions() const { return motions_; }
     // True while a motion is running or still waiting to start.
     [[nodiscard]] bool busy(double now) const {
         for (const Motion& m : motions_) {

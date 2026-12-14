@@ -100,6 +100,37 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
     AnimationKind anim = AnimationKind::None;
     animation_from_name(target.settings.animation, anim);
 
+    // Back to the slide a running transition is leaving: it turns round, from where it is.
+    if (index != index_ && !instant && t < transition_end_ && !navigation_.cut && navigation_.duration > 0.0 &&
+        navigation_.to == index_ && navigation_.from == index) {
+        const double D = navigation_.duration;
+        const double done = std::clamp((t - transition_start_) / D, 0.0, 1.0);
+        navigation_.from = index_;
+        navigation_.to = index;
+        navigation_.backward = !navigation_.backward;
+        navigation_.reverse = !navigation_.reverse;
+        navigation_.retrace = true;
+        navigation_.at = 1.0 - done;
+        navigated_ = true;
+        transition_start_ = t - navigation_.at * D;
+        transition_end_ = t + done * D;
+        index_ = index;
+        step_ = step;
+        slide_start_ = t;
+        pause_time_ = t;
+        pause_slide_t_ = 0.0;
+        ++scene_epoch_;
+        scene_start_ = t;
+        grow_end_ = 0.0;
+        revealed_ = false;
+        scene_entry_time_ = 0.0;
+        animation_active_ = false;  // it is shown as it was: no text animation
+        count_from_step_ = 1 << 30;
+        auto_on_ = !navigation_.backward && target.settings.auto_step > 0.0;
+        step_shown_at_ = transition_end_;
+        dirty_ = true;
+        return;
+    }
     if (index != index_) {
         // Navigating while a transition is still running means the viewer is flipping through
         // quickly: cut straight to the target slide instead of starting another transition.
@@ -125,6 +156,9 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
             by.transition_time_set ? by.transition_time : default_transition_time(kind, by.transition_time);
         const bool animate = !instant && !interrupting && kind != TransitionKind::None && duration > 0.0;
         transition_end_ = animate ? t + duration : 0.0;
+        transition_start_ = t;
+        navigation_.retrace = false;
+        navigation_.at = 0.0;
 
         navigation_.from = index_;
         navigation_.to = index;

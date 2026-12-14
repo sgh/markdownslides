@@ -800,6 +800,7 @@ void GpuSession::run(std::stop_token stop) {
                 spec.to = static_cast<std::uint16_t>(nav.to);
                 spec.duration = static_cast<float>(nav.duration);
                 spec.reverse = nav.reverse;
+                spec.at = static_cast<float>(nav.retrace ? nav.at : 0.0);
                 // The same seed as the forward transition it undoes (dissolve patterns match).
                 spec.seed = nav.reverse ? static_cast<std::uint32_t>(nav.from * 7919 + nav.to)
                                         : static_cast<std::uint32_t>(nav.to * 7919 + nav.from);

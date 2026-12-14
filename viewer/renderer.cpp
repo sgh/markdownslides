@@ -364,7 +364,10 @@ void Renderer::invalidate_layers() {
 }
 
 void Renderer::start_transition(const mds::proto::TransitionSpec& spec, double now) {
-    transitions_[spec.to] = Transition{spec, now};
+    // Turned round half-way: it runs on from where it is, and the one it turns round is over.
+    const double at = std::clamp(static_cast<double>(spec.at), 0.0, 1.0);
+    transitions_.erase(spec.from);
+    transitions_[spec.to] = Transition{spec, now - at * std::max(0.01f, spec.duration)};
 }
 
 void Renderer::ensure_spare(Layer& layer) {

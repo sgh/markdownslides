@@ -24,6 +24,10 @@ struct Navigation {
     bool reverse = false;
     bool cut = false;  // the viewer interrupted a running transition: jump without animating
     double duration = 0.0;
+    // Back to where a running transition came from: it turns round and runs back from where it
+    // is, `at` (0..1) of `duration` of the way through already, instead of starting over.
+    bool retrace = false;
+    double at = 0.0;
 };
 
 // One viewer's presentation state: navigation, build steps, transitions, content animations and
@@ -129,6 +133,7 @@ private:
     double slide_start_ = 0.0;
 
     double transition_end_ = 0.0;  // end of the current transition
+    double transition_start_ = 0.0;  // when it would have started, run from its beginning
     std::uint32_t seed_ = 0;
 
     bool animation_active_ = false;

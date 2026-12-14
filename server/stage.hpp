@@ -62,6 +62,10 @@ private:
     // select(), with the slides taking `move_time` seconds to get to their overview places.
     void select_slide(int index, double delay, double move_time, double now, std::vector<proto::TrackUpdate>& out);
     void transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out);
+    // Turns the running transition round: every object it moves goes back the way it came, from
+    // where it is now, and ends where it was when the transition began.
+    void retrace(double now, std::vector<proto::TrackUpdate>& out);
+    void retrace_track(std::uint16_t id, Track& track, double now, std::vector<proto::TrackUpdate>& out);
 
     StageGeometry geo_;
     std::vector<Pose> poses_;
@@ -72,6 +76,7 @@ private:
     std::vector<Track> layers_;
     std::vector<bool> displaced_;  // layer temporarily away from its world pose
     Track camera_;
+    double moved_at_ = 0.0;  // when the last transition (or its turning round) began
     bool overview_ = false;
     int selected_ = 0;
     bool in_a_row_ = false;  // every slide centre on one straight line (see overview_view)

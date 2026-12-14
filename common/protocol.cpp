@@ -625,6 +625,7 @@ void transition_fields(IO& io, T& spec) {
     io.vf(spec.duration);
     io.v32(spec.seed);
     io.v8(spec.reverse);
+    io.vf(spec.at);
 }
 
 std::string transition(const TransitionSpec& spec) {

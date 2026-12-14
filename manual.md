@@ -200,7 +200,8 @@ camera between them. Going back flies the same way in reverse.
 With a flat transition (or `none`), the camera cuts to the next slide and the shader blends the two.
 
 **Timing.** Text animations play once the transition has finished. Navigation never waits: a
-key press during a transition cuts straight to the target slide.
+key press during a transition cuts straight to the target slide. Going back to the slide a
+transition is leaving is the exception: the transition turns round and runs back from where it is.
 
 ---
 
