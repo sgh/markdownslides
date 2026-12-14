@@ -565,23 +565,31 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
             return;
         }
         case TransitionKind::Zoom: {
-            // Straight back, far enough to see both slides and what lies around them; a beat up
-            // there; then straight down into B. (Fly arcs across instead.)
-            Vec3 back = rotate(cam_from.rotation, kFront) + rotate(cam_to.rotation, kFront);
-            if (length(back) < 0.2) {
-                back = rotate(cam_from.rotation, kFront);
-            }
+            // Back, far enough to see both slides and what lies around them, and down into B, in
+            // one sweep: the view shrinks and grows at an even rate (the camera's distance goes
+            // exponentially), slowing to a standstill only at A and B, and only turning at the top.
+            // Sent as short straight steps that join up (the viewer has no such path).
             const double separation = length(slide_b.position - slide_a.position);
             const double reach = std::max(2.4, 1.4 * (separation + geo_.slide_w) / geo_.slide_w);
-            Pose high = cam_from;
-            high.position = lerp(slide_a.position, slide_b.position, 0.5) + normalized(back) * (geo_.distance * reach);
-            high.rotation = slerp(cam_from.rotation, cam_to.rotation, 0.5);
-            // Close to a slide the same move looks far faster than up high: it leaves A slowly
-            // and settles slowly onto B, and keeps its speed for the way up there.
-            Motion out_of = linear(cam_from, high, t * 0.46, MotionEase::In);
-            Motion into = linear(high, cam_to, t * 0.46, MotionEase::Out);
-            into.start = t * 0.54;
-            emit(proto::kCameraTrack, camera_, {out_of, into}, now, out);
+            const double k = std::log(reach);
+            const int n = 60;
+            std::vector<Motion> sweep;
+            Pose prev = cam_from;
+            for (int i = 1; i <= n; ++i) {
+                const double u = apply_ease(MotionEase::Smooth, static_cast<double>(i) / n);
+                Pose p = cam_from;
+                p.rotation = slerp(slide_a.rotation, slide_b.rotation, u);
+                const double d = geo_.distance * std::exp(k * std::sin(kPi * u));
+                p.position = lerp(slide_a.position, slide_b.position, u) + rotate(p.rotation, kFront * d);
+                if (i == n) {
+                    p = cam_to;
+                }
+                Motion m = linear(prev, p, t / n, MotionEase::Linear);
+                m.start = t * (i - 1) / n;
+                sweep.push_back(m);
+                prev = p;
+            }
+            emit(proto::kCameraTrack, camera_, sweep, now, out);
             return;
         }
         case TransitionKind::Cube:
