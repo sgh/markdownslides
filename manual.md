@@ -921,7 +921,8 @@ follows it along the row, so the slides stay large enough to read.
 **`--text`** shows only the text, tables and colours of a deck: every slide renders as usual, as
 with `--still`, but pictures, frame animations, scenes, background effects and shader effects
 (effect sections and pulses included) are left out; the theme's colours stay. Headings, lists, tables, code, quotes, boxes
-and ASCII art stay as they are. It combines with `--local` and `--export`.
+and ASCII art stay as they are. Every slide is shown whole, its build steps all revealed: → and
+← move slide by slide, as PgDn and PgUp do. It combines with `--local` and `--export`.
 
 **`--still`** takes every motion out of a deck. Slides cut, with no transitions and no text
 animations; backgrounds, effects, pulses, scenes, frame animations and marquees stand still;

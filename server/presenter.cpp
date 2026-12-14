@@ -49,6 +49,9 @@ void Presenter::start(double delay) {
         animation_start_ = slide_start_ + delay;
         auto_on_ = deck_->slides.front().settings.auto_step > 0.0;
         step_shown_at_ = slide_start_ + delay;
+        if (deck_->text) {
+            step_ = deck_->slides.front().steps;  // --text: every slide shown whole
+        }
     }
     dirty_ = true;
 }
@@ -64,6 +67,9 @@ bool Presenter::refresh_deck() {
     generation_ = gen;
     index_ = std::clamp(index_, 0, std::max(0, slide_count() - 1));
     step_ = slide_count() > 0 ? std::clamp(step_, 0, deck_->slides[static_cast<std::size_t>(index_)].steps) : 0;
+    if (deck_->text && slide_count() > 0) {
+        step_ = deck_->slides[static_cast<std::size_t>(index_)].steps;  // --text: every slide shown whole
+    }
     transition_end_ = 0.0;
     animation_active_ = false;
     // An edited auto-step takes effect at once, counting from now.
@@ -84,6 +90,9 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
     index = std::clamp(index, 0, slide_count() - 1);
     const Slide& target = deck_->slides[static_cast<std::size_t>(index)];
     step = std::clamp(step, 0, target.steps);
+    if (deck_->text) {
+        step = target.steps;  // --text: every slide shown whole, its build steps all revealed
+    }
     const double t = now();
     AnimationKind anim = AnimationKind::None;
     animation_from_name(target.settings.animation, anim);
@@ -192,6 +201,10 @@ void Presenter::next() {
     if (slide_count() == 0) {
         return;
     }
+    if (deck_->text) {
+        next_page();  // --text: slide by slide, each one whole, as with PgDn
+        return;
+    }
     const Slide& slide = deck_->slides[static_cast<std::size_t>(index_)];
     // On an auto-stepping slide, every step that is still to come shows at once, as it ends up (a
     // text animation would only play them one after another): the presenter wants to get on, not
@@ -230,6 +243,10 @@ void Presenter::finish_reveal() {
 }
 
 void Presenter::prev() {
+    if (slide_count() > 0 && deck_->text) {
+        prev_page();  // --text: slide by slide, each one whole, as with PgUp
+        return;
+    }
     if (step_ > 0) {
         go_to(index_, step_ - 1, true);
     } else if (index_ > 0) {
