@@ -225,6 +225,21 @@ void StageDirector::emit(std::uint16_t id, Track& track, std::vector<Motion> mot
         m.start += now;
     }
     track.set(motions, now);
+    if (recording_) {
+        PlannedTrack p;
+        p.id = id;
+        p.plan = track;
+        bool replaced = false;
+        for (PlannedTrack& q : plan_) {
+            if (q.id == id) {
+                q = p;
+                replaced = true;
+            }
+        }
+        if (!replaced) {
+            plan_.push_back(p);
+        }
+    }
     out.push_back(std::move(update));
 }
 
@@ -235,6 +250,7 @@ void StageDirector::reset(const Deck& deck, const proto::ViewSize& view, int cur
     layers_.assign(poses_.size(), Track{});
     displaced_.assign(poses_.size(), false);
     overview_ = false;
+    planned_ = false;
     // The overview keeps the slides where they are only if the deck places every one of them.
     grid_ = false;
     for (const Slide& slide : deck.slides) {
@@ -281,6 +297,7 @@ void StageDirector::set_overview(bool on, int current, double now, std::vector<p
         return;
     }
     overview_ = on;
+    planned_ = false;  // a transition it interrupts is not turned round any more
     const Pose from = camera_.at(now);
     Pose to;
     if (on) {
@@ -453,6 +470,7 @@ void StageDirector::navigate(const Navigation& nav, double now, std::vector<prot
     if (overview_) {
         // Leaving the overview: fly from wherever the camera is straight to the chosen slide.
         overview_ = false;
+        planned_ = false;
         release_layers(now, out);
         emit(proto::kCameraTrack, camera_, {linear(camera_.at(now), target, kOverviewTime, MotionEase::Smooth)}, now, out);
         return;
@@ -461,107 +479,74 @@ void StageDirector::navigate(const Navigation& nav, double now, std::vector<prot
         retrace(now, out);
         return;
     }
-    moved_at_ = now;
+    planned_ = false;
     settle_layers(0.0, now, out);
     if (nav.cut || !is_3d_transition(nav.kind) || nav.from < 0 || nav.from >= slide_count()) {
         // Flat transitions are drawn into the slide's own cells; the camera just cuts.
         emit(proto::kCameraTrack, camera_, {instant(target, 0.0)}, now, out);
         return;
     }
+    plan_.clear();
+    recording_ = true;
     transition_3d(nav, now, out);
+    recording_ = false;
+    planned_ = !plan_.empty();
+    plan_start_ = now;
+    plan_length_ = nav.duration;
+    plan_at_ = 0.0;
+    plan_turned_ = now;
+    plan_forward_ = true;
 }
 
 namespace {
 
-// A motion run backwards in time, mirrored about `pivot`: what it showed at pivot + d it shows
-// at pivot - d.
-Motion reversed_motion(const Motion& m, double pivot) {
-    Motion r = m;
-    r.start = 2.0 * pivot - (m.start + m.duration);
-    r.from = evaluate_motion(m, m.start + m.duration);
-    r.to = m.from;
-    if (m.ease == MotionEase::In) {
-        r.ease = MotionEase::Out;
-    } else if (m.ease == MotionEase::Out) {
-        r.ease = MotionEase::In;
-    }
-    if (m.path == PathKind::Orbit) {
-        r.angle = -m.angle;  // round the same pivot, back from where it ended
-    }
-    return r;
+bool same_pose(const Pose& a, const Pose& b) {
+    const double e = 1e-9;
+    return length(a.position - b.position) < e && std::abs(a.rotation.w - b.rotation.w) < e &&
+           std::abs(a.rotation.x - b.rotation.x) < e && std::abs(a.rotation.y - b.rotation.y) < e &&
+           std::abs(a.rotation.z - b.rotation.z) < e && std::abs(a.width - b.width) < e &&
+           std::abs(a.height - b.height) < e && std::abs(a.opacity - b.opacity) < e;
 }
 
 }  // namespace
 
 void StageDirector::retrace(double now, std::vector<proto::TrackUpdate>& out) {
-    retrace_track(proto::kCameraTrack, camera_, now, out);
-    for (std::size_t i = 0; i < layers_.size(); ++i) {
-        retrace_track(static_cast<std::uint16_t>(i), layers_[i], now, out);
-    }
-    // Its turning round can be turned round again: it began, as far as the motions go, now.
-    moved_at_ = now;
-}
-
-// The track's motions since the transition began (moved_at_), played backwards from `now`: what
-// it showed `d` seconds ago it shows `d` seconds from now, and in the end what it showed before
-// the transition began.
-void StageDirector::retrace_track(std::uint16_t id, Track& track, double now, std::vector<proto::TrackUpdate>& out) {
-    const double t0 = moved_at_;
-    const std::vector<Motion>& ms = track.motions();
-    // Moved by the transition: a motion that began with it, or one it queued for later.
-    bool touched = false;
-    for (const Motion& m : ms) {
-        touched = touched || m.start >= t0 - 1e-9;
-    }
-    if (!touched) {
+    if (!planned_ || plan_length_ <= 0.0) {
         return;
     }
-    if (now <= t0 + 1e-9) {
-        // Turned round the moment it began (keys pressed together): nothing to play back.
-        emit(id, track, {instant(track.at(t0 - 1e-6), 0.0)}, now, out);
-        return;
+    const double L = plan_length_;
+    const double f = std::clamp(plan_at_ + (plan_forward_ ? 1.0 : -1.0) * (now - plan_turned_), 0.0, L);
+    plan_forward_ = !plan_forward_;
+    plan_at_ = f;
+    plan_turned_ = now;
+    const double target = plan_forward_ ? L : 0.0;
+    const double remaining = std::abs(target - f);
+    // The plan is walked in small straight steps, at the speed it was planned at: its own paths
+    // and easing, whichever way round, and as often as it is turned.
+    const int steps = remaining > 0.0 ? std::max(1, static_cast<int>(std::ceil(48.0 * remaining / L))) : 0;
+    const double dt = steps > 0 ? remaining / steps : 0.0;
+    const double inside = 1e-6;  // just short of the ends: objects jump there (see transition_3d)
+    for (const PlannedTrack& p : plan_) {
+        std::vector<Motion> motions;
+        Pose prev = p.plan.at(plan_start_ + std::clamp(f, inside, L - inside));
+        motions.push_back(instant(prev, 0.0));
+        for (int k = 1; k <= steps; ++k) {
+            double x = f + (target - f) * static_cast<double>(k) / steps;
+            x = std::clamp(x, inside, L - inside);
+            const Pose next = p.plan.at(plan_start_ + x);
+            if (!same_pose(prev, next)) {
+                Motion m = linear(prev, next, dt, MotionEase::Linear);
+                m.start = dt * (k - 1);
+                motions.push_back(m);
+            }
+            prev = next;
+        }
+        // Where the transition leaves it, or where it was before the transition.
+        const Pose end = plan_forward_ ? p.plan.at(plan_start_ + L + inside) : p.plan.at(plan_start_ - inside);
+        motions.push_back(instant(end, remaining));
+        Track& track = p.id == proto::kCameraTrack ? camera_ : layers_[p.id];
+        emit(p.id, track, motions, now, out);
     }
-    // The motions in the order they take over (Track::at: the latest started one is in effect).
-    std::vector<Motion> sorted;
-    for (const Motion& m : ms) {
-        if (m.start <= now) {
-            sorted.push_back(m);
-        }
-    }
-    for (std::size_t i = 1; i < sorted.size(); ++i) {
-        for (std::size_t j = i; j > 0 && sorted[j].start < sorted[j - 1].start; --j) {
-            std::swap(sorted[j], sorted[j - 1]);
-        }
-    }
-    std::vector<Motion> back;
-    // Later motions first: they are the first to be undone.
-    for (std::size_t k = sorted.size(); k > 0; --k) {
-        const Motion& m = sorted[k - 1];
-        const double next = k < sorted.size() ? sorted[k].start : now;  // until the next takes over
-        const double a = std::max(m.start, t0);
-        const double b = std::min(next, now);
-        if (b <= a) {
-            continue;
-        }
-        Motion r = reversed_motion(m, now);
-        const double from_y = 2.0 * now - b;  // when this stretch begins, going back
-        const double to_y = 2.0 * now - a;
-        if (r.start >= to_y) {
-            // It had finished before the stretch began: the stretch is its end pose, held.
-            back.push_back(instant(evaluate_motion(m, b), from_y - now));
-            continue;
-        }
-        if (r.start > from_y) {
-            back.push_back(instant(evaluate_motion(m, b), from_y - now));  // held, then undone
-        } else if (b < now) {
-            r.start = from_y;  // overlapped by the next one: undone from where that took over
-        }
-        r.start -= now;
-        back.push_back(r);
-    }
-    // In the end, where it was when the transition began.
-    back.push_back(instant(track.at(t0 - 1e-6), now - t0));
-    emit(id, track, back, now, out);
 }
 
 void StageDirector::transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out) {

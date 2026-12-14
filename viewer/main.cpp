@@ -50,6 +50,7 @@ struct Options {
     double shot_after = 1.0;
     double keys_delay = 0.5;  // seconds after start before --keys are sent
     std::string then_keys;    // --then: more keys, sent keys_delay seconds after --keys (testing)
+    double key_gap = 0.0;     // --key-gap: the --then keys one at a time, this far apart (testing)
     int resize_w = 0;         // --resize: resize the window to this when the keys are sent (testing)
     int resize_h = 0;
     bool stats = false;  // print frame rate and frame times once a second (turns vsync off)
@@ -130,6 +131,7 @@ void print_usage() {
         "      --keys KEYS        send these keys after the first slide arrives; \\n = Enter (testing)\n"
         "      --keys-delay S     wait S seconds before sending --keys (default 0.5; testing)\n"
         "      --then KEYS        send these keys --keys-delay seconds after --keys (testing)\n"
+        "      --key-gap S        send the --then keys one at a time, S seconds apart (testing)\n"
         "      --resize WxH       resize the window when the keys are sent (testing)\n"
         "      --screenshot FILE  save a PPM screenshot and exit (testing)\n"
         "      --after SECONDS    when to take the screenshot, after --keys were sent (default 1)\n"
@@ -179,6 +181,8 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.keys = argv[++i];
         } else if (a == "--then" && has_value) {
             o.then_keys = argv[++i];
+        } else if (a == "--key-gap" && has_value) {
+            o.key_gap = std::atof(argv[++i]);
         } else if (a == "--screenshot" && has_value) {
             o.screenshot = argv[++i];
         } else if (a == "--export" && has_value) {
@@ -808,6 +812,7 @@ int run(App& app) {
 
     double keys_sent_at = -1.0;
     double then_sent_at = -1.0;
+    std::size_t then_count = 0;  // --key-gap: --then keys sent so far
     const bool exporting = !o.export_dir.empty();
     app.exporting = exporting;
     int export_index = -1;  // the slide being exported; -1: not started
@@ -889,9 +894,18 @@ int run(App& app) {
             send_keys(app, o.keys);
             keys_sent_at = t;
         }
-        if (!o.then_keys.empty() && keys_sent_at >= 0.0 && then_sent_at < 0.0 && t > keys_sent_at + o.keys_delay) {
-            send_keys(app, o.then_keys);
-            then_sent_at = t;
+        if (!o.then_keys.empty() && keys_sent_at >= 0.0 && then_sent_at < 0.0 &&
+            t > keys_sent_at + o.keys_delay + o.key_gap * static_cast<double>(then_count)) {
+            if (o.key_gap > 0.0) {
+                send_keys(app, o.then_keys.substr(then_count, 1));  // like a person pressing them
+                ++then_count;
+            }
+            if (o.key_gap <= 0.0) {
+                send_keys(app, o.then_keys);
+            }
+            if (o.key_gap <= 0.0 || then_count >= o.then_keys.size()) {
+                then_sent_at = t;
+            }
         }
 
         bool moving = false;

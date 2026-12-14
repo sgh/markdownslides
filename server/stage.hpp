@@ -62,10 +62,10 @@ private:
     // select(), with the slides taking `move_time` seconds to get to their overview places.
     void select_slide(int index, double delay, double move_time, double now, std::vector<proto::TrackUpdate>& out);
     void transition_3d(const Navigation& nav, double now, std::vector<proto::TrackUpdate>& out);
-    // Turns the running transition round: every object it moves goes back the way it came, from
-    // where it is now, and ends where it was when the transition began.
+    // Turns the running 3D transition round: every object it moves heads back the way it came
+    // from where it is now, to where it was when the transition began; or, turned round again,
+    // on to where the transition ends.
     void retrace(double now, std::vector<proto::TrackUpdate>& out);
-    void retrace_track(std::uint16_t id, Track& track, double now, std::vector<proto::TrackUpdate>& out);
 
     StageGeometry geo_;
     std::vector<Pose> poses_;
@@ -76,7 +76,20 @@ private:
     std::vector<Track> layers_;
     std::vector<bool> displaced_;  // layer temporarily away from its world pose
     Track camera_;
-    double moved_at_ = 0.0;  // when the last transition (or its turning round) began
+    // The running 3D transition, as planned (so it can be turned round, as often as wanted):
+    // each object it moves, with its motions as they were sent, from where it was before.
+    struct PlannedTrack {
+        std::uint16_t id = 0;
+        Track plan;
+    };
+    std::vector<PlannedTrack> plan_;
+    bool planned_ = false;
+    bool recording_ = false;  // emit() adds to plan_
+    double plan_start_ = 0.0;
+    double plan_length_ = 0.0;
+    double plan_at_ = 0.0;      // how far into the plan it was at the last turn (seconds)
+    double plan_turned_ = 0.0;  // when that was
+    bool plan_forward_ = true;  // heading for the plan's end
     bool overview_ = false;
     int selected_ = 0;
     bool in_a_row_ = false;  // every slide centre on one straight line (see overview_view)
