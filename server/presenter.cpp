@@ -111,9 +111,17 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         navigation_.reverse = !navigation_.reverse;
         navigation_.retrace = true;
         navigation_.at = 1.0 - done;
+        if (navigated_) {
+            // The move it turns round was never handed on (both keys came at once): it is simply
+            // called off, and the front end stays where it was.
+            navigation_.retrace = false;
+            navigation_.cut = true;
+            navigation_.duration = 0.0;
+            navigation_.at = 0.0;
+        }
         navigated_ = true;
         transition_start_ = t - navigation_.at * D;
-        transition_end_ = t + done * D;
+        transition_end_ = navigation_.cut ? 0.0 : t + done * D;
         index_ = index;
         step_ = step;
         slide_start_ = t;

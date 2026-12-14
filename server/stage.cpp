@@ -508,11 +508,17 @@ void StageDirector::retrace(double now, std::vector<proto::TrackUpdate>& out) {
 void StageDirector::retrace_track(std::uint16_t id, Track& track, double now, std::vector<proto::TrackUpdate>& out) {
     const double t0 = moved_at_;
     const std::vector<Motion>& ms = track.motions();
+    // Moved by the transition: a motion that began with it, or one it queued for later.
     bool touched = false;
     for (const Motion& m : ms) {
-        touched = touched || (m.start >= t0 - 1e-9 && m.start <= now);
+        touched = touched || m.start >= t0 - 1e-9;
     }
-    if (!touched || now <= t0) {
+    if (!touched) {
+        return;
+    }
+    if (now <= t0 + 1e-9) {
+        // Turned round the moment it began (keys pressed together): nothing to play back.
+        emit(id, track, {instant(track.at(t0 - 1e-6), 0.0)}, now, out);
         return;
     }
     // The motions in the order they take over (Track::at: the latest started one is in effect).
