@@ -123,6 +123,7 @@ public:
     void destroy_texture(TextureId texture) override;
     void generate_mipmaps(TextureId texture) override;
     void copy_texture(TextureId from, TextureId to, int w, int h) override;
+    void copy_texture_rect(TextureId from, TextureId to, int x, int y, int w, int h) override;
     void set_target(TextureId target, int w, int h) override;
     void clear(float r, float g, float b, float a) override;
     void draw_ops(const OpsPass& pass) override;
@@ -334,8 +335,10 @@ TextureId GlDevice::create_texture(int w, int h, Sampling sampling, const std::u
     glGenTextures(1, &t.tex);
     glBindTexture(GL_TEXTURE_2D, t.tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-    const bool mipmapped = sampling != Sampling::Linear;
+    const bool half_float = sampling == Sampling::LinearFloat;
+    glTexImage2D(GL_TEXTURE_2D, 0, half_float ? GL_RGBA16F : GL_RGBA8, w, h, 0, GL_RGBA,
+                 half_float ? GL_FLOAT : GL_UNSIGNED_BYTE, half_float ? nullptr : rgba);
+    const bool mipmapped = sampling != Sampling::Linear && !half_float;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -391,6 +394,13 @@ void GlDevice::copy_texture(TextureId from, TextureId to, int w, int h) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(from));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(to));
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
+}
+
+void GlDevice::copy_texture_rect(TextureId from, TextureId to, int x, int y, int w, int h) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(from));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(to));
+    glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
@@ -489,8 +499,12 @@ void GlDevice::compose(const ComposePass& pass) {
     block.bg_t = pass.bg_t;
     block.cloud_t = pass.cloud_t;
     block.fx_t = pass.fx_t;
-    block.size[0] = static_cast<float>(target_w_);
-    block.size[1] = static_cast<float>(target_h_);
+    const int full_w = pass.full_w > 0 ? pass.full_w : target_w_;
+    const int full_h = pass.full_h > 0 ? pass.full_h : target_h_;
+    block.size[0] = static_cast<float>(full_w);
+    block.size[1] = static_cast<float>(full_h);
+    block.glow_mode = pass.glow_mode;
+    block.frag_scale = pass.frag_scale;
     block.ripple_t = pass.ripple_t;
     block.shine_t = pass.shine_t;
     block.glitch_t = pass.glitch_t;
@@ -504,7 +518,7 @@ void GlDevice::compose(const ComposePass& pass) {
     block.fx_intensity = pass.fx_intensity;
     block.under_mode = pass.under != 0 ? 1 : 0;
     // The content texture's smallest mip level.
-    block.top_level = std::floor(std::log2(static_cast<float>(std::max(target_w_, target_h_))));
+    block.top_level = std::floor(std::log2(static_cast<float>(std::max(full_w, full_h))));
     block.res = pass.res;
     block.crawl_horizon = pass.crawl_horizon;
     static_assert(std::tuple_size_v<mds::EffectParams> <= 54);
@@ -515,10 +529,20 @@ void GlDevice::compose(const ComposePass& pass) {
     if (pass.under != 0) {
         bind_texture(1, pass.under);
     }
+    if (pass.glow_mode == 2 && pass.glow != 0) {
+        bind_texture(2, pass.glow);
+    }
     bind_texture(0, pass.content);
+    if (pass.scissor[2] > 0) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(pass.scissor[0], pass.scissor[1], pass.scissor[2], pass.scissor[3]);
+    }
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);
+    if (pass.scissor[2] > 0) {
+        glDisable(GL_SCISSOR_TEST);
+    }
 }
 
 void GlDevice::draw_sky(const SkyPass& pass) {

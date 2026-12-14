@@ -1,6 +1,7 @@
-// glow: blurred content added as light, gently breathing. Lights the background `col`.
-vec3 glow_effect(vec3 col, vec2 uv, float t, float plane_lod) {
-    float I = u_fx_intensity;
+// The glow's light at uv, before its strength and breathing: it only changes with the content (and
+// glow.radius), so it is worked out once into a texture of its own while the content stands still
+// (u_glow_mode 1) and read from there (2).
+vec4 glow_light(vec2 uv, float plane_lod) {
     float lr = log2(u_p[5]) + plane_lod + size_lod();
     // Mostly the wide levels: a halo around text, not a fog in the gaps between letters.
     vec4 near = steady_blurred(uv, 2.5 + lr);
@@ -10,6 +11,13 @@ vec3 glow_effect(vec3 col, vec2 uv, float t, float plane_lod) {
     // line's letters close together: the near level) and a block of lines gets a halo at its
     // edges instead of a fog over it (many lines close together: the wide level).
     g /= 1.0 + 2.0 * near.a + 3.0 * wide.a;
+    return g;
+}
+
+// glow: blurred content added as light, gently breathing. Lights the background `col`.
+vec3 glow_effect(vec3 col, vec2 uv, float t, float plane_lod) {
+    float I = u_fx_intensity;
+    vec4 g = u_glow_mode == 2 ? texture(u_glow, uv) : glow_light(uv, plane_lod);
     // Gently breathing, except on a crawl: its text is moving already, and a glow that swells
     // on top of that looks like flicker.
     float pulse = u_crawl_horizon >= 0.0 ? 0.0 : 0.15 * u_p[6];

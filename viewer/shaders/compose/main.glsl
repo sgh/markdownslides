@@ -1,10 +1,18 @@
 // The content over its background, with the slide's effects (effects/*.glsl) in their order.
 void main() {
-    vec2 fc = gl_FragCoord.xy;
+    vec2 fc = gl_FragCoord.xy * u_frag_scale;
     vec2 uv = fc / u_size;
     vec2 px = 1.0 / u_size;
     float t = u_fx_t;
     float aspect = u_size.x / u_size.y;
+    if (u_glow_mode == 1) {
+        float plane = 1.0;
+        if (u_crawl_horizon >= 0.0) {
+            plane = clamp(((1.0 - uv.y) - u_crawl_horizon) / (1.0 - u_crawl_horizon), 0.05, 2.0);
+        }
+        o_color = glow_light(uv, log2(plane));
+        return;
+    }
 
     // Distortions move where the content is sampled.
     vec2 cuv = uv;

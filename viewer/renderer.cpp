@@ -231,7 +231,8 @@ void Renderer::release() {
 }
 
 void Renderer::destroy_layer(Layer& layer) {
-    const TextureId textures[] = {layer.color_tex, layer.content_tex, layer.snap_tex, layer.spare_tex};
+    const TextureId textures[] = {layer.color_tex, layer.content_tex, layer.snap_tex, layer.spare_tex,
+                                  layer.chrome_tex, layer.glow_tex, layer.section_glow_tex};
     for (TextureId t : textures) {
         if (t != 0) {
             gpu_->destroy_texture(t);
@@ -243,6 +244,11 @@ void Renderer::destroy_layer(Layer& layer) {
     layer.snap_h = 0;
     layer.fade_start = -1.0;
     layer.content_tex = 0;
+    layer.chrome_tex = 0;
+    layer.glow_tex = 0;
+    layer.section_glow_tex = 0;
+    layer.content_valid = false;
+    layer.glow_valid = false;
     layer.color_tex = 0;
     layer.tex_w = 0;
     layer.tex_h = 0;
@@ -309,7 +315,7 @@ void Renderer::snapshot(Layer& layer) {
     // The old picture: the slide image with its footer on top, as the quad shader shows it.
     gpu_->copy_texture(layer.color_tex, layer.snap_tex, w, h);
     gpu_->set_target(layer.snap_tex, w, h);
-    gpu_->blit(layer.content_tex, 0, 0, w, h);
+    gpu_->blit(layer.chrome_tex, 0, 0, w, h);
 }
 
 // Content effects whose look changes over time (glass and shadow only follow the background).
@@ -602,6 +608,88 @@ bool Renderer::animated(const Layer& layer) const {
            scenes_moving(layer);
 }
 
+bool Renderer::content_moving(const Layer& layer) const {
+    return layer.anim_running || layer.pulsing || layer.crawling || layer.scrolling || scenes_moving(layer);
+}
+
+bool Renderer::section_area(const Layer& layer, std::size_t group, int w, int h, int area[4]) const {
+    const mds::proto::DrawList& list = layer.list;
+    if (group == 0 || group > list.fx_groups.size() || list.width <= 0.0f || list.height <= 0.0f) {
+        return false;
+    }
+    const mds::proto::FxGroup& fg = list.fx_groups[group - 1];
+    constexpr int kEverywhere = (1 << 9) | (1 << 11);  // fireworks, confetti: all over the sky
+    if ((fg.effects & kEverywhere) != 0) {
+        return false;
+    }
+    // What the section draws, in layer pixels.
+    float x0 = 1e9f;
+    float y0 = 1e9f;
+    float x1 = -1e9f;
+    float y1 = -1e9f;
+    for (const mds::proto::DrawOp& op : list.ops) {
+        if (op.fx_group != group) {
+            continue;
+        }
+        if (op.crawl || op.marquee != 0 || op.animated || op.pulse != 0) {
+            return false;  // it moves about: anywhere
+        }
+        const float top = op.kind == mds::proto::OpKind::Text ? op.y - op.size * 1.1f : op.y;
+        const float bottom = op.kind == mds::proto::OpKind::Text ? op.y + op.size * 0.4f : op.y + op.h;
+        x0 = std::min(x0, op.x);
+        x1 = std::max(x1, op.x + op.w);
+        y0 = std::min(y0, top);
+        y1 = std::max(y1, bottom);
+    }
+    for (const mds::proto::GraphicItem& item : layer.graphics) {
+        bool used = item.fx_group == group;
+        for (const mds::proto::ShapeInstance& s : item.shapes) {
+            used = used || s.fx_group == group;
+        }
+        if (used) {
+            x0 = std::min(x0, item.x);
+            x1 = std::max(x1, item.x + item.w);
+            y0 = std::min(y0, item.y);
+            y1 = std::max(y1, item.y + item.h);
+        }
+    }
+    if (x1 < x0 || y1 < y0) {
+        return false;
+    }
+    // How far its effects reach beyond it: the glow's widest blur, shadows, distortions, and
+    // flames rising above it.
+    const float H = list.height;
+    const mds::EffectParams& p = fg.params;
+    float side = 0.06f * H;
+    if ((fg.effects & 1) != 0) {
+        side = std::max(side, 0.12f * H * std::max(1.0f, p[5]));
+    }
+    float up = side;
+    if ((fg.effects & (1 << 10)) != 0) {
+        up = std::max(up, 0.16f * H * std::max(1.0f, p[44]) + side);
+        side = std::max(side, 0.05f * H);
+    }
+    x0 -= side;
+    x1 += side;
+    y0 -= up;
+    y1 += side;
+    // To target pixels, from the bottom-left corner.
+    const float kx = static_cast<float>(w) / list.width;
+    const float ky = static_cast<float>(h) / list.height;
+    const int ax = std::clamp(static_cast<int>(std::floor(x0 * kx)), 0, w);
+    const int bx = std::clamp(static_cast<int>(std::ceil(x1 * kx)), 0, w);
+    const int ay = std::clamp(static_cast<int>(std::floor((list.height - y1) * ky)), 0, h);
+    const int by = std::clamp(static_cast<int>(std::ceil((list.height - y0) * ky)), 0, h);
+    if (bx <= ax || by <= ay) {
+        return false;
+    }
+    area[0] = ax;
+    area[1] = ay;
+    area[2] = bx - ax;
+    area[3] = by - ay;
+    return true;
+}
+
 void Renderer::advance_effects(Layer& layer, double dt) {
     // The crawl's clock runs at crawl.speed, which glides to a new value like the others.
     const float crawl_goal = layer.backdrop_set ? layer.backdrop.params[mds::kCrawlSlot] : 1.0f;
@@ -731,6 +819,11 @@ void Renderer::ensure_targets(Layer& layer, int w, int h, bool mipmaps) {
     destroy_layer(layer);
     layer.content_tex = gpu_->create_render_texture(w, h, mipmaps ? Sampling::Mipmapped : Sampling::Linear);
     layer.color_tex = gpu_->create_render_texture(w, h, mipmaps ? Sampling::Anisotropic : Sampling::Linear);
+    layer.chrome_tex = gpu_->create_render_texture(w, h, Sampling::Linear);
+    if (!mipmaps) {
+        gpu_->set_target(layer.chrome_tex, w, h);  // the overlay has no chrome: nothing on top
+        gpu_->clear(0.0f, 0.0f, 0.0f, 0.0f);
+    }
     layer.tex_w = w;
     layer.tex_h = h;
 }
@@ -1319,16 +1412,27 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
     ensure_targets(layer, w, h, !overlay);
 
     // 1. Content over transparency (the overlay layer is drawn straight into its final texture).
+    // Kept from the last time while nothing in it moves: then only the background and effects
+    // are composed again.
     const std::size_t n_ops = layer.list.ops.size();
     const std::size_t chrome = overlay ? n_ops : std::min<std::size_t>(layer.list.chrome_from, n_ops);
     const bool sections = !overlay && !layer.list.fx_groups.empty();
     const double crawl_t = layer.crawl_origin < 0.0 ? -1.0 : layer.crawl_t;
-    draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
-    draw_content(layer, overlay ? layer.color_tex : layer.content_tex, w, h, 0, chrome, time, crawl_t);
-    draw_graphics(layer, lw, lh);
+    // Sections draw their own content into the content texture in turn: nothing is kept then.
+    const bool moving = content_moving(layer);
+    const bool redraw = overlay || sections || layer.dirty || !layer.content_valid || moving || layer.content_was_moving;
+    layer.content_was_moving = moving;
+    if (redraw) {
+        draw_group_ = sections ? 0 : -1;  // ::: effect sections are drawn in passes of their own below
+        draw_content(layer, overlay ? layer.color_tex : layer.content_tex, w, h, 0, chrome, time, crawl_t);
+        draw_graphics(layer, lw, lh);
+        layer.glow_valid = false;
+    }
 
     if (!overlay) {
-        gpu_->generate_mipmaps(layer.content_tex);
+        if (redraw) {
+            gpu_->generate_mipmaps(layer.content_tex);
+        }
 
         // 2. Background and effects.
         const mds::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
@@ -1351,8 +1455,34 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         pass.res = render_scale_;
         set_effects(pass, layer.fx, bd.effects, bd.fx_intensity, bd.params);
         pass.flame_drift = marquee_velocity(layer, chrome, sections ? 0 : -1);
+        // The glow's light only changes with the content and glow.radius: worked out at half size
+        // into a texture of its own, and read from there while neither changes.
+        const float radius = pass.params[5];
+        if ((bd.effects & 1) != 0) {
+            const int gw = (w + 1) / 2;
+            const int gh = (h + 1) / 2;
+            if (layer.glow_tex == 0) {
+                layer.glow_tex = gpu_->create_render_texture(gw, gh, Sampling::LinearFloat);
+                layer.glow_valid = false;
+            }
+            if (!layer.glow_valid || radius != layer.glow_radius) {
+                ComposePass light = pass;
+                light.glow_mode = 1;
+                light.frag_scale = 2.0f;
+                light.full_w = w;
+                light.full_h = h;
+                gpu_->set_target(layer.glow_tex, gw, gh);
+                gpu_->compose(light);
+                layer.glow_valid = true;
+                layer.glow_radius = radius;
+            }
+            pass.glow_mode = 2;
+            pass.glow = layer.glow_tex;
+        }
         gpu_->set_target(layer.color_tex, w, h);
         gpu_->compose(pass);
+        pass.glow_mode = 0;  // sections: their own content's glow, worked out as they are drawn
+        pass.glow = 0;
 
         // 2b. Each ::: effect section: its content alone, with its own effects, over the picture
         // so far (which is its background: shadows fall on it, glass refracts it).
@@ -1382,18 +1512,56 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                             fg.intensity, fg.params);
                 pass.flame_drift = marquee_velocity(layer, chrome, static_cast<int>(g + 1));
                 pass.under = layer.color_tex;
+                int area[4] = {0, 0, 0, 0};
+                const bool bounded = section_area(layer, g + 1, w, h, area);
+                pass.glow_mode = 0;
+                pass.glow = 0;
+                if ((fg.effects & 1) != 0) {
+                    // Its glow's light at half size, as for the slide (only where it can be seen).
+                    const int gw = (w + 1) / 2;
+                    const int gh = (h + 1) / 2;
+                    if (layer.section_glow_tex == 0) {
+                        layer.section_glow_tex = gpu_->create_render_texture(gw, gh, Sampling::LinearFloat);
+                    }
+                    ComposePass light = pass;
+                    light.glow_mode = 1;
+                    light.frag_scale = 2.0f;
+                    light.full_w = w;
+                    light.full_h = h;
+                    if (bounded) {
+                        light.scissor[0] = area[0] / 2;
+                        light.scissor[1] = area[1] / 2;
+                        light.scissor[2] = std::min(gw - light.scissor[0], (area[2] + 3) / 2 + 1);
+                        light.scissor[3] = std::min(gh - light.scissor[1], (area[3] + 3) / 2 + 1);
+                    }
+                    gpu_->set_target(layer.section_glow_tex, gw, gh);
+                    gpu_->compose(light);
+                    pass.glow_mode = 2;
+                    pass.glow = layer.section_glow_tex;
+                }
                 gpu_->set_target(layer.spare_tex, w, h);
-                gpu_->compose(pass);
-                std::swap(layer.color_tex, layer.spare_tex);
+                if (bounded) {
+                    // Only where the section and its effects are: composed there into the spare
+                    // picture, and copied back.
+                    std::copy_n(area, 4, pass.scissor);
+                    gpu_->compose(pass);
+                    gpu_->copy_texture_rect(layer.spare_tex, layer.color_tex, area[0], area[1], area[2], area[3]);
+                    pass.scissor[2] = 0;
+                } else {
+                    gpu_->compose(pass);
+                    std::swap(layer.color_tex, layer.spare_tex);
+                }
             }
             draw_group_ = -1;
         }
         gpu_->generate_mipmaps(layer.color_tex);
 
-        // 3. Chrome (footer, progress bar) goes into the content texture, which is free again. The
-        // quad shader puts it on top, so neither effects nor flat transitions ever touch it.
-        draw_content(layer, layer.content_tex, w, h, chrome, n_ops, time, -1.0);
-        gpu_->generate_mipmaps(layer.content_tex);
+        // 3. Chrome (footer, progress bar), in a texture of its own. The quad shader puts it on top,
+        // so neither effects nor flat transitions ever touch it.
+        if (redraw) {
+            draw_content(layer, layer.chrome_tex, w, h, chrome, n_ops, time, -1.0);
+        }
+        layer.content_valid = !sections;
     }
     render_scale_ = 1.0f;
     layer.dirty = false;
@@ -1633,7 +1801,7 @@ void Renderer::draw(const mds::Pose& camera, std::vector<LayerInstance> instance
         std::copy_n(mvp.m, 16, quad.mvp);
         quad.opacity = static_cast<float>(std::min(1.0, inst.pose.opacity));
         quad.picture = it->second.color_tex;
-        quad.chrome = it->second.content_tex;
+        quad.chrome = it->second.chrome_tex;
         quad.picture_px[0] = static_cast<float>(it->second.tex_w);
         quad.picture_px[1] = static_cast<float>(it->second.tex_h);
         const auto tr = transitions_.find(inst.id);

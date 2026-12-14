@@ -35,6 +35,7 @@ enum class Sampling {
     Linear,       // bilinear, no mipmaps
     Mipmapped,    // trilinear; generate_mipmaps() after drawing into it
     Anisotropic,  // as Mipmapped, with anisotropic filtering (seen at an angle on the 3D stage)
+    LinearFloat,  // bilinear, no mipmaps, 16-bit float channels (smooth gradients: a cached glow)
 };
 
 // Display-list geometry (see Renderer::draw_list): triangles, kOpVertexFloats floats per vertex:
@@ -124,6 +125,16 @@ struct ComposePass {
     float flame_drift = 0.0f;        // how fast the burning content scrolls left (marquee_velocity)
     mds::EffectParams params{};      // every property slot (common/effect_slots.hpp)
     float res = 1.0f;                // target pixels per layer pixel
+    // The glow (glow.glsl): 0 worked out here from the content's blurs; 1 this pass only works it
+    // out, into a target of 1 / frag_scale the content's size (full_w x full_h); 2 it is read
+    // from `glow`, made by such a pass.
+    int glow_mode = 0;
+    TextureId glow = 0;
+    float frag_scale = 1.0f;
+    int full_w = 0;  // the content's size (0: the target's)
+    int full_h = 0;
+    // Only these target pixels are drawn (from the bottom-left corner); w = 0: all of them.
+    int scissor[4] = {0, 0, 0, 0};
 };
 
 // The space behind the slides, filling the target: a dark gradient and stars fixed to directions.
@@ -182,6 +193,8 @@ public:
     virtual void generate_mipmaps(TextureId texture) = 0;
     // Copies the top-left w x h pixels of one render texture into another.
     virtual void copy_texture(TextureId from, TextureId to, int w, int h) = 0;
+    // Copies a w x h rectangle at x, y (from the bottom-left corner) to the same place in another.
+    virtual void copy_texture_rect(TextureId from, TextureId to, int x, int y, int w, int h) = 0;
 
     // Where the following draws go: a render texture or kFrameTarget, w x h pixels.
     virtual void set_target(TextureId target, int w, int h) = 0;

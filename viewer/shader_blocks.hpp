@@ -48,7 +48,9 @@ struct Compose {
     float flame_drift;
     float pause_fade;
     float fireworks_t;
-    float pad[3];
+    std::int32_t glow_mode;
+    float frag_scale;
+    float pad;
     float p[54][4];  // float u_p[54] (mds::kParamSlots): one value per 16 bytes
 };
 

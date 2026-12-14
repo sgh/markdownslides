@@ -34,6 +34,10 @@ layout(std140, binding = 0) uniform ComposeBlock {
     float u_flame_drift;  // how fast the burning content scrolls left (a marquee), widths per second
     float u_pause_fade;   // 1, easing to 0 when paused: flames die out
     float u_fireworks_t;  // fireworks and confetti (paused, it runs on a while, launching nothing new)
+    // The glow: 0 worked out here; 1 this pass only works it out (into a smaller target, whose
+    // pixels are u_frag_scale of the content's); 2 read from u_glow.
+    int u_glow_mode;
+    float u_frag_scale;
     // Effect properties (layout: common/effect_slots.hpp): 0..3 the background's (speed, scale,
     // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
     // glitch 20, hologram 24, glass 28, outline 32, text-color 36, fireworks 40, flame 44,
@@ -42,6 +46,7 @@ layout(std140, binding = 0) uniform ComposeBlock {
 };
 layout(binding = 2) uniform sampler2D u_content;
 layout(binding = 3) uniform sampler2D u_under;
+layout(binding = 4) uniform sampler2D u_glow;
 layout(location = 0) out vec4 o_color;
 
 float hash(vec2 p) {

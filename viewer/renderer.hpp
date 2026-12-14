@@ -144,9 +144,20 @@ private:
         TextureId snap_tex = 0;
         int snap_w = 0;
         int snap_h = 0;
-        // The content (and afterwards the chrome) over transparency, and the finished picture.
+        // The content over transparency, the chrome (footer, progress bar) likewise, and the
+        // finished picture. The content is kept while nothing in it moves (content_valid): a moving
+        // background or effects only compose it again.
         TextureId content_tex = 0;
+        TextureId chrome_tex = 0;
         TextureId color_tex = 0;
+        bool content_valid = false;
+        bool content_was_moving = false;  // so it is drawn once more as it comes to rest
+        // The glow's light (glow.glsl glow_light), at half size, worked out again only when the
+        // content or glow.radius changes.
+        TextureId glow_tex = 0;
+        bool glow_valid = false;
+        float glow_radius = 0.0f;
+        TextureId section_glow_tex = 0;  // the same for a ::: effect section, made as it is drawn
         // A second picture, for ::: effect sections: each is composed from the picture so far
         // into the other one (ping-pong), so its effects see what is behind it.
         TextureId spare_tex = 0;
@@ -169,6 +180,11 @@ private:
     void destroy_layer(Layer& layer);
     void snapshot(Layer& layer);
     [[nodiscard]] bool animated(const Layer& layer) const;
+    // Something in the layer's content itself moves (not just its background or effects).
+    [[nodiscard]] bool content_moving(const Layer& layer) const;
+    // Where ::: effect section `group` (1-based) can draw, in target pixels from the bottom-left
+    // corner; false: anywhere (its effects reach all over: fireworks, confetti, a crawl).
+    [[nodiscard]] bool section_area(const Layer& layer, std::size_t group, int w, int h, int area[4]) const;
     // The p key (proto::MsgType::Pause): every animation comes back to its start and holds there.
     void take_pause_snapshot(Layer& layer) const;
     void settle_paused(Layer& layer);
