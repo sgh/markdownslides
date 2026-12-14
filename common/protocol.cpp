@@ -461,6 +461,8 @@ bool op_fields(IO& io, O& op) {
         io.vf(op.anim.flash_w);
         io.vf(op.anim.noise_until);
         io.vf(op.anim.w_from);
+        io.vf(op.anim.alpha_to);
+        io.vf(op.anim.scale_from);
         io.v8(op.anim.ease);
     }
     if (op.kind == OpKind::Rect) {
@@ -564,7 +566,7 @@ bool parse_draw(std::string_view payload, std::uint16_t& layer, DrawList& list) 
     }
     for (const DrawOp& op : list.ops) {
         if (op.fx_group > list.fx_groups.size() || op.marquee > list.marquees.size() ||
-            static_cast<std::uint32_t>(op.anim.ease) > 2) {
+            static_cast<std::uint32_t>(op.anim.ease) > 3 || !(op.anim.scale_from > 0.0f)) {
             return false;
         }
     }

@@ -24,7 +24,7 @@ constexpr NamedTransition kTransitions[] = {
     {"matrix", TransitionKind::Matrix},       {"explode", TransitionKind::Explode},
     {"explosion", TransitionKind::Explode},   {"melt", TransitionKind::Melt},
     {"zoom-in", TransitionKind::ZoomIn},      {"zoom-out", TransitionKind::ZoomOut},
-    {"random", TransitionKind::Random},
+    {"morph", TransitionKind::Morph},         {"random", TransitionKind::Random},
     {"fly", TransitionKind::Fly},             {"zoom", TransitionKind::Zoom},
     {"cube", TransitionKind::Cube},           {"flip", TransitionKind::Flip},
     {"fall", TransitionKind::Fall},           {"spin", TransitionKind::Spin},
@@ -54,6 +54,7 @@ double default_transition_time(TransitionKind kind, double fallback) {
         case TransitionKind::Melt: return 1.6;
         case TransitionKind::Zoom: return 2.0;  // out and back in again: a long way to go
         case TransitionKind::Spin: return 1.6;  // a whole turn
+        case TransitionKind::Morph: return 1.2;
         default: return fallback;
     }
 }
@@ -67,7 +68,8 @@ double transition_settle(TransitionKind kind) {
         case TransitionKind::Melt: return 0.55;  // the old slide is falling apart over the new one
         case TransitionKind::Matrix: return 0.7;
         case TransitionKind::Cube:
-        case TransitionKind::Flip: return 0.65;  // the turn is eased: it creeps through its last third
+        case TransitionKind::Flip: return 0.65;
+        case TransitionKind::Morph: return 0.9;  // the turn is eased: it creeps through its last third
         case TransitionKind::Fall: return 0.6;   // the new slide is behind the falling one all along
         case TransitionKind::Fly:
         case TransitionKind::Zoom:

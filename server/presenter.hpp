@@ -123,6 +123,12 @@ private:
     bool revealed_ = false;
     // {count} spans: content of this build step and later counts up, from count_start_ on.
     int count_from_step_ = 1 << 30;
+    // A morph into the current slide: from slide morph_from_ (as it was, at morph_step_), on the
+    // content animation clock from morph_start_ (-1: none).
+    int morph_from_ = -1;
+    int morph_step_ = 0;
+    double morph_start_ = 0.0;
+    double morph_end_ = 0.0;
     double count_start_ = 0.0;
     bool counting_ = false;  // the last composed frame was still counting
     std::uint64_t generation_ = 0;

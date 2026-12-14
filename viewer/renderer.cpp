@@ -822,6 +822,9 @@ float ease_value(mds::proto::Ease ease, float e) {
         e -= 2.625f / 2.75f;
         return 7.5625f * e * e + 0.984375f;
     }
+    if (ease == mds::proto::Ease::InOut) {
+        return e < 0.5f ? 4.0f * e * e * e : 1.0f - 4.0f * (1.0f - e) * (1.0f - e) * (1.0f - e);
+    }
     return e;
 }
 
@@ -837,7 +840,8 @@ void op_state(const mds::proto::OpAnim& a, double t, OpState& st) {
     st.grow = ease_value(a.ease, e);
     st.dx = move * a.dx;
     st.dy = move * a.dy;
-    st.alpha = a.alpha_from + (1.0f - a.alpha_from) * std::clamp(e * a.alpha_rate, 0.0f, 1.0f);
+    st.alpha = a.alpha_from + (a.alpha_to - a.alpha_from) * std::clamp(e * a.alpha_rate, 0.0f, 1.0f);
+    st.scale = a.scale_from + (1.0f - a.scale_from) * st.grow;  // about the op's origin (see draw)
     if (a.flash_w > 0.0f) {
         const float z = (tf - a.flash_at) / a.flash_w;
         st.flash = 0.85f * std::exp(-z * z);
@@ -1118,6 +1122,11 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
             if (st.alpha <= 0.0f) {
                 continue;
             }
+        }
+        if (st.scale != 1.0f) {
+            // Resizing (a morph): about its own origin, wherever it has moved to.
+            st.cx = src.x + st.dx;
+            st.cy = src.y + st.dy;
         }
         if (src.marquee != 0 && src.marquee <= list.marquees.size()) {
             // Marquees scroll left, a whole period at a time, on the viewer's clock.

@@ -1784,4 +1784,89 @@ proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichVie
     return list;
 }
 
+namespace {
+
+bool near(float a, float b, float tolerance) {
+    return std::abs(a - b) <= tolerance;
+}
+
+// Whether `b` (new) can be `a` (old), moved and evenly resized; `scale` is a's size over b's.
+bool morph_match(const proto::DrawOp& a, const proto::DrawOp& b, float& scale) {
+    if (a.kind != b.kind || a.crawl || b.crawl || a.marquee != 0 || b.marquee != 0) {
+        return false;
+    }
+    if (a.kind == proto::OpKind::Text) {
+        if (a.text != b.text || a.font != b.font || a.deco != b.deco || !(b.size > 0.0f)) {
+            return false;
+        }
+        scale = a.size / b.size;
+        return true;
+    }
+    if (a.fill != b.fill || a.stroke != b.stroke || !(b.w > 0.0f) || !(b.h > 0.0f)) {
+        return false;
+    }
+    scale = a.w / b.w;
+    return near(a.h, b.h * scale, 1.0f) && near(a.radius, b.radius * scale, 1.0f);
+}
+
+}  // namespace
+
+void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration) {
+    const float d = static_cast<float>(duration);
+    const std::size_t to_end = std::min<std::size_t>(to.chrome_from, to.ops.size());
+    const std::size_t from_end = std::min<std::size_t>(from.chrome_from, from.ops.size());
+    std::vector<bool> used(from_end, false);
+    for (std::size_t i = 0; i < to_end; ++i) {
+        proto::DrawOp& op = to.ops[i];
+        if (op.animated || op.crawl || op.marquee != 0) {
+            continue;  // it has a motion of its own
+        }
+        op.animated = true;
+        op.anim = proto::OpAnim{};
+        bool found = false;
+        for (std::size_t j = 0; j < from_end && !found; ++j) {
+            float scale = 1.0f;
+            if (!used[j] && morph_match(from.ops[j], op, scale)) {
+                used[j] = true;
+                found = true;
+                op.anim.duration = d;
+                op.anim.ease = proto::Ease::InOut;
+                op.anim.dx = from.ops[j].x - op.x;
+                op.anim.dy = from.ops[j].y - op.y;
+                op.anim.scale_from = scale;
+            }
+        }
+        if (!found) {
+            // New: comes in once the others are on their way.
+            op.anim.delay = d * 0.35f;
+            op.anim.duration = d * 0.65f;
+            op.anim.alpha_from = 0.0f;
+        }
+    }
+    // Gone: the old slide's other ops fade out where they were, beneath the new ones.
+    std::vector<proto::DrawOp> ops;
+    for (std::size_t j = 0; j < from_end; ++j) {
+        if (used[j] || from.ops[j].crawl || from.ops[j].marquee != 0) {
+            continue;
+        }
+        proto::DrawOp op = from.ops[j];
+        op.pulse = 0;
+        op.fx_group = 0;
+        op.animated = true;
+        op.anim = proto::OpAnim{};
+        op.anim.duration = d * 0.5f;
+        op.anim.alpha_from = 1.0f;
+        op.anim.alpha_to = 0.0f;
+        ops.push_back(op);
+    }
+    const std::size_t gone = ops.size();
+    for (proto::DrawOp& op : to.ops) {
+        ops.push_back(op);
+    }
+    to.ops = std::move(ops);
+    if (to.chrome_from < 0xFFFFFFFFu) {
+        to.chrome_from += static_cast<std::uint32_t>(gone);
+    }
+}
+
 }  // namespace mds

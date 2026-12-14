@@ -56,7 +56,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 22;
+inline constexpr std::uint16_t kVersion = 23;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -260,11 +260,13 @@ enum DecoFlags : std::uint8_t { kDecoUnderline = 1, kDecoStrike = 2 };
 // A content animation for one op, evaluated by the viewer every frame. With the list's animation
 // time t (seconds): e = clamp((t - delay) / duration) (a step at `delay` if duration is 0), the op
 // is offset by (1 - ease(e)) * (dx, dy) and its alpha scaled by
-// alpha_from + (1 - alpha_from) * clamp(e * alpha_rate). Text also whitens by
+// alpha_from + (alpha_to - alpha_from) * clamp(e * alpha_rate), and it is scaled about its
+// origin (its top-left corner, or its baseline origin) by scale_from + (1 - scale_from) * ease(e).
+// Text also whitens by
 // 0.85 * exp(-((t - flash_at) / flash_w)^2) when flash_w > 0, and shows random noise glyphs
 // while t < noise_until. A rect with w_from >= 0 grows from that width to its own, by the same
 // eased e (its left edge stays put).
-enum class Ease : std::uint8_t { Linear = 0, Out = 1, Bounce = 2 };
+enum class Ease : std::uint8_t { Linear = 0, Out = 1, Bounce = 2, InOut = 3 };
 
 struct OpAnim {
     float delay = 0, duration = 0, dx = 0, dy = 0;
@@ -273,6 +275,8 @@ struct OpAnim {
     float flash_at = 0, flash_w = 0;
     float noise_until = 0;
     float w_from = -1;  // rects: starting width (negative: no growth)
+    float alpha_to = 1;    // the alpha it ends at (below alpha_from: it fades out)
+    float scale_from = 1;  // the size it starts at (morph: the old slide's size)
 };
 
 struct DrawOp {

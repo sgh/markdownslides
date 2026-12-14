@@ -102,7 +102,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
 
     // Back to the slide a running transition is leaving: it turns round, from where it is.
     if (index != index_ && !instant && t < transition_end_ && !navigation_.cut && navigation_.duration > 0.0 &&
-        navigation_.to == index_ && navigation_.from == index) {
+        navigation_.to == index_ && navigation_.from == index && navigation_.kind != TransitionKind::Morph) {
         const double D = navigation_.duration;
         const double done = std::clamp((t - transition_start_) / D, 0.0, 1.0);
         navigation_.from = index_;
@@ -168,6 +168,12 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         navigation_.retrace = false;
         navigation_.at = 0.0;
 
+        // Morph: the new slide's layer draws the change itself; the old one is kept as it is now.
+        morph_from_ = animate && kind == TransitionKind::Morph ? index_ : -1;
+        morph_step_ = step_;
+        morph_start_ = t;
+        morph_end_ = t + duration;
+
         navigation_.from = index_;
         navigation_.to = index;
         navigation_.kind = kind;
@@ -194,6 +200,7 @@ void Presenter::go_to(int index, int step, bool backward, bool instant) {
         count_start_ = animate ? t + duration : t;
         scene_entry_time_ = settle;
         animation_active_ = !instant && !backward && !interrupting && anim != AnimationKind::None;
+        animation_active_ = animation_active_ && morph_from_ < 0;  // the morph brings it in
         animation_start_ = t + settle;
         animation_base_step_ = -1;
     } else if (step != step_) {
@@ -551,6 +558,16 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     count.elapsed = revealed_ || paused_ || deck_->still ? 1e9 : t_now - count_start_;
     RichOutput out = render_rich(*deck_, index_, view, step_, slide_t, anim, fonts, pause_since, count);
     counting_ = out.counting;
+    if (morph_from_ >= 0 && (t_now >= morph_end_ || morph_from_ >= slide_count() || deck_->still)) {
+        morph_from_ = -1;  // done: the plain list from now on
+    }
+    const bool morphing = morph_from_ >= 0;
+    if (morphing) {
+        const RichOutput old = render_rich(*deck_, morph_from_, view, morph_step_, 0.0, RichAnimation{}, fonts);
+        morph_lists(out.list, old.list, morph_end_ - morph_start_);
+        out.list.anim_time = static_cast<float>(t_now - morph_start_);
+        out.list.anim_serial = static_cast<std::uint32_t>(std::llround(morph_start_ * 1000.0)) ^ 0x6d6f7270u;
+    }
     if (animation_active_) {
         animation_end_ = animation_start_ + out.settled;
     }
@@ -570,7 +587,7 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
-    busy_ = (out.live && !deck_->still) || animation_active_ || out.counting;
+    busy_ = (out.live && !deck_->still) || animation_active_ || out.counting || morphing;
     dirty_ = false;
     return out;
 }

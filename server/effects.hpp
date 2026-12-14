@@ -25,6 +25,7 @@ enum class TransitionKind {
     Melt,
     ZoomIn,
     ZoomOut,
+    Morph,  // drawn by the server: the slides' contents glide from one layout to the other
     Random,
     // 3D transitions: the viewer moves the camera and slide layers through the 3D stage.
     Fly,

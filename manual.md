@@ -131,7 +131,7 @@ header only. Values are case-insensitive.
 | `accent` | a [colour](#colours) or `default` | from theme | both |
 | `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
 | `transition` | a [transition](#3-transitions) name | `none` | both |
-| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2, spin 1.6) | both |
+| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2, spin 1.6, morph 1.2) | both |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
 | `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
 | `effect` (`effects`) | [shader effects](#7-shader-effects), or `none` | none | both |
@@ -177,6 +177,7 @@ These blend the old slide into the new one, as shaders.
 | `melt` | the old slide slides down in columns that start one after another, so its edge ripples like running paint. Takes 1.6 s by default |
 | `zoom-in` | the old slide rushes towards you, blurred, uncovering the new one |
 | `zoom-out` | the new slide comes in from larger and settles into place |
+| `morph` | what the two slides share (the same words in the same font, the same shapes) glides and resizes from where it was to where it is now; the rest fades out and in. Takes 1.2 s by default |
 | `random` | a different flat transition each time |
 
 `explode` and `melt` are **one-way**: going back blows up or melts the slide you are leaving,
@@ -222,6 +223,7 @@ eased moves creep through their last part, and a slide being uncovered is plain 
 | `dissolve`, `fade`, `fall` | 60 % |
 | `explode`, `melt` | 55 % |
 | `matrix` | 70 % |
+| `morph` | 90 % |
 | the others (wipes, slides, `blinds`, `iris`) | 80 % |
 
 | Name | What happens |
@@ -978,7 +980,7 @@ everything runs on from where it rests.
 ```text
 transitions   none cut wipe-left wipe-right wipe-up wipe-down slide-left slide-right
               slide-up slide-down dissolve fade blinds iris matrix explode explosion melt
-              zoom-in zoom-out random
+              zoom-in zoom-out morph random
               3D: fly zoom cube flip fall spin
 animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
