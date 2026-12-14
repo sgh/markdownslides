@@ -52,6 +52,7 @@ double default_transition_time(TransitionKind kind, double fallback) {
     switch (kind) {
         case TransitionKind::Explode: return 2.0;
         case TransitionKind::Melt: return 1.6;
+        case TransitionKind::Zoom: return 2.0;  // out and back in again: a long way to go
         default: return fallback;
     }
 }

@@ -131,7 +131,7 @@ header only. Values are case-insensitive.
 | `accent` | a [colour](#colours) or `default` | from theme | both |
 | `background` (`bg`) | a [colour](#colours), `default`, or an [animated background](#6-animated-backgrounds) | from theme | both |
 | `transition` | a [transition](#3-transitions) name | `none` | both |
-| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6) | both |
+| `transition-time` (`transition-duration`) | seconds, 0–10 | `0.6` (explode 2, melt 1.6, zoom 2) | both |
 | `animation` | `none` `typewriter` `lines` `scramble` `rain` `slide-in` `glow` ([animations](#4-text-animations)) | `none` | both |
 | `animation-speed` | multiplier, above 0 and up to 20 | `1` | both |
 | `effect` (`effects`) | [shader effects](#7-shader-effects), or `none` | none | both |
@@ -192,7 +192,7 @@ camera between them. Going back flies the same way in reverse.
 | Name | What happens |
 |---|---|
 | `fly` | a curved flight with a lift |
-| `zoom` | pulls straight back until both slides and their neighbours are in view, then dives straight into the new one |
+| `zoom` | pulls straight back until both slides and their neighbours are in view, then dives straight into the new one. Takes 2 s by default |
 | `cube` | the next slide sits on a cube face, and the camera orbits 90° to it |
 | `flip` | the next slide is on the back of this one, and the camera orbits 180° |
 | `fall` | the old slide tips towards the viewer about its bottom edge and fades |

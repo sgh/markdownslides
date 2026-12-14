@@ -572,13 +572,15 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
                 back = rotate(cam_from.rotation, kFront);
             }
             const double separation = length(slide_b.position - slide_a.position);
-            const double reach = std::max(3.0, 1.8 * (separation + geo_.slide_w) / geo_.slide_w);
+            const double reach = std::max(2.4, 1.4 * (separation + geo_.slide_w) / geo_.slide_w);
             Pose high = cam_from;
             high.position = lerp(slide_a.position, slide_b.position, 0.5) + normalized(back) * (geo_.distance * reach);
             high.rotation = slerp(cam_from.rotation, cam_to.rotation, 0.5);
-            Motion out_of = linear(cam_from, high, t * 0.45, MotionEase::Smooth);
-            Motion into = linear(high, cam_to, t * 0.45, MotionEase::Smooth);
-            into.start = t * 0.55;
+            // Close to a slide the same move looks far faster than up high: it leaves A slowly
+            // and settles slowly onto B, and keeps its speed for the way up there.
+            Motion out_of = linear(cam_from, high, t * 0.46, MotionEase::In);
+            Motion into = linear(high, cam_to, t * 0.46, MotionEase::Out);
+            into.start = t * 0.54;
             emit(proto::kCameraTrack, camera_, {out_of, into}, now, out);
             return;
         }
