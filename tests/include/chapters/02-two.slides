@@ -1,0 +1,10 @@
+theme: amber
+
+## Chapter two
+
+- a slides file
+---
+
+## Chapter two again
+
+include: ../main.slides

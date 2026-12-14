@@ -81,7 +81,37 @@ The rest (lists, tables, quotes, code, images, links, `***` rules) is the same a
 Footnotes and HTML tags are shown as written. [examples/plain.md](examples/plain.md) is such
 a file.
 
-**Live reload.** The server checks the deck and its images once a second. Edits appear in
+**Including files.** `include: PATH` at the start of a line, written like a setting, takes in
+another file. Paths are relative to the file that includes them.
+
+```text
+title: Year in review
+theme: night
+---
+# Welcome
+---
+include: chapters/                <- a slide of its own: the slides of every file in chapters/
+---
+## Numbers
+
+include: tables/commits.md        <- inside a slide: that file's text, here
+```
+
+- **On a slide of its own** (only the `include:` line between two `---`), the file's slides go
+  there. They start from the including deck's settings, and the file's own deck header, if it
+  has one, applies on top for its slides. A plain Markdown file still gets a slide per heading.
+- **Inside a slide**, the file's text is put in place of the line, as if written there. Its
+  images are found relative to the including deck.
+- **A directory** stands for its `.md`, `.markdown` and `.slides` files in name order (hidden
+  files are left out); start the names with numbers (`01-intro.md`, `02-numbers.md`) to set the
+  order. A directory can only be included on a slide of its own.
+- Includes can be nested. A file that includes itself, directly or further down, is reported
+  and left out. Warnings name the file and line they come from.
+- **The server's deck can be a directory too:** `mdslides-server talks/2026/` shows its files
+  as one deck. The first file's deck header (title, author, fonts, layout, settings) counts
+  for the whole deck.
+
+**Live reload.** The server checks the deck, the files it includes and its images once a second. Edits appear in
 every connected viewer at once, on the same slide. A changed slide crossfades to its new
 version.
 
@@ -947,6 +977,7 @@ layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
 effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks flame
 sections      ::: pulse   ::: effect …   ::: crawl …
+includes      include: FILE   include: DIRECTORY/   (a slide of its own: its slides; in a slide: its text)
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill
 colours       black red green yellow blue magenta cyan white gray orange pink purple
               lime teal brown gold silver   #rrggbb   #N (0–255)

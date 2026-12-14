@@ -364,6 +364,20 @@ add_test(NAME barchart_effects
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/barchart_effects.md)
 set_tests_properties(barchart_effects PROPERTIES PASS_REGULAR_EXPRESSION "'blaze' is not a content effect"
                      FAIL_REGULAR_EXPRESSION "not a bar value|bar label")
+# include: on a slide of its own takes in a file's (or a directory's) slides, inside a slide its
+# text; warnings name the file and line they come from; a file including itself is left out.
+add_test(NAME include_slides
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/include/main.slides)
+set_tests_properties(include_slides PROPERTIES PASS_REGULAR_EXPRESSION
+  "6 slide.*1\\. Start.*theme=ocean.*2\\. Chapter one .*theme=ocean.*3\\. Chapter one, part two.*4\\. Chapter two .*theme=amber.*5\\. Chapter two again.*6\\. End.*warning: line 12: unknown block type.*02-two\\.slides line 10: include: \\.\\./main\\.slides: includes itself.*main\\.slides line 19: include: cannot open")
+add_test(NAME include_snippet
+         COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/include/main.slides)
+set_tests_properties(include_snippet PROPERTIES PASS_REGULAR_EXPRESSION "Before the snippet:.*snippet cell.*After the snippet"
+                     FAIL_REGULAR_EXPRESSION "include:")
+# A directory as the deck: its files in name order.
+add_test(NAME include_directory_deck
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/include/chapters)
+set_tests_properties(include_directory_deck PROPERTIES PASS_REGULAR_EXPRESSION "1\\. Chapter one .*3\\. Chapter two ")
 # {flame}...{/} and other inline effects: the words are laid out as usual, without the tags.
 add_test(NAME inline_effects_hidden
          COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/inline_effects.md)

@@ -1,0 +1,22 @@
+title: include test
+theme: ocean
+---
+
+# Start
+
+Before the snippet:
+
+include: snippet.md
+
+After the snippet.
+::: nosuchblock
+:::
+---
+
+include: chapters
+---
+
+include: missing.md
+---
+
+# End

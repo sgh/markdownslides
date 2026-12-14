@@ -173,8 +173,9 @@ struct Deck {
     bool text = false;   // made text-only (make_text): no shader effects, inline ones included
 };
 
-// Parses deck text. Image blocks are recorded but not decoded; see load_deck_images.
-Deck parse_deck(std::string_view source);
+// Parses deck text. Image blocks are recorded but not decoded; see load_deck_images. `base`: the
+// slide settings the deck starts from (an including deck's), before its own header.
+Deck parse_deck(std::string_view source, const SlideSettings* base = nullptr);
 // Decodes every image block, resolving relative paths against `base_dir`.
 void load_deck_images(Deck& deck, const std::string& base_dir);
 // Finds and reads every theme the deck uses (see theme.hpp); unknown ones fall back to the
@@ -187,8 +188,17 @@ void make_still(Deck& deck);
 // --text: the deck made still (make_still), without pictures, frame animations, scenes and any
 // shader effect (backgrounds, content effects, effect sections, pulses): text, tables and colours.
 void make_text(Deck& deck);
-// Reads, parses and loads the images of a deck file.
+// Reads, parses and loads the images of a deck file, with its includes:
+//   include: PATH   (at the start of a line, like a setting) on a slide of its own: the slides of
+//                   that file go there, starting from this deck's settings (a plain Markdown file
+//                   is still a slide per heading); inside a slide: the file's text goes there, as
+//                   if written in its place.
+// PATH is relative to the including file; a directory stands for its .md, .markdown and .slides
+// files in name order. `path` itself may be a directory: its files make one deck, the first
+// one's deck header (title, author, fonts, layout, slide defaults) counting for them all.
 bool load_deck_file(const std::string& path, Deck& deck, std::string& error);
+// The deck files of a directory, in name order (.md, .markdown, .slides; hidden files left out).
+bool deck_directory_files(const std::string& dir, std::vector<std::string>& files, std::string& error);
 
 // Stage layouts: line, grid, circle, helix, stack, scatter.
 bool is_layout_name(std::string_view name);

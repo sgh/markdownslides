@@ -63,6 +63,7 @@ mdslides-server -p 4000 -b :: talk.md           # IPv6, port 4000
 mdslides-server --local talk.md                 # preview: server + viewer on this machine
 mdslides-server --local talk.md -- --fullscreen # ...with options for the viewer
 mdslides-server --check talk.md                 # list slides + warnings
+mdslides-server talks/2026/                     # every .md/.slides file in the directory, as one deck
 mdslides-server --text talk.md                  # text, tables and colours only
 mdslides-server --still talk.md                 # serve with no motion at all
 mdslides-server --export out talk.md                      # every slide as out/slide-NN.png, 1920x1200
@@ -526,9 +527,21 @@ Fontconfig finds, in colour for colour emoji fonts; the server sends those font 
 viewer too. Variation selectors, zero-width joiners and skin-tone modifiers are dropped, so
 ZWJ sequences display as their individual emoji.
 
+### Including files
+
+`include: PATH` at the start of a line, like a setting, takes in another file, relative to the
+including one. On a slide of its own (alone between `---` lines) the file's slides go there,
+starting from the including deck's settings (a plain Markdown file is still a slide per
+heading); inside a slide, its text goes in place of the line. A directory stands for its `.md`,
+`.markdown` and `.slides` files in name order, and can only be included on a slide of its own.
+Includes nest; a file that includes itself is reported and left out.
+
+The server's deck can be a directory as well (`mdslides-server talks/2026/`): its files make one
+deck, and the first one's deck header counts for them all.
+
 ### Live reload
 
-The server checks the deck file, and the images it uses, once a second. When it changes, the file is re-parsed and
+The server checks the deck file, the files it includes, and the images it uses, once a second. When it changes, the file is re-parsed and
 every connected viewer sees the new version immediately, on the same slide. Parse warnings
 are logged to stderr; a file that cannot be read leaves the previous version in place.
 

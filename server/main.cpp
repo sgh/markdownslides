@@ -48,9 +48,10 @@ struct Options {
 
 void print_usage() {
     std::println(
-        "usage: mdslides-server [options] <deck.md>\n"
+        "usage: mdslides-server [options] <deck.md | directory>\n"
         "\n"
-        "Serves a Markdown slideshow to mdslides-view viewers.\n"
+        "Serves a Markdown slideshow to mdslides-view viewers. A directory is served as one deck:\n"
+        "its .md, .markdown and .slides files in name order.\n"
         "\n"
         "options:\n"
         "  -p, --port PORT        port to listen on for viewers (default 2323)\n"

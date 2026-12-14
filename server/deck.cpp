@@ -1927,8 +1927,11 @@ bool strip_comments(std::vector<std::u32string>& lines, std::size_t& open_line) 
 
 }  // namespace
 
-Deck parse_deck(std::string_view source) {
+Deck parse_deck(std::string_view source, const SlideSettings* base) {
     Deck deck;
+    if (base != nullptr) {
+        deck.defaults = *base;
+    }
     std::vector<std::u32string> lines = split_lines(source);
     std::size_t open_comment = 0;
     if (!strip_comments(lines, open_comment)) {
@@ -2028,7 +2031,41 @@ Deck parse_deck(std::string_view source) {
     return deck;
 }
 
-bool load_deck_file(const std::string& path, Deck& deck, std::string& error) {
+bool deck_directory_files(const std::string& dir, std::vector<std::string>& files, std::string& error) {
+    std::error_code ec;
+    std::filesystem::directory_iterator it(dir, ec);
+    if (ec) {
+        error = std::format("cannot read directory '{}': {}", dir, ec.message());
+        return false;
+    }
+    files.clear();
+    for (const std::filesystem::directory_entry& e : it) {
+        const std::filesystem::path& p = e.path();
+        const std::string name = p.filename().string();
+        const std::string ext = ascii_lower(p.extension().string());
+        std::error_code fec;
+        if (name.empty() || name.front() == '.' || !e.is_regular_file(fec) ||
+            (ext != ".md" && ext != ".markdown" && ext != ".slides")) {
+            continue;
+        }
+        files.push_back(p.string());
+    }
+    std::sort(files.begin(), files.end());
+    if (files.empty()) {
+        error = std::format("no deck files (.md, .markdown, .slides) in '{}'", dir);
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+constexpr int kMaxIncludeDepth = 16;
+// Stands for the slides of an include: on a slide of its own until they are spliced in (a
+// private-use character first: no deck text looks like it).
+constexpr const char* kPlaceholder = "\xEE\x80\x80include #";
+
+bool read_text_file(const std::string& path, std::string& text, std::string& error) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         error = std::format("cannot open '{}'", path);
@@ -2040,11 +2077,283 @@ bool load_deck_file(const std::string& path, Deck& deck, std::string& error) {
         error = std::format("error reading '{}'", path);
         return false;
     }
-    deck = parse_deck(buffer.str());
+    text = buffer.str();
+    return true;
+}
+
+// "include: PATH" at the start of a line, like the settings (PATH may be quoted): true, with PATH.
+bool include_line(std::u32string_view raw, std::string& target) {
+    if (!raw.starts_with(U"include:")) {
+        return false;
+    }
+    std::u32string_view t = trim(raw.substr(8));
+    if (t.size() >= 2 && (t.front() == U'"' || t.front() == U'\'') && t.back() == t.front()) {
+        t = t.substr(1, t.size() - 2);
+    }
+    if (t.empty()) {
+        return false;
+    }
+    target = utf8_encode(t);
+    return true;
+}
+
+std::string resolve_include(const std::string& including_file, const std::string& target) {
+    std::filesystem::path p(target);
+    if (p.is_relative()) {
+        p = std::filesystem::path(including_file).parent_path() / p;
+    }
+    return p.lexically_normal().string();
+}
+
+// The path a cycle is recognised by.
+std::string include_identity(const std::string& path) {
+    std::error_code ec;
+    const std::filesystem::path c = std::filesystem::weakly_canonical(path, ec);
+    return ec ? path : c.string();
+}
+
+// Where a line of the expanded text came from.
+struct LineOrigin {
+    std::string file;
+    int line = 0;  // 1-based
+};
+
+struct IncludeState {
+    std::vector<std::string> stack;       // files being included (cycle check)
+    std::vector<std::string> standalone;  // placeholders (kPlaceholder N): the files they stand for
+    std::vector<std::string> standalone_at;  // ... and where they are ("FILE line N")
+    std::vector<std::string> warnings;
+    std::vector<std::string> dependencies;
+};
+
+// A deck's lines, expanded: an include: inside a slide is replaced by the file's (expanded)
+// text; one alone between slide separators becomes a placeholder line, kPlaceholder N (its
+// slides are spliced in after parsing, see splice_included).
+void expand_lines(const std::string& file, const std::vector<std::u32string>& lines, IncludeState& state,
+                  std::vector<std::u32string>& out, std::vector<LineOrigin>& origins) {
+    char32_t fence = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const std::u32string_view t = trim(lines[i]);
+        const bool fence_line = track_fence(t, true, fence);
+        std::string target;
+        if (fence_line || fence != 0 || !include_line(lines[i], target)) {
+            out.push_back(lines[i]);
+            origins.push_back(LineOrigin{file, static_cast<int>(i) + 1});
+            continue;
+        }
+        const std::string path = resolve_include(file, target);
+        // Alone between separators (or the file's ends): its own slides.
+        std::size_t before = i;
+        while (before > 0 && trim(lines[before - 1]).empty()) {
+            --before;
+        }
+        std::size_t after = i + 1;
+        while (after < lines.size() && trim(lines[after]).empty()) {
+            ++after;
+        }
+        const bool alone = (before == 0 || is_separator(lines[before - 1])) &&
+                           (after == lines.size() || is_separator(lines[after]));
+        std::error_code ec;
+        const bool directory = std::filesystem::is_directory(path, ec);
+        if (alone) {
+            out.push_back(utf8_decode(std::format("{}{}", kPlaceholder, state.standalone.size())));
+            origins.push_back(LineOrigin{file, static_cast<int>(i) + 1});
+            state.standalone.push_back(path);
+            state.standalone_at.push_back(std::format("{} line {}", file, i + 1));
+            continue;
+        }
+        const std::string where = std::format("{} line {}", file, i + 1);
+        std::string text;
+        std::string error;
+        const std::string id = include_identity(path);
+        if (directory) {
+            state.warnings.push_back(std::format("{}: include: {}: a directory goes on slides of its own (put the "
+                                                 "line between --- separators)", where, target));
+            continue;
+        }
+        if (std::find(state.stack.begin(), state.stack.end(), id) != state.stack.end()) {
+            state.warnings.push_back(std::format("{}: include: {}: includes itself", where, target));
+            continue;
+        }
+        if (state.stack.size() >= static_cast<std::size_t>(kMaxIncludeDepth)) {
+            state.warnings.push_back(std::format("{}: include: {}: nested too deep", where, target));
+            continue;
+        }
+        state.dependencies.push_back(path);
+        if (!read_text_file(path, text, error)) {
+            state.warnings.push_back(std::format("{}: include: {}: {}", where, target, error));
+            continue;
+        }
+        state.stack.push_back(id);
+        expand_lines(path, split_lines(text), state, out, origins);
+        state.stack.pop_back();
+    }
+}
+
+// "line N: ..." of the expanded text, as the file and line it came from.
+std::string locate_warning(const std::string& w, const std::string& file, const std::vector<LineOrigin>& origins) {
+    if (!w.starts_with("line ")) {
+        return w;
+    }
+    int n = 0;
+    const char* first = w.data() + 5;
+    const char* last = w.data() + w.size();
+    const std::from_chars_result r = std::from_chars(first, last, n);
+    if (r.ec != std::errc{} || n < 1 || n > static_cast<int>(origins.size())) {
+        return w;
+    }
+    const LineOrigin& o = origins[static_cast<std::size_t>(n - 1)];
+    const std::string rest(r.ptr, last);
+    if (o.file == file) {
+        return std::format("line {}{}", o.line, rest);
+    }
+    return std::format("{} line {}{}", o.file, o.line, rest);
+}
+
+bool load_deck_at(const std::string& path, const SlideSettings* base, std::vector<std::string>& stack, Deck& deck,
+                  std::string& error);
+
+// A slide that is only a placeholder line (kPlaceholder N): N.
+bool placeholder_slide(const Slide& slide, std::size_t& n) {
+    if (slide.blocks.size() != 1 || slide.blocks.front().kind != BlockKind::Paragraph) {
+        return false;
+    }
+    const std::string text = utf8_encode(plain_text(slide.blocks.front().text));
+    const std::string_view mark(kPlaceholder);
+    if (!text.starts_with(mark)) {
+        return false;
+    }
+    std::size_t v = 0;
+    const std::from_chars_result r = std::from_chars(text.data() + mark.size(), text.data() + text.size(), v);
+    if (r.ec != std::errc{} || r.ptr != text.data() + text.size()) {
+        return false;
+    }
+    n = v;
+    return true;
+}
+
+// Puts the slides of every include: on a slide of its own where its placeholder slide is.
+void splice_included(Deck& deck, const IncludeState& state, std::vector<std::string>& stack) {
+    std::vector<Slide> slides;
+    for (Slide& slide : deck.slides) {
+        std::size_t n = 0;
+        if (!placeholder_slide(slide, n) || n >= state.standalone.size()) {
+            slides.push_back(std::move(slide));
+            continue;
+        }
+        const std::string& path = state.standalone[n];
+        Deck part;
+        std::string error;
+        if (!load_deck_at(path, &deck.defaults, stack, part, error)) {
+            deck.warnings.push_back(std::format("{}: include: {}", state.standalone_at[n], error));
+            continue;
+        }
+        for (Slide& s : part.slides) {
+            slides.push_back(std::move(s));
+        }
+        deck.warnings.insert(deck.warnings.end(), part.warnings.begin(), part.warnings.end());
+        deck.dependencies.insert(deck.dependencies.end(), part.dependencies.begin(), part.dependencies.end());
+    }
+    deck.slides = std::move(slides);
+}
+
+// The files of a directory as one deck: the first one's deck header counts for them all.
+bool load_deck_directory(const std::string& dir, const SlideSettings* base, std::vector<std::string>& stack,
+                         Deck& deck, std::string& error) {
+    std::vector<std::string> files;
+    if (!deck_directory_files(dir, files, error)) {
+        return false;
+    }
+    deck.dependencies.push_back(dir);  // a file added or removed changes its modification time
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        Deck part;
+        std::string part_error;
+        if (!load_deck_at(files[i], i == 0 ? base : &deck.defaults, stack, part, part_error)) {
+            deck.warnings.push_back(part_error);
+            continue;
+        }
+        if (deck.slides.empty() && deck.title.empty()) {
+            deck.title = part.title;
+            deck.author = part.author;
+            deck.font = part.font;
+            deck.code_font = part.code_font;
+            deck.layout = part.layout;
+            deck.defaults = part.defaults;
+        }
+        for (Slide& s : part.slides) {
+            deck.slides.push_back(std::move(s));
+        }
+        deck.warnings.insert(deck.warnings.end(), part.warnings.begin(), part.warnings.end());
+        deck.dependencies.insert(deck.dependencies.end(), part.dependencies.begin(), part.dependencies.end());
+    }
+    return true;
+}
+
+bool load_deck_at(const std::string& path, const SlideSettings* base, std::vector<std::string>& stack, Deck& deck,
+                  std::string& error) {
+    const std::string id = include_identity(path);
+    if (std::find(stack.begin(), stack.end(), id) != stack.end()) {
+        error = "includes itself";
+        return false;
+    }
+    if (stack.size() >= static_cast<std::size_t>(kMaxIncludeDepth)) {
+        error = "nested too deep";
+        return false;
+    }
+    const bool nested = !stack.empty();
+    stack.push_back(id);
+    std::error_code ec;
+    bool ok = false;
+    if (std::filesystem::is_directory(path, ec)) {
+        ok = load_deck_directory(path, base, stack, deck, error);
+        stack.pop_back();
+        return ok;
+    }
+    std::string text;
+    if (!read_text_file(path, text, error)) {
+        stack.pop_back();
+        return false;
+    }
+    IncludeState state;
+    state.stack = stack;
+    std::vector<std::u32string> lines;
+    std::vector<LineOrigin> origins;
+    expand_lines(path, split_lines(text), state, lines, origins);
+    std::u32string joined;
+    for (const std::u32string& l : lines) {
+        joined += l;
+        joined.push_back(U'\n');
+    }
+    deck = parse_deck(utf8_encode(joined), base);
     const std::string dir = std::filesystem::path(path).parent_path().string();
     load_deck_images(deck, dir);
     load_deck_themes(deck, dir);
+    for (std::string& w : deck.warnings) {
+        w = locate_warning(w, path, origins);
+    }
+    // An included deck's own warnings name it.
+    if (nested) {
+        for (std::string& w : deck.warnings) {
+            if (!w.starts_with(path)) {
+                w = std::format("{}: {}", path, w);
+            }
+        }
+    }
+    deck.warnings.insert(deck.warnings.end(), state.warnings.begin(), state.warnings.end());
+    deck.dependencies.insert(deck.dependencies.end(), state.dependencies.begin(), state.dependencies.end());
+    if (nested) {
+        deck.dependencies.push_back(path);
+    }
+    splice_included(deck, state, stack);
+    stack.pop_back();
     return true;
+}
+
+}  // namespace
+
+bool load_deck_file(const std::string& path, Deck& deck, std::string& error) {
+    std::vector<std::string> stack;
+    return load_deck_at(path, nullptr, stack, deck, error);
 }
 
 namespace {
@@ -2094,6 +2403,9 @@ void load_deck_themes(Deck& deck, const std::string& base_dir) {
     }
     for (std::size_t i = 0; i < all.size(); ++i) {
         SlideSettings& s = *all[i];
+        if (s.theme_loaded) {
+            continue;  // inherited from an including deck, which found it already
+        }
         bool found = false;
         for (const Loaded& l : loaded) {
             if (l.name == s.theme) {
