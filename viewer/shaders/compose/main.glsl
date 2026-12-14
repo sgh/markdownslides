@@ -30,6 +30,7 @@ void main() {
     if (fx(7)) outline_effect(c, col, uv, px, t);
     col = c.rgb + col * (1.0 - c.a);
     if (fx(2)) col = shine_effect(col, uv, aspect, c);
+    if (fx(11)) col = confetti_effect(col, fc, u_fireworks_t);  // in front of everything
     col += (hash(fc) - 0.5) / 255.0;  // dither against banding in gradients and glows
     o_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

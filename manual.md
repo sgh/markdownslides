@@ -379,6 +379,7 @@ effect: none                               // turn off effects from the deck hea
 | `text-color` | recolours the content in one colour (`text-color #ffb000`; cyan if none is given), keeping its light and dark |
 | `fireworks` | rockets rise and burst into falling, crackling sparks in bright colours: in the sky, over any background and behind the content |
 | `flame` | fire rises from the content, behind it: in an `::: effect flame` section only that section burns (a flaming `::: marquee` inside one; its flames rise in still air and trail behind the moving text) |
+| `confetti` | bright paper pieces tumble down in front of everything, swaying and turning as they fall |
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -438,6 +439,9 @@ in `background:`. Values outside the range make the setting invalid.
 | `flame` | `height` | 1 | 0.1…5 | how high the flames reach (1: about twice the height of body text) |
 | | `flicker` | 1 | 0…4 | how much the tongues of fire sway and break up |
 | | `heat` | 1 | 0…4 | how bright they burn |
+| `confetti` | `density` | 1 | 0…4 | how many pieces (1 = a lively shower) |
+| | `size` | 1 | 0.2…4 | how big they are |
+| | `speed` | 1 | 0…5 | how fast they fall |
 | `crawl` | `speed` | 1 | 0…10 | how fast a `::: crawl` rises, times its `speed=`; 0 stops it. Only for key bindings |
 | backgrounds | `speed` `scale` `intensity` and each one's own | | | see [Animated backgrounds](#6-animated-backgrounds) |
 
@@ -957,7 +961,8 @@ ordinary content. It works with `--local` too, and `--export` uses it.
 - ripple and glitch fade out: paused, there is no ripple and no glitch;
 - flames die out: they burn on, slowing, until they are gone, and flare up again on play;
 - fireworks launch no more rockets: those in the air burst and fade as usual, and on play new
-  ones go up;
+  ones go up; confetti likewise: the pieces in the air fall out of the picture, and on play new
+  ones come in from the top;
 - what has no cycle eases back to its start: the other effects' motion, a crawl, frame
   animations that play once.
 
@@ -977,7 +982,7 @@ animations    none typewriter lines scramble rain slide-in glow
 themes        default matrix amber ocean paper night sunset mono
 layouts       line grid circle helix stack scatter
 backgrounds   gradient aurora plasma waves stars bokeh grid clouds
-effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks flame
+effects       glow shadow shine ripple glitch hologram glass outline text-color fireworks flame confetti
 sections      ::: pulse   ::: effect …   ::: crawl …
 includes      include: FILE   include: DIRECTORY/   (a slide of its own: its slides; in a slide: its text)
 blocks        ::: art   ::: anim   ::: marquee   ::: box   ::: scene   ::: barchart   ::: vfill

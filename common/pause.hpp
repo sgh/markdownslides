@@ -61,8 +61,9 @@ inline double paused_clock(double at, double since, double period, double rate, 
 
 // How long a background takes to slow down to a stop, or to get up to speed again.
 inline constexpr double kPauseGlideTime = 1.2;
-// Paused, fireworks run on this long (seconds at their speed): the last rockets launched burst and fade.
-inline constexpr double kFireworksTail = 4.0;
+// Paused, fireworks and confetti run on this long (seconds at their speed): the last rockets
+// launched burst and fade, the confetti in the air falls out of the picture.
+inline constexpr double kFireworksTail = 7.0;
 
 // A clock that was running at `rate` when the pause found it at `at`, `since` seconds ago: it
 // slows down evenly and stops. Sets `moving` until it has.

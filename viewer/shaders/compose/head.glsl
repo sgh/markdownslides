@@ -33,12 +33,12 @@ layout(std140, binding = 0) uniform ComposeBlock {
     float u_fire_t;  // flame and fireworks (paused, it slows to a stop as they die out)
     float u_flame_drift;  // how fast the burning content scrolls left (a marquee), widths per second
     float u_pause_fade;   // 1, easing to 0 when paused: flames die out
-    float u_fireworks_t;  // fireworks (paused, it runs on a while, launching nothing new)
+    float u_fireworks_t;  // fireworks and confetti (paused, it runs on a while, launching nothing new)
     // Effect properties (layout: common/effect_slots.hpp): 0..3 the background's (speed, scale,
     // intensity, its own), then four per content effect: glow 4, shadow 8, shine 12, ripple 16,
-    // glitch 20, hologram 24, glass 28, outline 32, text-color 36, fireworks 40, flame 44; the
-    // background's second own 48, crawl.speed 49.
-    float u_p[50];
+    // glitch 20, hologram 24, glass 28, outline 32, text-color 36, fireworks 40, flame 44,
+    // confetti 48; the background's second own 52, crawl.speed 53.
+    float u_p[54];
 };
 layout(binding = 2) uniform sampler2D u_content;
 layout(binding = 3) uniform sampler2D u_under;

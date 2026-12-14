@@ -69,6 +69,10 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"flicker", 1.0f, 0.0f, 4.0f},    // how much the tongues of fire sway and break up
      {"heat", 1.0f, 0.0f, 4.0f},       // how bright they burn
      {}},  // flame
+    {{"density", 1.0f, 0.0f, 4.0f},  // how many pieces (1 = a lively shower)
+     {"size", 1.0f, 0.2f, 4.0f},     // how big they are
+     {"speed", 1.0f, 0.0f, 5.0f},    // how fast they fall
+     {}},  // confetti
 };
 
 // crawl.speed: a ::: crawl rises at its speed= times this (0 stops it).

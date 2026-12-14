@@ -280,7 +280,7 @@ constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "wave
 
 constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",     "glitch",
                                                 "hologram", "glass",  "outline", "text-color", "fireworks",
-                                                "flame"};
+                                                "flame",    "confetti"};
 
 constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
 
