@@ -56,7 +56,7 @@
 namespace mds::proto {
 
 inline constexpr std::uint32_t kMagic = 0x3153444Du;  // "MDS1"
-inline constexpr std::uint16_t kVersion = 23;
+inline constexpr std::uint16_t kVersion = 24;
 inline constexpr std::uint32_t kMaxMessage = 64u * 1024u * 1024u;
 inline constexpr std::uint16_t kHudLayer = 0xFFFF;
 inline constexpr std::uint16_t kCameraTrack = 0xFFFE;
@@ -277,6 +277,7 @@ struct OpAnim {
     float w_from = -1;  // rects: starting width (negative: no growth)
     float alpha_to = 1;    // the alpha it ends at (below alpha_from: it fades out)
     float scale_from = 1;  // the size it starts at (morph: the old slide's size)
+    float h_from = -1;     // rects: starting height, growing from the top edge (negative: none)
 };
 
 struct DrawOp {

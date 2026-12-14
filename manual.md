@@ -177,7 +177,7 @@ These blend the old slide into the new one, as shaders.
 | `melt` | the old slide slides down in columns that start one after another, so its edge ripples like running paint. Takes 1.6 s by default |
 | `zoom-in` | the old slide rushes towards you, blurred, uncovering the new one |
 | `zoom-out` | the new slide comes in from larger and settles into place |
-| `morph` | what the two slides share (the same words in the same font, the same shapes) glides and resizes from where it was to where it is now; the rest fades out and in. Takes 1.2 s by default |
+| `morph` | what the two slides share glides and resizes from where it was to where it is now, while the backgrounds blend and the rest fades out and in. Shared means: text that is the same, or starts with the same two words or more (only those move), in the same font; boxes of the same colours, stretched to their new size. Takes 1.2 s by default |
 | `random` | a different flat transition each time |
 
 `explode` and `melt` are **one-way**: going back blows up or melts the slide you are leaving,

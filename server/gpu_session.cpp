@@ -132,6 +132,9 @@ bool flat_kind(TransitionKind k, proto::FlatTransition& out) {
         case TransitionKind::Melt: out = proto::FlatTransition::Melt; return true;
         case TransitionKind::ZoomIn: out = proto::FlatTransition::ZoomIn; return true;
         case TransitionKind::ZoomOut: out = proto::FlatTransition::ZoomOut; return true;
+        // The two layers show the same morphing content (see the frame loop): only their
+        // backgrounds differ, and those blend.
+        case TransitionKind::Morph: out = proto::FlatTransition::Fade; return true;
         default: return false;
     }
 }
@@ -826,6 +829,19 @@ void GpuSession::run(std::stop_token stop) {
             const RichOutput out = presenter_.compose_rich(rich_view(), *fonts_);
             if (presenter_.slide_count() > 0) {
                 send_slide(presenter_.index(), out);
+                const int morph = presenter_.morph_from();
+                if (morph != morph_layer_ && morph_layer_ >= 0 && morph_layer_ < presenter_.slide_count()) {
+                    // The morph is over (or another began): that slide's own content again.
+                    const Deck& deck = presenter_.deck();
+                    send_draw(morph_layer_, render_rich(deck, morph_layer_, rich_view(),
+                                                        deck.slides[static_cast<std::size_t>(morph_layer_)].steps, 0.0,
+                                                        RichAnimation{}, *fonts_)
+                                                .list);
+                }
+                if (morph >= 0 && morph < presenter_.slide_count()) {
+                    send_draw(morph, out.list);  // the same content over its own background
+                }
+                morph_layer_ = morph;
             } else {
                 send_draw(0, out.list);
             }

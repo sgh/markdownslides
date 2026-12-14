@@ -1786,72 +1786,186 @@ proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichVie
 
 namespace {
 
-bool near(float a, float b, float tolerance) {
-    return std::abs(a - b) <= tolerance;
+// Text ops split into words (morph matches word by word: a heading that keeps its first words
+// keeps them in place). Underlined or struck-through runs stay whole: their line spans the gaps.
+// `run[i]`: which op word i came from; `nth[i]`: its place in that op (0, 1, ...).
+void split_words(const std::vector<proto::DrawOp>& in, std::size_t end, std::vector<proto::DrawOp>& out,
+                 std::vector<std::uint32_t>& run, std::vector<std::uint32_t>& nth) {
+    for (std::size_t k = 0; k < end; ++k) {
+        const proto::DrawOp& op = in[k];
+        if (op.kind != proto::OpKind::Text || op.deco != 0 || op.xs.size() != op.text.size()) {
+            out.push_back(op);
+            run.push_back(static_cast<std::uint32_t>(k));
+            nth.push_back(0);
+            continue;
+        }
+        std::uint32_t count = 0;
+        std::size_t i = 0;
+        while (i < op.text.size()) {
+            while (i < op.text.size() && (op.text[i] == U' ' || op.text[i] == U'\u00a0')) {
+                ++i;
+            }
+            std::size_t j = i;
+            while (j < op.text.size() && op.text[j] != U' ' && op.text[j] != U'\u00a0') {
+                ++j;
+            }
+            if (j > i) {
+                proto::DrawOp word = op;
+                word.text = op.text.substr(i, j - i);
+                word.xs.assign(op.xs.begin() + static_cast<std::ptrdiff_t>(i), op.xs.begin() + static_cast<std::ptrdiff_t>(j));
+                for (float& x : word.xs) {
+                    x -= op.xs[i];
+                }
+                word.x = op.x + op.xs[i];
+                word.w = (j < op.xs.size() ? op.xs[j] : op.w) - op.xs[i];
+                out.push_back(word);
+                run.push_back(static_cast<std::uint32_t>(k));
+                nth.push_back(count++);
+            }
+            i = j;
+        }
+    }
 }
 
-// Whether `b` (new) can be `a` (old), moved and evenly resized; `scale` is a's size over b's.
-bool morph_match(const proto::DrawOp& a, const proto::DrawOp& b, float& scale) {
-    if (a.kind != b.kind || a.crawl || b.crawl || a.marquee != 0 || b.marquee != 0) {
+// Whether new op `b` can grow out of old op `a`: the same word in the same font (any size), or
+// a rect of the same colours and corners (any size).
+bool morph_match(const proto::DrawOp& a, const proto::DrawOp& b) {
+    if (a.kind != b.kind || a.crawl || b.crawl || a.marquee != 0 || b.marquee != 0 || b.animated) {
         return false;
     }
     if (a.kind == proto::OpKind::Text) {
-        if (a.text != b.text || a.font != b.font || a.deco != b.deco || !(b.size > 0.0f)) {
-            return false;
-        }
-        scale = a.size / b.size;
-        return true;
+        return a.text == b.text && a.font == b.font && a.deco == b.deco && b.size > 0.0f;
     }
-    if (a.fill != b.fill || a.stroke != b.stroke || !(b.w > 0.0f) || !(b.h > 0.0f)) {
-        return false;
-    }
-    scale = a.w / b.w;
-    return near(a.h, b.h * scale, 1.0f) && near(a.radius, b.radius * scale, 1.0f);
+    return a.fill == b.fill && a.stroke == b.stroke && std::abs(a.radius - b.radius) <= 1.0f && b.w > 0.0f &&
+           b.h > 0.0f;
 }
+
+float op_cx(const proto::DrawOp& op) {
+    return op.x + op.w * 0.5f;
+}
+
+float op_cy(const proto::DrawOp& op) {
+    return op.kind == proto::OpKind::Text ? op.y - op.size * 0.35f : op.y + op.h * 0.5f;
+}
+
+struct MorphPair {
+    float distance = 0.0f;  // the most words first, then the nearest
+    std::uint32_t to = 0;
+    std::uint32_t from = 0;
+    std::uint32_t words = 1;
+};
 
 }  // namespace
 
 void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration) {
     const float d = static_cast<float>(duration);
-    const std::size_t to_end = std::min<std::size_t>(to.chrome_from, to.ops.size());
-    const std::size_t from_end = std::min<std::size_t>(from.chrome_from, from.ops.size());
-    std::vector<bool> used(from_end, false);
-    for (std::size_t i = 0; i < to_end; ++i) {
-        proto::DrawOp& op = to.ops[i];
+    std::vector<proto::DrawOp> b;
+    std::vector<proto::DrawOp> a;
+    std::vector<std::uint32_t> b_run;
+    std::vector<std::uint32_t> b_nth;
+    std::vector<std::uint32_t> a_run;
+    std::vector<std::uint32_t> a_nth;
+    split_words(to.ops, std::min<std::size_t>(to.chrome_from, to.ops.size()), b, b_run, b_nth);
+    split_words(from.ops, std::min<std::size_t>(from.chrome_from, from.ops.size()), a, a_run, a_nth);
+    // Runs (a text op, or a rect) are paired, the nearest first: each takes the closest one that is
+    // still free, so what is on both slides in several places is not sent across the slide. Text
+    // runs pair when they are the same, or start with the same two words or more (a heading that
+    // keeps its first words); those words glide, the rest of the run fades. A word on its own
+    // that happens to be on both slides stays where it is: words flying about one by one are a
+    // mess, not a morph.
+    std::vector<std::size_t> b_first;  // index in b of each new run's first word
+    std::vector<std::size_t> a_first;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        if (b_nth[i] == 0) {
+            b_first.push_back(i);
+        }
+    }
+    for (std::size_t j = 0; j < a.size(); ++j) {
+        if (a_nth[j] == 0) {
+            a_first.push_back(j);
+        }
+    }
+    std::vector<MorphPair> pairs;
+    for (std::size_t ri = 0; ri < b_first.size(); ++ri) {
+        const std::size_t i0 = b_first[ri];
+        for (std::size_t rj = 0; rj < a_first.size(); ++rj) {
+            const std::size_t j0 = a_first[rj];
+            std::size_t n = 0;
+            while (i0 + n < b.size() && j0 + n < a.size() && b_run[i0 + n] == b_run[i0] && a_run[j0 + n] == a_run[j0] &&
+                   morph_match(a[j0 + n], b[i0 + n])) {
+                ++n;
+            }
+            const bool b_ends = i0 + n >= b.size() || b_run[i0 + n] != b_run[i0];
+            const bool a_ends = j0 + n >= a.size() || a_run[j0 + n] != a_run[j0];
+            if (n == 0 || (n < 2 && !(b_ends && a_ends))) {
+                continue;
+            }
+            MorphPair p;
+            p.distance = std::hypot(op_cx(a[j0]) - op_cx(b[i0]), op_cy(a[j0]) - op_cy(b[i0])) - 1e5f * n;
+            p.to = static_cast<std::uint32_t>(i0);
+            p.from = static_cast<std::uint32_t>(j0);
+            p.words = static_cast<std::uint32_t>(n);
+            pairs.push_back(p);
+        }
+    }
+    for (std::size_t i = 1; i < pairs.size(); ++i) {
+        for (std::size_t k = i; k > 0 && pairs[k].distance < pairs[k - 1].distance; --k) {
+            std::swap(pairs[k], pairs[k - 1]);
+        }
+    }
+    std::vector<int> match(b.size(), -1);
+    std::vector<bool> used(a.size(), false);
+    for (const MorphPair& p : pairs) {
+        if (match[p.to] < 0 && !used[p.from]) {
+            for (std::uint32_t w = 0; w < p.words; ++w) {
+                match[p.to + w] = static_cast<int>(p.from + w);
+                used[p.from + w] = true;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        proto::DrawOp& op = b[i];
         if (op.animated || op.crawl || op.marquee != 0) {
             continue;  // it has a motion of its own
         }
         op.animated = true;
         op.anim = proto::OpAnim{};
-        bool found = false;
-        for (std::size_t j = 0; j < from_end && !found; ++j) {
-            float scale = 1.0f;
-            if (!used[j] && morph_match(from.ops[j], op, scale)) {
-                used[j] = true;
-                found = true;
-                op.anim.duration = d;
-                op.anim.ease = proto::Ease::InOut;
-                op.anim.dx = from.ops[j].x - op.x;
-                op.anim.dy = from.ops[j].y - op.y;
-                op.anim.scale_from = scale;
+        if (match[i] >= 0) {
+            const proto::DrawOp& old = a[static_cast<std::size_t>(match[i])];
+            op.anim.duration = d;
+            op.anim.ease = proto::Ease::InOut;
+            op.anim.dx = old.x - op.x;
+            op.anim.dy = old.y - op.y;
+            if (op.kind == proto::OpKind::Text) {
+                op.anim.scale_from = old.size / op.size;
+            } else {
+                op.anim.w_from = old.w;  // stretched from the old rect's corner to the new one's
+                op.anim.h_from = old.h;
             }
-        }
-        if (!found) {
+        } else {
             // New: comes in once the others are on their way.
             op.anim.delay = d * 0.35f;
             op.anim.duration = d * 0.65f;
             op.anim.alpha_from = 0.0f;
         }
     }
-    // Gone: the old slide's other ops fade out where they were, beneath the new ones.
+    // Gone: the old slide's other ops fade out where they were, beneath the new ones. A marquee
+    // keeps scrolling while it fades.
     std::vector<proto::DrawOp> ops;
-    for (std::size_t j = 0; j < from_end; ++j) {
-        if (used[j] || from.ops[j].crawl || from.ops[j].marquee != 0) {
+    const std::size_t own_marquees = to.marquees.size();
+    for (const proto::Marquee& m : from.marquees) {
+        to.marquees.push_back(m);
+    }
+    for (std::size_t j = 0; j < a.size(); ++j) {
+        if (used[j] || a[j].crawl) {
             continue;
         }
-        proto::DrawOp op = from.ops[j];
+        proto::DrawOp op = a[j];
         op.pulse = 0;
         op.fx_group = 0;
+        if (op.marquee != 0) {
+            op.marquee = static_cast<std::uint8_t>(std::min<std::size_t>(own_marquees + op.marquee, 255));
+        }
         op.animated = true;
         op.anim = proto::OpAnim{};
         op.anim.duration = d * 0.5f;
@@ -1859,14 +1973,16 @@ void morph_lists(proto::DrawList& to, const proto::DrawList& from, double durati
         op.anim.alpha_to = 0.0f;
         ops.push_back(op);
     }
-    const std::size_t gone = ops.size();
-    for (proto::DrawOp& op : to.ops) {
+    const std::size_t content = ops.size() + b.size();
+    for (proto::DrawOp& op : b) {
         ops.push_back(op);
     }
-    to.ops = std::move(ops);
-    if (to.chrome_from < 0xFFFFFFFFu) {
-        to.chrome_from += static_cast<std::uint32_t>(gone);
+    for (std::size_t k = std::min<std::size_t>(to.chrome_from, to.ops.size()); k < to.ops.size(); ++k) {
+        ops.push_back(to.ops[k]);
     }
+    const bool chrome = to.chrome_from < to.ops.size();
+    to.ops = std::move(ops);
+    to.chrome_from = chrome ? static_cast<std::uint32_t>(content) : 0xFFFFFFFFu;
 }
 
 }  // namespace mds

@@ -79,6 +79,7 @@ private:
     bool ready_ = false;  // Hello received
     bool needs_rebuild_ = true;
     std::vector<bool> layer_sent_;
+    int morph_layer_ = -1;  // a slide showing the current slide's morph content (see the frame loop)
     std::unique_ptr<FontSet> fonts_;
     std::string font_families_;  // "sans|mono" the fonts were loaded for
     int fonts_sent_ = 0;

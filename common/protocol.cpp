@@ -463,6 +463,7 @@ bool op_fields(IO& io, O& op) {
         io.vf(op.anim.w_from);
         io.vf(op.anim.alpha_to);
         io.vf(op.anim.scale_from);
+        io.vf(op.anim.h_from);
         io.v8(op.anim.ease);
     }
     if (op.kind == OpKind::Rect) {

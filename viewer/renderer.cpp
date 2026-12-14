@@ -1162,7 +1162,11 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
             if (op.animated && op.anim.w_from >= 0.0f) {
                 w = op.anim.w_from + (op.w - op.anim.w_from) * st.grow;  // grows from its left edge
             }
-            push_rect(v, x, y, w * st.scale, op.h * st.scale, op.radius * st.scale, fill, stroke,
+            float h = op.h;
+            if (op.animated && op.anim.h_from >= 0.0f) {
+                h = op.anim.h_from + (op.h - op.anim.h_from) * st.grow;  // and from its top edge
+            }
+            push_rect(v, x, y, w * st.scale, h * st.scale, op.radius * st.scale, fill, stroke,
                       op.stroke_w * st.scale, margin);
             continue;
         }
