@@ -1280,6 +1280,8 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
     }
     const double n = std::max(1, count);
     constexpr double kTypeRate = 55.0;  // typewriter glyphs per second
+    constexpr double kGlowRate = 80.0;  // glow: glyphs its front passes per second
+    constexpr double kGlowLongest = 3.0;  // ... taking at most this long
     double end = 0.0;
     int index = 0;
     for (FinalOp& f : ops) {
@@ -1326,8 +1328,10 @@ double animate(std::vector<FinalOp>& ops, const RichAnimation& a, double width, 
                 break;
             case AnimationKind::Glow: {
                 // A bright front sweeps through the text in reading order; text ahead of it is faint.
-                // It starts at once: the first glyph lights up as the slide's transition ends.
-                const double k = 1.4 / 1.3;
+                // It starts at once: the first glyph lights up as the slide's transition ends. It
+                // moves at a steady pace (a longer line takes longer), but never takes more than a
+                // few seconds over a whole slide.
+                const double k = std::min(n / kGlowRate, kGlowLongest);
                 m.delay = static_cast<float>((i / n) * k);
                 m.alpha_from = 0.12f;
                 m.flash_at = static_cast<float>((i / n + 0.03) * k);

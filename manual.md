@@ -234,7 +234,7 @@ eased moves creep through their last part, and a slide being uncovered is plain 
 | `scramble` | the text starts as random characters that resolve into the real ones, front to back |
 | `rain` | letters fall from above in random order and bounce into place |
 | `slide-in` | lines slide in from the right, one after another |
-| `glow` | a bright front sweeps through the text in reading order, lighting it up |
+| `glow` | a bright front sweeps through the text in reading order, lighting it up, at a steady 80 characters a second (at most 3 s for all of it) |
 
 ---
 
