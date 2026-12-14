@@ -1849,15 +1849,14 @@ float op_cy(const proto::DrawOp& op) {
 }
 
 struct MorphPair {
-    float distance = 0.0f;  // the most words first, then the nearest
+    float distance = 0.0f;
     std::uint32_t to = 0;
     std::uint32_t from = 0;
-    std::uint32_t words = 1;
 };
 
 }  // namespace
 
-void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration) {
+void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration, std::uint32_t seed) {
     const float d = static_cast<float>(duration);
     std::vector<proto::DrawOp> b;
     std::vector<proto::DrawOp> a;
@@ -1867,45 +1866,19 @@ void morph_lists(proto::DrawList& to, const proto::DrawList& from, double durati
     std::vector<std::uint32_t> a_nth;
     split_words(to.ops, std::min<std::size_t>(to.chrome_from, to.ops.size()), b, b_run, b_nth);
     split_words(from.ops, std::min<std::size_t>(from.chrome_from, from.ops.size()), a, a_run, a_nth);
-    // Runs (a text op, or a rect) are paired, the nearest first: each takes the closest one that is
-    // still free, so what is on both slides in several places is not sent across the slide. Text
-    // runs pair when they are the same, or start with the same two words or more (a heading that
-    // keeps its first words); those words glide, the rest of the run fades. A word on its own
-    // that happens to be on both slides stays where it is: words flying about one by one are a
-    // mess, not a morph.
-    std::vector<std::size_t> b_first;  // index in b of each new run's first word
-    std::vector<std::size_t> a_first;
-    for (std::size_t i = 0; i < b.size(); ++i) {
-        if (b_nth[i] == 0) {
-            b_first.push_back(i);
-        }
-    }
-    for (std::size_t j = 0; j < a.size(); ++j) {
-        if (a_nth[j] == 0) {
-            a_first.push_back(j);
-        }
-    }
+    // Every possible pairing of the same word (or like rects), nearest first: each takes the
+    // closest one that is still free, so a word that is on both slides in several places does not
+    // cross the slide when it need not.
     std::vector<MorphPair> pairs;
-    for (std::size_t ri = 0; ri < b_first.size(); ++ri) {
-        const std::size_t i0 = b_first[ri];
-        for (std::size_t rj = 0; rj < a_first.size(); ++rj) {
-            const std::size_t j0 = a_first[rj];
-            std::size_t n = 0;
-            while (i0 + n < b.size() && j0 + n < a.size() && b_run[i0 + n] == b_run[i0] && a_run[j0 + n] == a_run[j0] &&
-                   morph_match(a[j0 + n], b[i0 + n])) {
-                ++n;
+    for (std::size_t i = 0; i < b.size(); ++i) {
+        for (std::size_t j = 0; j < a.size(); ++j) {
+            if (morph_match(a[j], b[i])) {
+                MorphPair p;
+                p.distance = std::hypot(op_cx(a[j]) - op_cx(b[i]), op_cy(a[j]) - op_cy(b[i]));
+                p.to = static_cast<std::uint32_t>(i);
+                p.from = static_cast<std::uint32_t>(j);
+                pairs.push_back(p);
             }
-            const bool b_ends = i0 + n >= b.size() || b_run[i0 + n] != b_run[i0];
-            const bool a_ends = j0 + n >= a.size() || a_run[j0 + n] != a_run[j0];
-            if (n == 0 || (n < 2 && !(b_ends && a_ends))) {
-                continue;
-            }
-            MorphPair p;
-            p.distance = std::hypot(op_cx(a[j0]) - op_cx(b[i0]), op_cy(a[j0]) - op_cy(b[i0])) - 1e5f * n;
-            p.to = static_cast<std::uint32_t>(i0);
-            p.from = static_cast<std::uint32_t>(j0);
-            p.words = static_cast<std::uint32_t>(n);
-            pairs.push_back(p);
         }
     }
     for (std::size_t i = 1; i < pairs.size(); ++i) {
@@ -1917,12 +1890,28 @@ void morph_lists(proto::DrawList& to, const proto::DrawList& from, double durati
     std::vector<bool> used(a.size(), false);
     for (const MorphPair& p : pairs) {
         if (match[p.to] < 0 && !used[p.from]) {
-            for (std::uint32_t w = 0; w < p.words; ++w) {
-                match[p.to + w] = static_cast<int>(p.from + w);
-                used[p.from + w] = true;
+            match[p.to] = static_cast<int>(p.from);
+            used[p.from] = true;
+        }
+    }
+    // Where the other words come from: the old slide's words that are not anyone's match, in a
+    // random order (each once, before any is used again); then all its words; then its rects.
+    std::vector<std::size_t> pool;
+    for (int pass = 0; pass < 3 && pool.empty(); ++pass) {
+        for (std::size_t j = 0; j < a.size(); ++j) {
+            if (a[j].crawl || a[j].marquee != 0) {
+                continue;  // they move on their own: where they are is not where they were laid out
+            }
+            const bool word = a[j].kind == proto::OpKind::Text;
+            if ((pass == 0 && word && !used[j]) || (pass == 1 && word) || (pass == 2 && !word)) {
+                pool.push_back(j);
             }
         }
     }
+    for (std::size_t i = pool.size(); i > 1; --i) {
+        std::swap(pool[i - 1], pool[hash32(seed, static_cast<std::uint32_t>(i)) % i]);
+    }
+    std::size_t next_source = 0;
     for (std::size_t i = 0; i < b.size(); ++i) {
         proto::DrawOp& op = b[i];
         if (op.animated || op.crawl || op.marquee != 0) {
@@ -1942,8 +1931,32 @@ void morph_lists(proto::DrawList& to, const proto::DrawList& from, double durati
                 op.anim.w_from = old.w;  // stretched from the old rect's corner to the new one's
                 op.anim.h_from = old.h;
             }
+        } else if (op.kind == proto::OpKind::Text) {
+            // A word of its own: it flies in from somewhere on the old slide, starting at that
+            // word's size, and shows itself on the way.
+            float sx = 0.0f;
+            float sy = 0.0f;
+            float size = op.size;
+            if (!pool.empty()) {
+                const proto::DrawOp& src = a[pool[next_source % pool.size()]];
+                ++next_source;
+                sx = src.x;
+                sy = src.kind == proto::OpKind::Text ? src.y : src.y + src.h * 0.5f + op.size * 0.35f;
+                size = src.kind == proto::OpKind::Text ? src.size : std::clamp(src.h, op.size * 0.4f, op.size * 2.5f);
+            } else {
+                sx = static_cast<float>(mds::hash01(seed, static_cast<std::uint32_t>(i), 1u)) * to.width * 0.9f;
+                sy = static_cast<float>(mds::hash01(seed, static_cast<std::uint32_t>(i), 2u)) * to.height * 0.9f +
+                     op.size;
+            }
+            op.anim.duration = d;
+            op.anim.ease = proto::Ease::InOut;
+            op.anim.dx = sx - op.x;
+            op.anim.dy = sy - op.y;
+            op.anim.scale_from = op.size > 0.0f ? size / op.size : 1.0f;
+            op.anim.alpha_from = 0.0f;
+            op.anim.alpha_rate = 2.5f;  // fully there 40 % of the way
         } else {
-            // New: comes in once the others are on their way.
+            // A rect of its own: comes in once the others are on their way.
             op.anim.delay = d * 0.35f;
             op.anim.duration = d * 0.65f;
             op.anim.alpha_from = 0.0f;

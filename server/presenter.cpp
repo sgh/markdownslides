@@ -564,7 +564,8 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     const bool morphing = morph_from_ >= 0;
     if (morphing) {
         const RichOutput old = render_rich(*deck_, morph_from_, view, morph_step_, 0.0, RichAnimation{}, fonts);
-        morph_lists(out.list, old.list, morph_end_ - morph_start_);
+        morph_lists(out.list, old.list, morph_end_ - morph_start_,
+                    static_cast<std::uint32_t>(std::llround(morph_start_ * 1000.0)));
         out.list.anim_time = static_cast<float>(t_now - morph_start_);
         out.list.anim_serial = static_cast<std::uint32_t>(std::llround(morph_start_ * 1000.0)) ^ 0x6d6f7270u;
     }

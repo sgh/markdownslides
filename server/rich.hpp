@@ -55,10 +55,12 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
                        const RichCount& count = RichCount{});
 
 // Morph: `to` (the new slide) is made to grow out of `from` (the old one) over `duration` seconds
-// of its animation clock. Ops on both, matched in order (text: the same words in the same font;
-// rects: the same colours and shape), glide and resize from their old place; the new slide's other
-// ops fade in, and the old one's fade out. Chrome (footer, progress) is the new slide's, still.
-void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration);
+// of its animation clock. Every word of the new slide flies in from a word of the old one: the
+// nearest same word if there is one, else one picked at random (`seed`), whose size it starts at;
+// with no words on the old slide, from one of its rects, or from anywhere. Rects of the same
+// colours glide and stretch from the nearest one; other rects fade in, and what is left of the old
+// slide fades out. Chrome (footer, progress) is the new slide's, still.
+void morph_lists(proto::DrawList& to, const proto::DrawList& from, double duration, std::uint32_t seed);
 
 // The overlay layer (transparent): the help box and the go-to prompt; either may be empty.
 proto::DrawList render_rich_overlay(const SlideSettings& settings, const RichView& view,
