@@ -192,7 +192,7 @@ camera between them. Going back flies the same way in reverse.
 | Name | What happens |
 |---|---|
 | `fly` | a curved flight with a lift |
-| `zoom` | pulls far back, then dives in |
+| `zoom` | pulls straight back until both slides and their neighbours are in view, then dives straight into the new one |
 | `cube` | the next slide sits on a cube face, and the camera orbits 90° to it |
 | `flip` | the next slide is on the back of this one, and the camera orbits 180° |
 | `fall` | the old slide tips towards the viewer about its bottom edge and fades |

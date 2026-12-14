@@ -560,10 +560,26 @@ void StageDirector::transition_3d(const Navigation& nav, double now, std::vector
     const double sign = nav.backward ? -1.0 : 1.0;
 
     switch (nav.kind) {
-        case TransitionKind::Fly:
+        case TransitionKind::Fly: {
+            emit(proto::kCameraTrack, camera_, {flight(cam_from, cam_to, t, 1.0, geo_.slide_h)}, now, out);
+            return;
+        }
         case TransitionKind::Zoom: {
-            const double lift = nav.kind == TransitionKind::Zoom ? 2.6 : 1.0;
-            emit(proto::kCameraTrack, camera_, {flight(cam_from, cam_to, t, lift, geo_.slide_h)}, now, out);
+            // Straight back, far enough to see both slides and what lies around them; a beat up
+            // there; then straight down into B. (Fly arcs across instead.)
+            Vec3 back = rotate(cam_from.rotation, kFront) + rotate(cam_to.rotation, kFront);
+            if (length(back) < 0.2) {
+                back = rotate(cam_from.rotation, kFront);
+            }
+            const double separation = length(slide_b.position - slide_a.position);
+            const double reach = std::max(3.0, 1.8 * (separation + geo_.slide_w) / geo_.slide_w);
+            Pose high = cam_from;
+            high.position = lerp(slide_a.position, slide_b.position, 0.5) + normalized(back) * (geo_.distance * reach);
+            high.rotation = slerp(cam_from.rotation, cam_to.rotation, 0.5);
+            Motion out_of = linear(cam_from, high, t * 0.45, MotionEase::Smooth);
+            Motion into = linear(high, cam_to, t * 0.45, MotionEase::Smooth);
+            into.start = t * 0.55;
+            emit(proto::kCameraTrack, camera_, {out_of, into}, now, out);
             return;
         }
         case TransitionKind::Cube:
