@@ -70,7 +70,12 @@ public:
 
     // True if the next compose_rich() would differ from the last one (navigation, animation, live
     // content).
-    [[nodiscard]] bool needs_frame() const noexcept { return busy_ || dirty_ || toast_until_ > 0.0; }
+    [[nodiscard]] bool needs_frame() const {
+        return busy_ || dirty_ || toast_until_ > 0.0 || (wake_at_ > 0.0 && now() >= wake_at_);
+    }
+    // Seconds until the current slide changes by itself and needs laying out again (-1: never,
+    // or it is laid out on every frame anyway).
+    [[nodiscard]] double seconds_to_wake() const;
     // The current slide as a display list, content animation applied. Transitions are the
     // viewer's (see Navigation).
     RichOutput compose_rich(const RichView& view, FontSet& fonts);
@@ -160,6 +165,7 @@ private:
 
     bool dirty_ = true;
     bool busy_ = true;
+    double wake_at_ = 0.0;  // when the slide's next frame animation frame is due (0: none)
     bool help_ = false;
     bool quit_ = false;
     bool repaint_ = false;

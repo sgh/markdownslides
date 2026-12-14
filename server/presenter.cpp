@@ -240,6 +240,13 @@ void Presenter::tick() {
     }
 }
 
+double Presenter::seconds_to_wake() const {
+    if (wake_at_ <= 0.0 || busy_) {
+        return -1.0;
+    }
+    return std::max(0.0, wake_at_ - now());
+}
+
 double Presenter::seconds_to_auto_step() const {
     if (!auto_on_ || paused_ || slide_count() == 0) {
         return -1.0;
@@ -588,7 +595,12 @@ RichOutput Presenter::compose_rich(const RichView& view, FontSet& fonts) {
     if (animation_active_ && anim.elapsed >= 0.0 && !out.animating) {
         animation_active_ = false;
     }
-    busy_ = (out.live && !deck_->still) || animation_active_ || out.counting || morphing;
+    // Frame animations change a few times a second: the slide is laid out again when the next
+    // frame is due, not on every frame in between.
+    const bool live = out.live && !deck_->still;
+    const bool timed = live && out.next_change > 0.0;
+    wake_at_ = timed ? t_now + out.next_change + 0.001 : 0.0;
+    busy_ = (live && !timed) || animation_active_ || out.counting || morphing;
     dirty_ = false;
     return out;
 }

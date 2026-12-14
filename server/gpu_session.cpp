@@ -741,6 +741,10 @@ void GpuSession::run(std::stop_token stop) {
         if (auto_wait >= 0.0) {
             timeout = std::min(timeout, static_cast<int>(std::ceil(auto_wait * 1000.0)));
         }
+        const double wake = ready_ ? presenter_.seconds_to_wake() : -1.0;
+        if (wake >= 0.0) {
+            timeout = std::min(timeout, static_cast<int>(std::ceil(wake * 1000.0)));
+        }
         if (shared_ != nullptr && ready_) {
             timeout = std::min(timeout, 40);  // another viewer may move: follow it promptly
         }

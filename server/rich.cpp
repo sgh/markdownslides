@@ -511,6 +511,8 @@ public:
     // Paused `since` seconds ago (see render_rich); live() then means still settling.
     void set_pause(double since) { pause_since_ = since; }
     [[nodiscard]] bool live() const { return pause_since_ >= 0.0 ? settling_ : live_; }
+    // Seconds until a frame animation shows its next frame (0: it keeps changing; -1: none).
+    [[nodiscard]] double next_change() const { return pause_since_ >= 0.0 ? (settling_ ? 0.0 : -1.0) : next_change_; }
     [[nodiscard]] int auto_pictures() const { return auto_pics_; }
     [[nodiscard]] double gap_before(std::size_t i) const { return gaps_[i]; }
     void set_count(const RichCount& count) { count_ = count; }
@@ -640,6 +642,7 @@ private:
     std::vector<Piece> pieces_;
     std::vector<double> gaps_;
     bool live_ = false;
+    double next_change_ = -1.0;
     int auto_pics_ = 0;
     bool in_list_ = false;
     bool prev_heading_ = false;
@@ -1007,7 +1010,12 @@ void RichLayout::add_animation(const Block& b) {
     const double t = block_time(b.loop && b.fps > 0.0 ? static_cast<double>(n) / b.fps : 0.0);
     const long f = static_cast<long>(std::floor(t * b.fps + 1e-6));
     const long idx = b.loop ? f % n : std::min(f, n - 1);
-    live_ = live_ || (n > 1 && (b.loop || f < n - 1));
+    if (n > 1 && (b.loop || f < n - 1)) {
+        live_ = true;
+        // Its next frame: the slide need not be laid out again before then.
+        const double flip = pause_since_ < 0.0 && b.fps > 0.0 ? (static_cast<double>(f + 1) / b.fps - t) : 0.0;
+        next_change_ = next_change_ < 0.0 ? std::max(0.0, flip) : std::min(next_change_, std::max(0.0, flip));
+    }
     // Pad to the tallest frame so the block keeps its size while it plays.
     std::vector<std::u32string> lines = b.frames[static_cast<std::size_t>(idx)];
     std::size_t height = 0;
@@ -1588,6 +1596,7 @@ RichOutput render_rich(const Deck& deck, int index, const RichView& view, int st
                 total += gaps.back() + pieces[i].h;
             }
             out.live = layout.live();
+            out.next_change = layout.next_change();
             out.counting = layout.counting();
             out.list.crawl_speed = static_cast<float>(layout.crawl_speed);
             out.list.crawl_tilt = static_cast<float>(layout.crawl_tilt);

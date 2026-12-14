@@ -40,6 +40,9 @@ struct RichOutput {
     proto::DrawList list;
     std::vector<Graphic> graphics;  // pictures, with areas in layer pixels
     bool live = false;              // time-dependent content (marquees, scenes, frame animations)
+    // Seconds until it looks different by itself (a frame animation's next frame; 0: it changes
+    // all the time; -1: never). Laying it out again sooner gives the same picture.
+    double next_change = -1.0;
     bool animating = false;         // the content animation has not finished
     double settled = 0.0;           // seconds after its start at which the content animation is done
     bool counting = false;          // a {count} span has not reached its number yet
