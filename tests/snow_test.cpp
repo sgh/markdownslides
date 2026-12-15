@@ -136,6 +136,35 @@ int main() {
     std::printf("coarse mask: %zu settled, %zu on the bar\n", coarse.landed_count(), coarse_on_bar);
     check(coarse_on_bar > 20 && coarse_on_bar == coarse.landed_count(), "a coarse mask works the same");
 
+    // The slide laid out again half as large again (a resized window): the settled snow stays,
+    // on top of the bar.
+    {
+        mdsv::SnowField big;
+        big.reset(static_cast<float>(kW), static_cast<float>(kH), 7u);
+        big.set_mask(bar.data(), kW, kH);
+        mdsv::SnowSettings b;
+        for (int i = 0; i < 40 * 60; ++i) {
+            big.advance(dt, b);
+        }
+        const std::size_t before = big.landed_count();
+        big.resize(static_cast<float>(kW) * 1.5f, static_cast<float>(kH) * 1.5f);
+        big.set_mask(bar.data(), kW, kH);  // the same picture, now of the larger slide
+        big.advance(0.1, b);
+        std::size_t kept = 0;
+        std::size_t wrong = 0;
+        for (const mdsv::Flake& f : big.flakes()) {
+            if (!f.landed) {
+                continue;
+            }
+            const bool on_top = f.y < kBarTop * 1.5f && f.y > kBarTop * 1.5f - 60.0f;
+            kept += on_top ? 1 : 0;
+            wrong += on_top ? 0 : 1;
+        }
+        std::printf("resized: %zu settled before, %zu after (%zu elsewhere)\n", before, kept, wrong);
+        check(kept * 10 >= before * 9, "a resize keeps the settled snow");
+        check(wrong == 0, "after a resize the snow is still on top of the bar");
+    }
+
     if (failures == 0) {
         std::printf("snow ok\n");
     }

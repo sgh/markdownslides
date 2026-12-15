@@ -9,6 +9,8 @@
 // snow builds up in slopes rather than in towers. A settled flake whose support goes away (the
 // content changed, or the flake under it faded) falls again. Flakes in the distance (smaller and
 // dimmer) fall past everything.
+// Content that comes over settled snow (laid out again a little differently) lifts it onto
+// its top, if that is near; otherwise the snow fades out, buried.
 //
 // There are never more than kMaxFlakes flakes, in the air or settled: as they come near it, the
 // oldest fade out (over kFadeTime seconds) to make room for new ones.
@@ -50,6 +52,10 @@ public:
 
     // An empty field over a slide of width x height layer pixels; 0 x 0 turns it off.
     void reset(float width, float height, std::uint32_t seed);
+    // The slide was laid out again at another size (the window was resized): everything is
+    // scaled with it, and the settled snow settles again in the new cells, in the same order. Its
+    // content is not known until the next set_mask.
+    void resize(float width, float height);
     [[nodiscard]] bool ready() const { return gw_ > 0; }
     [[nodiscard]] float width() const { return width_; }
     [[nodiscard]] float height() const { return height_; }

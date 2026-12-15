@@ -1356,8 +1356,11 @@ void Renderer::update_snow(Layer& layer, double time, std::size_t chrome, double
         layer.snow_mask_set = false;
         return;
     }
-    if (!layer.snow.ready() || layer.snow.width() != lw || layer.snow.height() != lh) {
+    if (!layer.snow.ready()) {
         layer.snow.reset(lw, lh, 0x9E3779B9u * snow_seed_++);
+        layer.snow_mask_set = false;
+    } else if (layer.snow.width() != lw || layer.snow.height() != lh) {
+        layer.snow.resize(lw, lh);  // the window was resized: the snow stays
         layer.snow_mask_set = false;
     }
     // Where the snow settles: the content without lines and panels, drawn small (two texels a

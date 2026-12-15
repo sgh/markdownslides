@@ -36,6 +36,44 @@ void SnowField::reset(float width, float height, std::uint32_t seed) {
     occupied_.assign(content_.size(), 0);
 }
 
+void SnowField::resize(float width, float height) {
+    if (!ready() || width <= 0.0f || height <= 0.0f) {
+        reset(width, height, rng_);
+        return;
+    }
+    const float sx = width / width_;
+    const float sy = height / height_;
+    width_ = width;
+    height_ = height;
+    cell_ = std::max(1.0f, height_ * kCellOfHeight);
+    gw_ = static_cast<int>(std::ceil(width_ / cell_));
+    gh_ = static_cast<int>(std::ceil(height_ / cell_));
+    content_.assign(static_cast<std::size_t>(gw_) * static_cast<std::size_t>(gh_), 0);
+    occupied_.assign(content_.size(), 0);
+    for (Flake& f : flakes_) {
+        f.x *= sx;
+        f.y *= sy;
+        f.r *= sy;
+        f.vy *= sy;
+        f.sway *= sy;
+        if (!f.landed) {
+            continue;
+        }
+        f.landed = false;
+        f.cell = -1;
+        // Oldest first: a pile is rebuilt from the bottom, a flake that finds its cell taken
+        // goes on top.
+        const int gx = std::clamp(static_cast<int>(std::floor(f.x / cell_)), 0, gw_ - 1);
+        int gy = std::clamp(static_cast<int>(std::floor(f.y / cell_)), 0, gh_ - 2);
+        while (gy >= 0 && snow(gx, gy)) {
+            --gy;
+        }
+        if (gy >= 0) {
+            land(f, gx, gy);
+        }
+    }
+}
+
 float SnowField::next01() {
     // xorshift32
     rng_ ^= rng_ << 13;
@@ -217,7 +255,19 @@ void SnowField::advance(double dt, const SnowSettings& settings) {
             const int gx = f.cell % gw_;
             const int gy = f.cell / gw_;
             if (content(gx, gy)) {
-                f.fading = true;  // content came over it
+                // Content came over it: onto its top if that is near, else buried.
+                int top = -1;
+                for (int k = 1; k <= 8 && gy - k >= 0 && top < 0; ++k) {
+                    if (!solid(gx, gy - k)) {
+                        top = gy - k;
+                    }
+                }
+                if (top >= 0 && !f.fading) {
+                    unland(f);
+                    land(f, gx, top);
+                } else {
+                    f.fading = true;
+                }
             } else if (!solid(gx, gy + 1)) {
                 unland(f);  // what it rested on is gone: it falls again
             }
