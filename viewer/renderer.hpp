@@ -2,6 +2,7 @@
 
 #include "gpu.hpp"
 #include "protocol.hpp"
+#include "snow.hpp"
 #include "stage_math.hpp"
 #include "text.hpp"
 
@@ -157,7 +158,17 @@ private:
         TextureId glow_tex = 0;
         bool glow_valid = false;
         float glow_radius = 0.0f;
-        TextureId section_glow_tex = 0;  // the same for a ::: effect section, made as it is drawn
+        TextureId section_glow_tex = 0;
+        // The snow effect: its flakes, and the content they settle on (only text, pictures and
+        // shapes such as chart bars: no lines, panels or table rules), drawn small and read back.
+        SnowField snow;
+        TextureId snow_mask_tex = 0;
+        double snow_time = -1.0;        // when the snow last moved on
+        double snow_mask_time = -1e9;   // when its mask was last made
+        bool snow_mask_set = false;
+        bool snow_mask_stale = false;   // the content changed since
+        int snow_mask_w = 0;
+        int snow_mask_h = 0;  // the same for a ::: effect section, made as it is drawn
         // A second picture, for ::: effect sections: each is composed from the picture so far
         // into the other one (ping-pong), so its effects see what is behind it.
         TextureId spare_tex = 0;
@@ -182,6 +193,10 @@ private:
     [[nodiscard]] bool animated(const Layer& layer) const;
     // Something in the layer's content itself moves (not just its background or effects).
     [[nodiscard]] bool content_moving(const Layer& layer) const;
+    // The snow effect: moves its flakes on (making its mask first when the content changed), and
+    // draws them into the target.
+    void update_snow(Layer& layer, double time, std::size_t chrome, double crawl_t, bool content_changed);
+    void draw_snow(const Layer& layer);
     // Where ::: effect section `group` (1-based) can draw, in target pixels from the bottom-left
     // corner; false: anywhere (its effects reach all over: fireworks, confetti, a crawl).
     [[nodiscard]] bool section_area(const Layer& layer, std::size_t group, int w, int h, int area[4]) const;
@@ -214,6 +229,11 @@ private:
     // crawl_t: seconds since the crawl started (negative: not yet; it waits below the edge).
     // Which ops draw_list draws: those of this ::: effect section (0: outside any), or all (-1).
     int draw_group_ = -1;
+    // draw_list and draw_graphics draw the snow effect's mask: only what snow settles on.
+    bool snow_mask_ = false;
+    std::vector<float> snow_vertices_;
+    std::vector<std::uint8_t> snow_pixels_;
+    std::uint32_t snow_seed_ = 1;
     // The layer being drawn: target pixels per layer pixel (1, or less for a slide that looks small).
     float render_scale_ = 1.0f;
     void ensure_spare(Layer& layer);

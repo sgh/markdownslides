@@ -124,6 +124,7 @@ public:
     void generate_mipmaps(TextureId texture) override;
     void copy_texture(TextureId from, TextureId to, int w, int h) override;
     void copy_texture_rect(TextureId from, TextureId to, int x, int y, int w, int h) override;
+    void read_texture(TextureId texture, std::vector<std::uint8_t>& rgba, int& w, int& h) override;
     void set_target(TextureId target, int w, int h) override;
     void clear(float r, float g, float b, float a) override;
     void draw_ops(const OpsPass& pass) override;
@@ -404,6 +405,29 @@ void GlDevice::copy_texture_rect(TextureId from, TextureId to, int x, int y, int
     glBindFramebuffer(GL_FRAMEBUFFER, target_fbo_);
 }
 
+void GlDevice::read_texture(TextureId texture_id, std::vector<std::uint8_t>& rgba, int& w, int& h) {
+    glBindTexture(GL_TEXTURE_2D, texture(texture_id));
+    GLint tw = 0;
+    GLint th = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
+    w = tw;
+    h = th;
+    rgba.resize(static_cast<std::size_t>(std::max(0, tw)) * static_cast<std::size_t>(std::max(0, th)) * 4);
+    if (rgba.empty()) {
+        return;
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    // OpenGL gives the bottom row first.
+    const std::size_t row = static_cast<std::size_t>(tw) * 4;
+    for (int y = 0; y < th / 2; ++y) {
+        std::swap_ranges(rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * row),
+                         rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y + 1) * row),
+                         rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(th - 1 - y) * row));
+    }
+}
+
 void GlDevice::set_target(TextureId target, int w, int h) {
     target_fbo_ = target == kFrameTarget ? frame_fbo_ : framebuffer(target);
     target_w_ = w;
@@ -521,7 +545,7 @@ void GlDevice::compose(const ComposePass& pass) {
     block.top_level = std::floor(std::log2(static_cast<float>(std::max(full_w, full_h))));
     block.res = pass.res;
     block.crawl_horizon = pass.crawl_horizon;
-    static_assert(std::tuple_size_v<mds::EffectParams> <= 54);
+    static_assert(std::tuple_size_v<mds::EffectParams> <= 58);
     for (std::size_t i = 0; i < pass.params.size(); ++i) {
         block.p[i][0] = pass.params[i];
     }

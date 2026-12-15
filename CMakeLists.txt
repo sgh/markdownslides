@@ -200,6 +200,7 @@ if(MDSLIDES_VIEWER)
       viewer/connection.cpp
       viewer/text.cpp
       viewer/renderer.cpp
+      viewer/snow.cpp
       viewer/gl/gl_device.cpp
       viewer/presentation.cpp
       ${CMAKE_CURRENT_BINARY_DIR}/generated/shader_data.cpp
@@ -244,6 +245,13 @@ add_executable(protocol_test tests/protocol_test.cpp)
 target_compile_options(protocol_test PRIVATE ${MDS_WARNINGS})
 target_link_libraries(protocol_test PRIVATE mds_core)
 add_test(NAME protocol_roundtrip COMMAND protocol_test)
+
+# The snow effect's simulation (plain C++, no graphics API), on its own.
+add_executable(snow_test tests/snow_test.cpp viewer/snow.cpp)
+target_compile_options(snow_test PRIVATE ${MDS_WARNINGS})
+target_include_directories(snow_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/viewer)
+add_test(NAME snow_settles COMMAND snow_test)
+set_tests_properties(snow_settles PROPERTIES PASS_REGULAR_EXPRESSION "snow ok")
 
 # render_dump: lays out one slide, fully built, as the viewer is sent it, and prints its text and
 # pictures, for the tests below. Not installed.
@@ -330,7 +338,7 @@ set_tests_properties(art_is_verbatim PROPERTIES PASS_REGULAR_EXPRESSION
 # --text leaves no background or shader effect on any slide (--check lists them otherwise).
 add_test(NAME text_mode_skips_effects
          COMMAND mdslides-server --text --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
-set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "17 slide"
+set_tests_properties(text_mode_skips_effects PROPERTIES PASS_REGULAR_EXPRESSION "18 slide"
                      FAIL_REGULAR_EXPRESSION "background=|effect=|effect-sections=")
 # A plain Markdown file is a slideshow: a slide per # and ## heading (setext ones included),
 # the first # heading as the deck title.
@@ -353,6 +361,10 @@ set_tests_properties(check_lists_effects PROPERTIES PASS_REGULAR_EXPRESSION "bac
 add_test(NAME check_lists_fireworks
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
 set_tests_properties(check_lists_fireworks PROPERTIES PASS_REGULAR_EXPRESSION "background=aurora effect=glow,fireworks"
+                     FAIL_REGULAR_EXPRESSION "warning")
+add_test(NAME check_lists_snow
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/examples/effects.md)
+set_tests_properties(check_lists_snow PROPERTIES PASS_REGULAR_EXPRESSION "Let it snow[^\n]*\n[^\n]*effect=snow"
                      FAIL_REGULAR_EXPRESSION "warning")
 # ::: effect sections inside one add their effects to its.
 add_test(NAME effect_sections_nest

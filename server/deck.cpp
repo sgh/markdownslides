@@ -280,7 +280,7 @@ constexpr std::string_view kBackdrops[] = {"gradient", "aurora", "plasma", "wave
 
 constexpr std::string_view kContentEffects[] = {"glow",     "shadow", "shine",   "ripple",     "glitch",
                                                 "hologram", "glass",  "outline", "text-color", "fireworks",
-                                                "flame",    "confetti"};
+                                                "flame",    "confetti", "snow"};
 
 constexpr std::string_view kLayouts[] = {"line", "grid", "circle", "helix", "stack", "scatter"};
 
@@ -824,7 +824,7 @@ private:
     void warn(std::size_t line_index, std::string_view message);
     // A new effect section with the effects of `value` (as the effect: setting); its number (1-based)
     // in `number`. False, and 0, if `value` is not valid or the slide has 255 already.
-    bool add_effect_section(const std::string& value, int& number);
+    bool add_effect_section(const std::string& value, int& number, std::size_t line_index);
     bool try_list_item(std::u32string_view raw);
     std::size_t parse_fenced(const std::vector<std::u32string>& lines, std::size_t start);
     void apply_param(Block& block, std::string_view kind, std::u32string_view token, std::size_t line_index);
@@ -887,7 +887,7 @@ void BodyParser::apply_params(Block& block, std::string_view kind, std::u32strin
     }
 }
 
-bool BodyParser::add_effect_section(const std::string& value, int& number) {
+bool BodyParser::add_effect_section(const std::string& value, int& number, std::size_t line_index) {
     SlideSettings probe = slide_.settings;
     const bool ok = slide_.effect_sections.size() < 255 &&
                     apply_setting(probe, "effect", value) == SettingResult::Applied;
@@ -913,6 +913,10 @@ bool BodyParser::add_effect_section(const std::string& value, int& number) {
                     sec.params[slot] = o.params[slot];
                 }
             }
+        }
+        const std::uint16_t snow = static_cast<std::uint16_t>(1u << (content_effect_index("snow") - 1));
+        if ((probe.effects & snow) != 0) {
+            warn(line_index, "snow falls over the whole slide: use it as the slide's effect, not in a section");
         }
         slide_.effect_sections.push_back(sec);
     }
@@ -1328,7 +1332,7 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
         std::u32string setting;
         if (!plain_ && split_key_value(raw, key, setting) && (key == "effect" || key == "effects")) {
             int number = 0;
-            if (add_effect_section(utf8_encode(setting), number)) {
+            if (add_effect_section(utf8_encode(setting), number, i)) {
                 flush_paragraph();
                 ctx_ = Ctx::None;
                 body_fx_ = number;
@@ -1402,7 +1406,7 @@ void BodyParser::parse(const std::vector<std::u32string>& lines, std::size_t sta
             const std::u32string_view header = trim(t.substr(3));
             const std::u32string_view value = trim(header.substr(header.find(U' ')));
             int number = 0;
-            if (!add_effect_section(utf8_encode(value), number)) {
+            if (!add_effect_section(utf8_encode(value), number, i)) {
                 warn(i, std::format("invalid ::: effect section '{}'", utf8_encode(value)));
             }
             fx_stack_.push_back(number);

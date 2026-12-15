@@ -196,6 +196,9 @@ public:
     // Copies a w x h rectangle at x, y (from the bottom-left corner) to the same place in another.
     virtual void copy_texture_rect(TextureId from, TextureId to, int x, int y, int w, int h) = 0;
 
+    // A render texture's pixels (RGBA, rows top to bottom, as drawn), and its size. Waits for the
+    // GPU: for small textures, now and then (the snow effect's mask).
+    virtual void read_texture(TextureId texture, std::vector<std::uint8_t>& rgba, int& w, int& h) = 0;
     // Where the following draws go: a render texture or kFrameTarget, w x h pixels.
     virtual void set_target(TextureId target, int w, int h) = 0;
     // Clears the whole target (and, for the frame, its depth).

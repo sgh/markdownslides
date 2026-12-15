@@ -278,3 +278,18 @@ Sections inside an `::: effect` section add their effects to its:
 Or for a few words: {flame}these burn{/} (`{flame}these burn{/}`)
 
 `a` / `A`: taller or lower flames; `b` / `B`: more or less flicker
+---
+background: gradient #0b1a2e #16324f #0b1a2e
+transition: fade
+effect: snow snow.wind=0.3
+bind: d snow.density +0.5
+bind: w snow.wind +0.5
+
+## Let it snow
+
+`effect: snow`: flakes fall and settle on **text**, pictures and chart bars, piling up
+
+- Not on lines, table rules or panels
+- Step back and what was on a bullet falls on
+
+`d` / `D`: more or less snow; `w` / `W`: wind to the right or left

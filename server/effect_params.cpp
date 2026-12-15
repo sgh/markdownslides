@@ -73,6 +73,10 @@ constexpr EffectParam kContent[kContentEffectCount][kParamsPerEffect] = {
      {"size", 1.0f, 0.2f, 4.0f},     // how big they are
      {"speed", 1.0f, 0.0f, 5.0f},    // how fast they fall
      {}},  // confetti
+    {{"density", 1.0f, 0.0f, 3.0f},  // how many in the air (1 = steady snowfall)
+     {"size", 1.0f, 0.2f, 4.0f},     // how big the flakes are
+     {"speed", 1.0f, 0.0f, 5.0f},    // how fast they fall
+     {"wind", 0.0f, -5.0f, 5.0f}},   // sideways drift (< 0: to the left)
 };
 
 // crawl.speed: a ::: crawl rises at its speed= times this (0 stops it).

@@ -232,7 +232,8 @@ void Renderer::release() {
 
 void Renderer::destroy_layer(Layer& layer) {
     const TextureId textures[] = {layer.color_tex, layer.content_tex, layer.snap_tex, layer.spare_tex,
-                                  layer.chrome_tex, layer.glow_tex, layer.section_glow_tex};
+                                  layer.chrome_tex, layer.glow_tex, layer.section_glow_tex,
+                                  layer.snow_mask_tex};
     for (TextureId t : textures) {
         if (t != 0) {
             gpu_->destroy_texture(t);
@@ -247,6 +248,8 @@ void Renderer::destroy_layer(Layer& layer) {
     layer.chrome_tex = 0;
     layer.glow_tex = 0;
     layer.section_glow_tex = 0;
+    layer.snow_mask_tex = 0;
+    layer.snow_mask_set = false;
     layer.content_valid = false;
     layer.glow_valid = false;
     layer.color_tex = 0;
@@ -321,8 +324,12 @@ void Renderer::snapshot(Layer& layer) {
 // Content effects whose look changes over time (glass and shadow only follow the background).
 // Fireworks and confetti: paused, they run on a while (kFireworksTail), launching nothing new.
 constexpr std::uint16_t kFireworksBit = (1u << 9) | (1u << 11);
-constexpr std::uint16_t kMovingEffects =
-    (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 9) | (1u << 10) | (1u << 11);
+// Snow: falls and settles in the viewer (snow.cpp), drawn over the composed picture.
+constexpr std::uint16_t kSnowBit = 1u << 12;
+constexpr int kSnowEffect = 13;  // its properties' content effect number (effect_params.cpp)
+constexpr std::uint8_t kShapeLine = 5;  // mds::ShapeKind::Line (server/scene.hpp)
+constexpr std::uint16_t kMovingEffects = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) |
+                                         (1u << 9) | (1u << 10) | (1u << 11) | kSnowBit;
 
 void Renderer::set_draw(std::uint16_t id, mds::proto::DrawList list, double now) {
     Layer& layer = layers_[id];
@@ -557,7 +564,8 @@ void Renderer::settle_paused(Layer& layer) {
     }
     // Pulse beats and marquees slow to a stop in draw_list (glide_clock), and ripple and glitch
     // fade out (paused_params): redraw until all have arrived.
-    const bool fading = since < mds::kPauseRewindTime + 0.05 && layer.shown_valid && layer.shown.effects != 0;
+    const bool fading = (since < mds::kPauseRewindTime + 0.05 && layer.shown_valid && layer.shown.effects != 0) ||
+                        (layer.snow.ready() && !layer.snow.settled());  // snow in the air falls on
     if (moving || fading || (since < pause_horizon_ + 0.05 && (layer.pulsing || layer.scrolling))) {
         layer.dirty = true;
     }
@@ -1242,6 +1250,9 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
             }
             continue;
         }
+        if (op.kind == mds::proto::OpKind::Rect && snow_mask_) {
+            continue;  // lines, rules, panels, bullets: snow does not settle on them
+        }
         if (op.kind == mds::proto::OpKind::Rect) {
             std::uint32_t fill = scale_alpha(op.fill, st.alpha);
             std::uint32_t stroke = scale_alpha(op.stroke, st.alpha);
@@ -1313,11 +1324,11 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
         }
         // Decorations: thin bars under or through the run.
         const float th = std::max(1.0f, op.size * 0.06f);
-        if ((op.deco & mds::proto::kDecoUnderline) != 0) {
+        if ((op.deco & mds::proto::kDecoUnderline) != 0 && !snow_mask_) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy + op.size * 0.12f), op.w * st.scale,
                       th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
-        if ((op.deco & mds::proto::kDecoStrike) != 0) {
+        if ((op.deco & mds::proto::kDecoStrike) != 0 && !snow_mask_) {
             push_rect(v, pulse_x(st, op.x + st.dx), pulse_y(st, op.y + st.dy - op.size * 0.3f), op.w * st.scale,
                       th * st.scale, th * 0.5f * st.scale, packed, 0, 0.0f, margin);
         }
@@ -1331,6 +1342,120 @@ bool Renderer::draw_list(const mds::proto::DrawList& list, std::size_t begin, st
     pass.res = render_scale_;
     gpu_->draw_ops(pass);
     return true;
+}
+
+void Renderer::update_snow(Layer& layer, double time, std::size_t chrome, double crawl_t, bool content_changed) {
+    const mds::proto::BackdropSpec& bd = layer.shown;
+    const float lw = layer.list.width;
+    const float lh = layer.list.height;
+    if (!layer.shown_valid || (bd.effects & kSnowBit) == 0 || lw <= 0.0f || lh <= 0.0f) {
+        if (layer.snow.ready()) {
+            layer.snow.reset(0.0f, 0.0f, 0);
+        }
+        layer.snow_time = -1.0;
+        layer.snow_mask_set = false;
+        return;
+    }
+    if (!layer.snow.ready() || layer.snow.width() != lw || layer.snow.height() != lh) {
+        layer.snow.reset(lw, lh, 0x9E3779B9u * snow_seed_++);
+        layer.snow_mask_set = false;
+    }
+    // Where the snow settles: the content without lines and panels, drawn small (two texels a
+    // cell) and read back. While the content moves, at most five times a second.
+    layer.snow_mask_stale = layer.snow_mask_stale || content_changed;
+    if (!layer.snow_mask_set || (layer.snow_mask_stale && time - layer.snow_mask_time >= 0.2)) {
+        const float texel = layer.snow.cell() * 0.5f;
+        const int mw = std::max(1, static_cast<int>(std::lround(lw / texel)));
+        const int mh = std::max(1, static_cast<int>(std::lround(lh / texel)));
+        if (layer.snow_mask_tex == 0 || layer.snow_mask_w != mw || layer.snow_mask_h != mh) {
+            if (layer.snow_mask_tex != 0) {
+                gpu_->destroy_texture(layer.snow_mask_tex);
+            }
+            layer.snow_mask_tex = gpu_->create_render_texture(mw, mh, Sampling::Linear);
+            layer.snow_mask_w = mw;
+            layer.snow_mask_h = mh;
+        }
+        const float saved_scale = render_scale_;
+        const int saved_group = draw_group_;
+        render_scale_ = static_cast<float>(mw) / lw;
+        draw_group_ = -1;
+        snow_mask_ = true;
+        draw_content(layer, layer.snow_mask_tex, mw, mh, 0, chrome, time, crawl_t);
+        draw_graphics(layer, lw, lh);
+        snow_mask_ = false;
+        draw_group_ = saved_group;
+        render_scale_ = saved_scale;
+        int rw = 0;
+        int rh = 0;
+        gpu_->read_texture(layer.snow_mask_tex, snow_pixels_, rw, rh);
+        layer.snow.set_mask(snow_pixels_.data(), rw, rh);
+        layer.snow_mask_time = time;
+        layer.snow_mask_set = true;
+        layer.snow_mask_stale = false;
+    }
+    const double dt = layer.snow_time < 0.0 ? 0.0 : std::clamp(time - layer.snow_time, 0.0, 0.1);
+    layer.snow_time = time;
+    const mds::EffectParams& p = bd.params;
+    SnowSettings s;
+    s.density = p[static_cast<std::size_t>(mds::content_effect_slot(kSnowEffect, 0))];
+    s.wind = p[static_cast<std::size_t>(mds::content_effect_slot(kSnowEffect, 3))];
+    s.falling_in = !paused_;
+    const double speed = static_cast<double>(p[static_cast<std::size_t>(mds::content_effect_slot(kSnowEffect, 2))]) *
+                         static_cast<double>(bd.fx_speed);
+    layer.snow.advance(dt * std::max(0.0, speed), s);
+}
+
+void Renderer::draw_snow(const Layer& layer) {
+    const std::vector<Flake>& flakes = layer.snow.flakes();
+    if (flakes.empty()) {
+        return;
+    }
+    const mds::proto::BackdropSpec& bd = layer.shown;
+    const float size = bd.params[static_cast<std::size_t>(mds::content_effect_slot(kSnowEffect, 1))];
+    const float intensity = std::clamp(bd.fx_intensity, 0.0f, 1.0f);
+    const float margin = 1.5f / render_scale_;
+    const float smallest = 0.7f / render_scale_;  // never thinner than most of a target pixel
+    std::vector<float>& v = snow_vertices_;
+    v.clear();
+    // The distant flakes first, behind the near ones.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const Flake& f : flakes) {
+            if (f.far != (pass == 0)) {
+                continue;
+            }
+            const float a = f.alpha * std::clamp(f.fade, 0.0f, 1.0f) * intensity;
+            if (a <= 0.004f) {
+                continue;
+            }
+            const float r = std::max(smallest, f.r * size);
+            // Straight colour, packed 0xAABBGGRR: white, the distant ones a little blue.
+            const std::uint32_t rgb = f.far ? 0x00FFEEDDu : 0x00FFFFFFu;
+            const std::uint32_t core = rgb | (static_cast<std::uint32_t>(std::lround(a * 255.0f)) << 24);
+            if (f.landed) {
+                // Settled: the size of its cell and a little more, wider than tall, so neighbours
+                // run together into a crust; a soft edge around it.
+                const float cell = layer.snow.cell();
+                const float w = std::max(smallest, 1.75f * cell);
+                const float h = std::max(smallest, 1.3f * cell);
+                const std::uint32_t edge = rgb | (static_cast<std::uint32_t>(std::lround(a * 0.3f * 255.0f)) << 24);
+                push_rect(v, f.x - 0.75f * w, f.y - 0.7f * h, 1.5f * w, 1.4f * h, 0.7f * h, edge, 0, 0.0f, margin);
+                push_rect(v, f.x - 0.5f * w, f.y - 0.5f * h, w, h, 0.5f * h, core, 0, 0.0f, margin);
+                continue;
+            }
+            const float halo = 1.9f * r;
+            const std::uint32_t soft = rgb | (static_cast<std::uint32_t>(std::lround(a * 0.16f * 255.0f)) << 24);
+            push_rect(v, f.x - halo, f.y - halo, 2.0f * halo, 2.0f * halo, halo, soft, 0, 0.0f, margin);
+            push_rect(v, f.x - r, f.y - r, 2.0f * r, 2.0f * r, r, core, 0, 0.0f, margin);
+        }
+    }
+    OpsPass pass;
+    pass.vertices = v.data();
+    pass.vertex_count = v.size() / kOpVertexFloats;
+    pass.atlas = atlas_.texture();
+    pass.layer_w = layer.list.width;
+    pass.layer_h = layer.list.height;
+    pass.res = render_scale_;
+    gpu_->draw_ops(pass);
 }
 
 void Renderer::timed_render(std::uint16_t id, Layer& layer, double time, bool overlay) {
@@ -1433,6 +1558,7 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
         if (redraw) {
             gpu_->generate_mipmaps(layer.content_tex);
         }
+        update_snow(layer, time, chrome, crawl_t, redraw);
 
         // 2. Background and effects.
         const mds::proto::BackdropSpec& bd = layer.shown;  // eased towards layer.backdrop
@@ -1553,6 +1679,11 @@ void Renderer::render_layer(Layer& layer, double time, bool overlay) {
                 }
             }
             draw_group_ = -1;
+        }
+        // Snow, over it all (but under the chrome).
+        if (layer.snow.ready()) {
+            gpu_->set_target(layer.color_tex, w, h);
+            draw_snow(layer);
         }
         gpu_->generate_mipmaps(layer.color_tex);
 
@@ -1970,7 +2101,7 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             gpu_->draw_picture(picture);
             continue;
         }
-        if ((g.background >> 24) != 0 && (draw_group_ < 0 || group == draw_group_)) {
+        if ((g.background >> 24) != 0 && (draw_group_ < 0 || group == draw_group_) && !snow_mask_) {
             picture.solid = true;
             unpack(g.background | 0xFF000000u, picture.fill);
             gpu_->draw_picture(picture);
@@ -1996,6 +2127,9 @@ void Renderer::draw_graphics(const Layer& layer, float width, float height) {
             const mds::proto::ShapeInstance& s = g.shapes[si];
             if (draw_group_ >= 0 && shape_group(g, s, layer) != draw_group_) {
                 continue;  // drawn in another effect pass
+            }
+            if (snow_mask_ && s.kind == kShapeLine) {
+                continue;  // axes, gridlines: snow does not settle on them
             }
             // Where the shape is now, on the layer's scene clock.
             const mds::MotionPose pose =
