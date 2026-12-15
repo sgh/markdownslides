@@ -331,6 +331,32 @@ constexpr std::uint8_t kShapeLine = 5;  // mds::ShapeKind::Line (server/scene.hp
 constexpr std::uint16_t kMovingEffects = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) |
                                          (1u << 9) | (1u << 10) | (1u << 11) | kSnowBit;
 
+void Renderer::update_fx_moving(Layer& layer) {
+    // An ::: effect section (or an inline {flame}) whose effects move, used by an op or by a
+    // shape of a picture (a {flame} bar in a bar chart). The list and the pictures arrive
+    // separately: worked out again when either does.
+    const std::vector<mds::proto::FxGroup>& groups = layer.list.fx_groups;
+    std::vector<bool> used(groups.size() + 1, false);
+    for (const mds::proto::DrawOp& op : layer.list.ops) {
+        if (op.fx_group <= groups.size()) {
+            used[op.fx_group] = true;
+        }
+    }
+    for (const mds::proto::GraphicItem& g : layer.graphics) {
+        if (g.fx_group <= groups.size()) {
+            used[g.fx_group] = true;
+        }
+        for (const mds::proto::ShapeInstance& s : g.shapes) {
+            used[static_cast<std::size_t>(shape_group(g, s, layer))] = true;
+        }
+    }
+    layer.fx_moving = false;
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        const mds::proto::FxGroup& g = groups[i];
+        layer.fx_moving = layer.fx_moving || (used[i + 1] && (g.effects & kMovingEffects) != 0 && g.speed != 0.0f);
+    }
+}
+
 void Renderer::set_draw(std::uint16_t id, mds::proto::DrawList list, double now) {
     Layer& layer = layers_[id];
     if (layer.fade_pending) {
@@ -347,15 +373,11 @@ void Renderer::set_draw(std::uint16_t id, mds::proto::DrawList list, double now)
     const bool had_crawl = layer.crawling;
     layer.crawling = false;
     layer.scrolling = false;
-    layer.fx_moving = false;
     layer.fx_clocks.resize(layer.list.fx_groups.size());
+    update_fx_moving(layer);
     for (const mds::proto::DrawOp& op : layer.list.ops) {
         layer.crawling = layer.crawling || (op.crawl && layer.list.crawl_speed > 0.0f);
         layer.scrolling = layer.scrolling || op.marquee != 0;
-        if (op.fx_group != 0 && op.fx_group <= layer.list.fx_groups.size()) {
-            const mds::proto::FxGroup& g = layer.list.fx_groups[op.fx_group - 1u];
-            layer.fx_moving = layer.fx_moving || ((g.effects & kMovingEffects) != 0 && g.speed != 0.0f);
-        }
         layer.pulsing = layer.pulsing || (op.pulse != 0 && layer.list.pulse_amount > 0.0f);
         if (op.animated) {
             const mds::proto::OpAnim& a = op.anim;
@@ -2014,6 +2036,7 @@ void Renderer::set_graphics(std::uint16_t id, std::vector<mds::proto::GraphicIte
     Layer& layer = layers_[id];
     layer.graphics = std::move(items);
     layer.dirty = true;
+    update_fx_moving(layer);
     for (const mds::proto::GraphicItem& g : layer.graphics) {
         if (g.kind != mds::proto::GraphicKind::Scene) {
             continue;

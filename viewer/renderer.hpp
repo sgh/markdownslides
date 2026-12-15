@@ -193,6 +193,8 @@ private:
     [[nodiscard]] bool animated(const Layer& layer) const;
     // Something in the layer's content itself moves (not just its background or effects).
     [[nodiscard]] bool content_moving(const Layer& layer) const;
+    // Sets layer.fx_moving from its list and pictures.
+    static void update_fx_moving(Layer& layer);
     // The snow effect: moves its flakes on (making its mask first when the content changed), and
     // draws them into the target.
     void update_snow(Layer& layer, double time, std::size_t chrome, double crawl_t, bool content_changed);
