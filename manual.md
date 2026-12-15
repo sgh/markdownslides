@@ -141,7 +141,7 @@ header only. Values are case-insensitive.
 | `valign` | `middle` (`center`), `top` | `middle` | both |
 | `footer` | `true`/`false`: progress bar, title and page counter | `true` | both |
 | `build` | `true`/`false`: reveal top-level list items one per key press | `false` | both |
-| `auto-step` | `true` (0.5 s apart), seconds (0.1–60; `0` is off), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `false` | both |
+| `auto-step` | `true` (0.3 s apart), seconds (0.1–60; `0` is off), or `false`: build steps reveal themselves ([build steps](#build-steps)) | `true` with `build: true`, else `false` | both |
 | `font-size` (`text-size`) | text size on the slide, `2`, `0.75` or `150%` (0.5–4). Content that would overflow is shrunk to fit anyway; the title keeps its size | `1` | both |
 | `font` | font family for text (a Fontconfig name) | `sans-serif` | deck |
 | `code-font` | font family for code, tables of figures and ASCII art | `monospace` | deck |
@@ -509,17 +509,19 @@ bind: s crawl.speed *1.5          // the ::: crawl rises faster (s) or slower (S
 Each pause splits the slide into steps; `→` reveals the next one before moving on to the next
 slide. `build: true` makes every top-level list item a step of its own.
 
-`auto-step:` makes the steps reveal themselves:
+With `build: true` the steps reveal themselves, a step every 0.3 seconds. `auto-step:` sets
+how fast, or turns it off (`auto-step: false`: only key presses reveal them); it also makes the
+steps of other slides (pauses, without `build: true`) reveal themselves:
 
 ```text
 build: true
-auto-step: true        // a step every half second
+auto-step: true        // a step every 0.3 seconds (what build: true does by itself)
 auto-step: 1           // every second
 auto-step: 2.5         // every 2.5 seconds (0.1–60)
 ```
 
 - The interval counts from when the previous step **started** to appear: `auto-step: true` is
-  a step every half second. A step whose text animation takes longer (a long typewriter line)
+  a step every 0.3 seconds. A step whose text animation takes longer (a long typewriter line)
   finishes first: the next one comes when it is done.
 - The first step waits for the slide's transition to finish.
 - A key press forward (Space, `n`, →, …) reveals all the steps still to come at once; the

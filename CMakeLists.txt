@@ -317,11 +317,16 @@ add_test(NAME markdown_comments
          COMMAND render_dump 1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/comments.md)
 set_tests_properties(markdown_comments PROPERTIES PASS_REGULAR_EXPRESSION "Visible text\\..*kept in a fence"
                      FAIL_REGULAR_EXPRESSION "hidden|multi-line|not a heading|in the header")
-# auto-step: a deck default, true (0.5 s), 1 (a second, not true), false, and an out-of-range value warned about.
+# auto-step: a deck default, true (0.3 s), 1 (a second, not true), false, and an out-of-range value warned about.
 add_test(NAME auto_step_parses
          COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/auto_step.md)
 set_tests_properties(auto_step_parses PROPERTIES PASS_REGULAR_EXPRESSION
-                     "Header default.*auto-step=2\\.5s.*Slide's own.*auto-step=0\\.5s.*One second.*auto-step=1s.*Off[^\n]*theme=default\n.*invalid value '99' for 'auto-step'")
+                     "Header default.*auto-step=2\\.5s.*Slide's own.*auto-step=0\\.3s.*One second.*auto-step=1s.*Off[^\n]*theme=default\n.*invalid value '99' for 'auto-step'")
+# build: true steps by itself (0.3 s) unless auto-step says otherwise; pauses alone do not.
+add_test(NAME auto_step_with_build
+         COMMAND mdslides-server --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/auto_step_build.md)
+set_tests_properties(auto_step_with_build PROPERTIES PASS_REGULAR_EXPRESSION
+                     "Build alone[^\n]*auto-step=0\\.3s\n.*Build, stepping by key[^\n]*theme=default\n.*Pauses alone[^\n]*theme=default\n")
 # A theme file next to the deck (tests/themes/custom.theme: night with gold headings), and an
 # unknown theme, which falls back to the default with a warning.
 add_test(NAME custom_theme_used

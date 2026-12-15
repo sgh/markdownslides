@@ -188,7 +188,7 @@ constexpr std::string_view kSlideKeys[] = {
 };
 
 // auto-step: true: seconds between build steps.
-constexpr double kDefaultAutoStep = 0.5;
+constexpr double kDefaultAutoStep = 0.3;
 
 bool is_slide_key(std::string_view key) {
     for (std::string_view k : kSlideKeys) {
@@ -479,7 +479,7 @@ bool parse_pulse(std::string_view value, SlideSettings& s) {
     return true;
 }
 
-// "auto-step: SECONDS" (0: off), "auto-step: true" (half a second), or "false". A number is read
+// "auto-step: SECONDS" (0: off), "auto-step: true" (kDefaultAutoStep), or "false". A number is read
 // as seconds first: "1" is a second, not "true".
 bool parse_auto_step(std::string_view value, double& out) {
     double d = 0.0;
@@ -557,7 +557,9 @@ SettingResult apply_setting(SlideSettings& s, const std::string& key, const std:
         return result(parse_bool_value(value, key == "footer" ? s.footer : s.build));
     }
     if (key == "auto-step") {
-        return result(parse_auto_step(value, s.auto_step));
+        const bool ok = parse_auto_step(value, s.auto_step);
+        s.auto_step_set = s.auto_step_set || ok;
+        return result(ok);
     }
     if (key == "background" || key == "bg") {
         return apply_background(s, value);
@@ -2032,6 +2034,10 @@ Deck parse_deck(std::string_view source, const SlideSettings* base) {
 
         BodyParser parser(slide, deck.warnings, sec.first_line, plain);
         parser.parse(sec.lines, i);
+        // build: true reveals its steps by itself, unless auto-step says otherwise.
+        if (slide.settings.build && !slide.settings.auto_step_set) {
+            slide.settings.auto_step = kDefaultAutoStep;
+        }
 
         for (const Block& b : slide.blocks) {
             slide.steps = std::max(slide.steps, b.step);

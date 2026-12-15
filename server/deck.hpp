@@ -111,7 +111,10 @@ struct SlideSettings {
     bool footer = true;
     bool build = false;
     // `auto-step`: seconds between build steps revealing themselves (0: only on key presses).
+    // Not given (auto_step_set false), a slide with `build: true` reveals its steps every
+    // kDefaultAutoStep seconds.
     double auto_step = 0.0;
+    bool auto_step_set = false;
     std::string theme = "default";  // a built-in theme, or one from a file (see theme.hpp)
     // The theme's colours, once load_deck_themes() has found it.
     bool theme_loaded = false;
